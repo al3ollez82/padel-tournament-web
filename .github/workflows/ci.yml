@@ -1,0 +1,46 @@
+# Safety net: runs on every push and pull request.
+# 1) generated files must match a fresh build  2) all engine/UI tests  3) database + API tests  4) service tests
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: supabase/tests/package-lock.json
+
+      # Runs first: tests/pwa.test.js re-stamps service-worker.js in place, which would hide a stale hash.
+      - name: Generated files are current
+        run: npm run check:generated
+
+      - name: Engine and UI tests (tests/*.test.js)
+        run: npm test
+
+      - name: Install PGlite for database tests
+        run: npm run setup
+
+      - name: Database and API tests (supabase/tests)
+        run: npm run test:db
+
+      - name: Service tests (services/test.mjs)
+        run: npm run test:services
+
+      - name: Working tree unchanged by the tests
+        run: git diff --exit-code
