@@ -17,6 +17,7 @@ Current version: `APP_VERSION` in `js/engine.js` (26av-1 at time of writing; nex
 - `tests/*.test.js` engine/UI tests, `supabase/tests/` PGlite SQL + API tests, `services/test.mjs`.
 
 ## Build and test (run all before delivering)
+Shortcut: `npm run check` does everything below (generated-file check, 48 test files, DB/API and service tests); `npm test` runs just `tests/*.test.js`; `npm run build` rebuilds the generated files. CI runs `.github/workflows/ci.yml` on every push.
 ```
 node tools/build-pwa.js          # stamps service-worker.js
 node tools/build-appsscript.js   # Code.template.gs + engine -> apps-script/Code.gs

@@ -1,0 +1,17 @@
+{
+  "name": "jvt-padel-community",
+  "private": true,
+  "description": "JVT Padel Community PWA. No runtime dependencies; these scripts only build and test.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node tools/run-tests.js",
+    "test:db": "cd supabase/tests && node run.mjs && node api.test.mjs",
+    "test:services": "node tools/test-services.js",
+    "build": "node tools/build-pwa.js && node tools/build-appsscript.js && node tools/build-edge.js",
+    "check:generated": "node tools/check-generated.js",
+    "check": "npm run check:generated && npm test && npm run setup && npm run test:db && npm run test:services",
+    "setup": "npm ci --prefix supabase/tests"
+  }
+}
