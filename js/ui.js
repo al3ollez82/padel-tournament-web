@@ -10,6 +10,16 @@
     });
   };
   var esc = UI.esc;
+  /** v26aw: a picture address that is safe to show: http(s), a data:image picture or a blob: preview. Anything else (javascript:, vbscript:, ...) becomes ''. */
+  UI.safeImg = function (u) {
+    var v = String(u == null ? '' : u).trim();
+    return /^(https?:\/\/|data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,]|blob:)/i.test(v) ? v : '';
+  };
+  /** v26aw: a link address that is safe to open: http(s) only. Anything else becomes ''. */
+  UI.safeLink = function (u) {
+    var v = String(u == null ? '' : u).trim();
+    return /^https?:\/\//i.test(v) ? v : '';
+  };
 
   UI.toast = function (msg, bad) {
     var host = document.getElementById('toast-host');
@@ -30,7 +40,7 @@
   /** Round picture for a league or tournament (its image, or the initials on gold when it has none). size: 'sm' | 'md' | 'lg'. */
   UI.circleImg = function (url, name, size) {
     var ini = String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('');
-    return '<span class="cimg ' + (size || 'md') + '" aria-hidden="true">' + (url ? '<img src="' + esc(url) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<b>' + esc(ini) + '</b>') + '</span>';
+    return '<span class="cimg ' + (size || 'md') + '" aria-hidden="true">' + (UI.safeImg(url) ? '<img src="' + esc(UI.safeImg(url)) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<b>' + esc(ini) + '</b>') + '</span>';
   };
   /** Every league with picture and weekly day (the server sends it to everybody; demo mode derives it). */
   UI.leagueDirectory = function () { return S.state.leagueDirectory || E.leagueDirectory(S.state); };
@@ -88,6 +98,8 @@
   };
   /** Joins a "Join WhatsApp Group" call to action. */
   UI.waButton = function (url, label) {
+    url = UI.safeLink(url);
+    if (!url) return '';
     return '<a class="btn wa block" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + WA_SVG + '<span>' + esc(label || 'Join WhatsApp Group') + '</span></a>';
   };
   UI.waGroupCard = function (url) {
@@ -115,7 +127,7 @@
   /** A player's picture, or their initials when they have none. */
   UI.avatar = function (p, cls) {
     var c = 'avatar' + (cls ? ' ' + cls : ''), inner;
-    if (p && p.photoUrl) inner = '<span class="' + c + ' has-img"><img src="' + esc(p.photoUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>';
+    if (p && UI.safeImg(p.photoUrl)) inner = '<span class="' + c + ' has-img"><img src="' + esc(UI.safeImg(p.photoUrl)) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>';
     else inner = '<span class="' + c + ' default" aria-hidden="true">' + UI.defaultAvatarSvg + '</span>';
     // v26af: the crown of the most recent tournament champion sits on the picture
     var b = p && p.id ? UI.badgeOf(p.id) : null;
@@ -161,7 +173,7 @@
    */
   UI.tournamentImage = function (t, cls, inner) {
     if (!t) return '';
-    return '<div class="tbanner' + (cls ? ' ' + cls : '') + '"><img class="timg" src="' + esc(t.imageUrl || UI.defaultBanner) + '" alt="' + (inner ? '' : esc(t.name)) + '" loading="lazy" referrerpolicy="no-referrer">' +
+    return '<div class="tbanner' + (cls ? ' ' + cls : '') + '"><img class="timg" src="' + esc(UI.safeImg(t.imageUrl) || UI.defaultBanner) + '" alt="' + (inner ? '' : esc(t.name)) + '" loading="lazy" referrerpolicy="no-referrer">' +
       (inner ? '<div class="tb-in">' + inner + '</div>' : '') + '</div>';
   };
 
@@ -196,7 +208,7 @@
    */
   UI.imagePicker = function (name, current, label, hint, shape) {
     return '<div class="field full picker ' + (shape || 'wide') + '" data-picker="' + esc(name) + '"><span>' + esc(label) + '</span>' +
-      '<div class="picker-row"><div class="picker-prev">' + (current ? '<img src="' + esc(current) + '" alt="" referrerpolicy="no-referrer">' : '<em>No picture</em>') + '</div>' +
+      '<div class="picker-row"><div class="picker-prev">' + (UI.safeImg(current) ? '<img src="' + esc(UI.safeImg(current)) + '" alt="" referrerpolicy="no-referrer">' : '<em>No picture</em>') + '</div>' +
       '<div class="stack-s grow"><input class="input" type="file" accept="image/jpeg,image/png" data-change="pick-image" data-name="' + esc(name) + '" data-max="' + (shape === 'round' ? 480 : 1100) + '" aria-label="' + esc(label) + '">' +
       '<button type="button" class="btn ghost small" data-act="image-clear" data-name="' + esc(name) + '"' + (current ? '' : ' style="display:none"') + '>Remove picture</button>' +
       '<p class="muted small">' + esc(hint || 'JPG or PNG.') + '</p></div></div>' +
@@ -208,7 +220,7 @@
     UI.readImage(el.files[0], Number(el.dataset.max) || 1100).then(function (url) {
       box.querySelector('input[name="' + name + '"]').value = url;
       box.querySelector('input[name="' + name + 'Clear"]').value = '';
-      box.querySelector('.picker-prev').innerHTML = '<img src="' + url + '" alt="Preview">';
+      box.querySelector('.picker-prev').innerHTML = '<img src="' + esc(UI.safeImg(url)) + '" alt="Preview">';
       var b = box.querySelector('[data-act=image-clear]'); if (b) b.style.display = '';
     }, function (err) { el.value = ''; UI.toast(err.message, true); });
   };
@@ -260,7 +272,7 @@
   UI.instagramLink = function () {
     var u = UI.instagramUrl();
     if (!u) return '';
-    return '<a class="nav-ico" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer" title="Instagram" aria-label="Our Instagram page (opens in a new tab)">' +
+    return '<a class="nav-ico" href="' + esc(UI.safeLink(u)) + '" target="_blank" rel="noopener noreferrer" title="Instagram" aria-label="Our Instagram page (opens in a new tab)">' +
       '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4.2"/><circle cx="17.4" cy="6.6" r="1" fill="currentColor" stroke="none"/></svg></a>';
   };
   UI.levelOptions = function (sel) { return UI.options(E.LEVELS.map(function (l) { return [l, E.LEVEL_LABEL[l]]; }), sel); };

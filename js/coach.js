@@ -1563,7 +1563,7 @@
   var pendingPhotos = [];
   function uploadPreview() {
     var host = document.getElementById('gal-preview'), btn = document.getElementById('gal-submit');
-    if (host) host.innerHTML = pendingPhotos.map(function (u, i) { return '<span class="gal-thumb"><img src="' + u + '" alt="Selected photo ' + (i + 1) + '"><button type="button" data-act="gal-unpick" data-i="' + i + '" aria-label="Remove photo ' + (i + 1) + '">&times;</button></span>'; }).join('');
+    if (host) host.innerHTML = pendingPhotos.map(function (u, i) { return '<span class="gal-thumb"><img src="' + esc(UI.safeImg(u)) + '" alt="Selected photo ' + (i + 1) + '"><button type="button" data-act="gal-unpick" data-i="' + i + '" aria-label="Remove photo ' + (i + 1) + '">&times;</button></span>'; }).join('');
     if (btn) { btn.disabled = !pendingPhotos.length; btn.textContent = pendingPhotos.length ? 'Upload ' + pendingPhotos.length + (pendingPhotos.length === 1 ? ' photo' : ' photos') : 'Upload photos'; }
   }
   C['gal-pick'] = function (el) {

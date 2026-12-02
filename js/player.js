@@ -560,7 +560,7 @@
     var matches = d.matches.length ? '<details class="card"><summary><b>Match scores (' + d.matches.length + ')</b></summary><div class="stack-s">' + d.matches.map(function (m) {
       return '<div class="row between wrap req-row"><span class="muted small">' + esc(m.stageLabel || ('Week ' + m.weekNo + ' \u00b7 ' + m.division)) + (m.group ? ' \u00b7 ' + esc(m.group) : '') + '</span><span>' + esc(m.home) + ' <b>' + esc(m.score) + '</b> ' + esc(m.away) + '</span></div>';
     }).join('') + '</div></details>' : '';
-    var media = d.media.length ? UI.sectionHead('Media') + '<div class="grid">' + d.media.map(function (m) { return '<figure class="card flat"><img src="' + esc(m.url) + '" alt="' + esc(m.caption || ev.name) + '" loading="lazy" style="width:100%;border-radius:8px">' + (m.caption ? '<figcaption class="muted small">' + esc(m.caption) + '</figcaption>' : '') + '</figure>'; }).join('') + '</div>' : '';
+    var media = d.media.length ? UI.sectionHead('Media') + '<div class="grid">' + d.media.map(function (m) { return '<figure class="card flat"><img src="' + esc(UI.safeImg(m.url)) + '" alt="' + esc(m.caption || ev.name) + '" loading="lazy" style="width:100%;border-radius:8px">' + (m.caption ? '<figcaption class="muted small">' + esc(m.caption) + '</figcaption>' : '') + '</figure>'; }).join('') + '</div>' : '';
     return '<div class="stack">' + historyHead('closed') + UI.back('#/history', 'Closed events') + top + (ranks ? UI.sectionHead('Rankings') + ranks : '') + teams + matches + media + '</div>';
   }
   V.history = function () {
@@ -867,7 +867,7 @@
     host.innerHTML = '<div class="lb-back" role="dialog" aria-modal="true" aria-label="Photo ' + (lb.i + 1) + ' of ' + lb.ids.length + '">' +
       '<div class="lb-top"><span class="lb-count">' + (lb.i + 1) + ' / ' + lb.ids.length + '</span><span class="lb-actions"><button class="btn small" data-act="photo-download" data-id="' + esc(m.id) + '">Download</button><button class="lb-x" data-act="photo-close" aria-label="Close">&times;</button></span></div>' +
       '<div class="lb-stage"><button class="lb-nav prev" data-act="photo-prev" aria-label="Previous photo"' + (lb.ids.length < 2 ? ' hidden' : '') + '>&#8249;</button>' +
-      '<img src="' + esc(m.uri) + '" alt="' + esc(m.caption || 'Tournament photo') + '" referrerpolicy="no-referrer">' +
+      '<img src="' + esc(UI.safeImg(m.uri)) + '" alt="' + esc(m.caption || 'Tournament photo') + '" referrerpolicy="no-referrer">' +
       '<button class="lb-nav next" data-act="photo-next" aria-label="Next photo"' + (lb.ids.length < 2 ? ' hidden' : '') + '>&#8250;</button></div></div>';
     var x = host.querySelector('.lb-x'); if (x) x.focus();
   }
@@ -898,7 +898,7 @@
     if (!items.length) return UI.banner(editable ? 'No photos yet. Upload the first ones above.' : 'No photos yet. Check back after the first matches.');
     return '<p class="muted small gal-count">' + items.length + (items.length === 1 ? ' photo' : ' photos') + '</p><div class="gal-grid">' + items.map(function (m, i) {
       return '<figure class="gal-item"><button type="button" class="gal-open" data-act="photo-open" data-tid="' + esc(tid) + '" data-i="' + i + '" aria-label="Open photo ' + (i + 1) + ' full size">' +
-        '<img src="' + esc(m.uri) + '" alt="' + esc(m.caption || 'Tournament photo ' + (i + 1)) + '" loading="lazy" referrerpolicy="no-referrer"></button>' +
+        '<img src="' + esc(UI.safeImg(m.uri)) + '" alt="' + esc(m.caption || 'Tournament photo ' + (i + 1)) + '" loading="lazy" referrerpolicy="no-referrer"></button>' +
         '<figcaption><button type="button" class="gal-btn" data-act="photo-download" data-id="' + esc(m.id) + '" aria-label="Download photo ' + (i + 1) + '">Download</button>' +
         (editable ? '<button type="button" class="gal-btn danger" data-act="delete-media" data-id="' + esc(m.id) + '" aria-label="Delete photo ' + (i + 1) + '">Delete</button>' : '') + '</figcaption></figure>';
     }).join('') + '</div>';

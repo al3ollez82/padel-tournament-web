@@ -1,7 +1,7 @@
 # CLAUDE.md: JVT Padel Community (read this first)
 
 Padel tournament + league web app (black/gold PWA). Vanilla JS, no framework, no bundler, no top-level package.json.
-Current version: `APP_VERSION` in `js/engine.js` (26av-1 at time of writing; next is 26aw-1).
+Current version: `APP_VERSION` in `js/engine.js` (26aw-1 at time of writing; next is 26ax-1).
 
 ## Golden rules
 1. **Do not change existing behaviour without explicit approval.** Rankings, qualification, draws, scheduling, courts, recorders and tournament settings are production business rules (see `docs/BUSINESS_RULES.md`).
