@@ -1,0 +1,713 @@
+{
+  "t_live": {
+    "tournament": {
+      "name": "Gold Coast Masters",
+      "type": "GROUP_STAGE",
+      "stage": "KNOCKOUT",
+      "rankingType": "STANDARD"
+    },
+    "groups": [
+      {
+        "name": "Group A",
+        "table": [
+          {
+            "pos": 1,
+            "team": "Maya Haddad & Omar Kader",
+            "P": 3,
+            "W": 3,
+            "T": 0,
+            "L": 0,
+            "GF": 21,
+            "GA": 13,
+            "diff": 8,
+            "pts": 9
+          },
+          {
+            "pos": 2,
+            "team": "Yara Nasser & Tariq Bilal",
+            "P": 3,
+            "W": 1,
+            "T": 1,
+            "L": 1,
+            "GF": 19,
+            "GA": 18,
+            "diff": 1,
+            "pts": 4
+          },
+          {
+            "pos": 3,
+            "team": "Sofia Bianchi & Marco Duarte",
+            "P": 3,
+            "W": 1,
+            "T": 1,
+            "L": 1,
+            "GF": 17,
+            "GA": 15,
+            "diff": 2,
+            "pts": 4
+          },
+          {
+            "pos": 4,
+            "team": "Clara Mendes & Youssef Adel",
+            "P": 3,
+            "W": 0,
+            "T": 0,
+            "L": 3,
+            "GF": 12,
+            "GA": 23,
+            "diff": -11,
+            "pts": 0
+          }
+        ]
+      },
+      {
+        "name": "Group B",
+        "table": [
+          {
+            "pos": 1,
+            "team": "Lucia Ferrer & Diego Marin",
+            "P": 3,
+            "W": 3,
+            "T": 0,
+            "L": 0,
+            "GF": 21,
+            "GA": 15,
+            "diff": 6,
+            "pts": 9
+          },
+          {
+            "pos": 2,
+            "team": "Amina Toure & Rashid Noor",
+            "P": 3,
+            "W": 1,
+            "T": 1,
+            "L": 1,
+            "GF": 16,
+            "GA": 18,
+            "diff": -2,
+            "pts": 4
+          },
+          {
+            "pos": 3,
+            "team": "Elena Rossi & Hugo Castell",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 17,
+            "GA": 17,
+            "diff": 0,
+            "pts": 3
+          },
+          {
+            "pos": 4,
+            "team": "Nadia Rahal & Karim Aziz",
+            "P": 3,
+            "W": 0,
+            "T": 1,
+            "L": 2,
+            "GF": 19,
+            "GA": 23,
+            "diff": -4,
+            "pts": 1
+          }
+        ]
+      }
+    ],
+    "overallRanking": [
+      {
+        "rank": 1,
+        "team": "Lucia Ferrer & Diego Marin",
+        "group": "Group B",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 2,
+        "team": "Maya Haddad & Omar Kader",
+        "group": "Group A",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 3,
+        "team": "Yara Nasser & Tariq Bilal",
+        "group": "Group A",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 4,
+        "team": "Amina Toure & Rashid Noor",
+        "group": "Group B",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 5,
+        "team": "Sofia Bianchi & Marco Duarte",
+        "group": "Group A",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 6,
+        "team": "Elena Rossi & Hugo Castell",
+        "group": "Group B",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 7,
+        "team": "Nadia Rahal & Karim Aziz",
+        "group": "Group B",
+        "groupPos": 4,
+        "fixed": false
+      },
+      {
+        "rank": 8,
+        "team": "Clara Mendes & Youssef Adel",
+        "group": "Group A",
+        "groupPos": 4,
+        "fixed": false
+      }
+    ],
+    "drawPlan": {
+      "ready": true,
+      "basis": "RANKING",
+      "kinds": [
+        "MAIN",
+        "PLATE"
+      ],
+      "entries": [
+        {
+          "rank": 1,
+          "entry": "Lucia Ferrer & Diego Marin",
+          "group": "Group B",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 2,
+          "entry": "Maya Haddad & Omar Kader",
+          "group": "Group A",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 3,
+          "entry": "Yara Nasser & Tariq Bilal",
+          "group": "Group A",
+          "groupPlace": 2,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 4,
+          "entry": "Amina Toure & Rashid Noor",
+          "group": "Group B",
+          "groupPlace": 2,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 5,
+          "entry": "Sofia Bianchi & Marco Duarte",
+          "group": "Group A",
+          "groupPlace": 3,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 6,
+          "entry": "Elena Rossi & Hugo Castell",
+          "group": "Group B",
+          "groupPlace": 3,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 7,
+          "entry": "Nadia Rahal & Karim Aziz",
+          "group": "Group B",
+          "groupPlace": 4,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 8,
+          "entry": "Clara Mendes & Youssef Adel",
+          "group": "Group A",
+          "groupPlace": 4,
+          "zone": "PLATE"
+        }
+      ]
+    },
+    "draws": [
+      {
+        "kind": "MAIN",
+        "size": 4,
+        "entries": 4,
+        "status": "ACTIVE",
+        "champion": "",
+        "matches": [
+          {
+            "stage": "SEMI",
+            "round": 0,
+            "slot": 0,
+            "home": "Maya Haddad & Omar Kader",
+            "away": "Amina Toure & Rashid Noor",
+            "score": "3-2",
+            "status": "LIVE",
+            "next": "m#1:home"
+          },
+          {
+            "stage": "SEMI",
+            "round": 0,
+            "slot": 1,
+            "home": "Lucia Ferrer & Diego Marin",
+            "away": "Yara Nasser & Tariq Bilal",
+            "score": "6-4",
+            "status": "FINISHED",
+            "next": "m#1:away"
+          },
+          {
+            "stage": "FINAL",
+            "round": 0,
+            "slot": 0,
+            "home": "",
+            "away": "Lucia Ferrer & Diego Marin",
+            "score": "",
+            "status": "NOT_STARTED",
+            "next": ""
+          }
+        ]
+      },
+      {
+        "kind": "PLATE",
+        "size": 4,
+        "entries": 4,
+        "status": "ACTIVE",
+        "champion": "",
+        "matches": [
+          {
+            "stage": "SEMI",
+            "round": 0,
+            "slot": 0,
+            "home": "Elena Rossi & Hugo Castell",
+            "away": "Clara Mendes & Youssef Adel",
+            "score": "6-3",
+            "status": "FINISHED",
+            "next": "m#2:home"
+          },
+          {
+            "stage": "SEMI",
+            "round": 0,
+            "slot": 1,
+            "home": "Sofia Bianchi & Marco Duarte",
+            "away": "Nadia Rahal & Karim Aziz",
+            "score": "",
+            "status": "NOT_STARTED",
+            "next": "m#2:away"
+          },
+          {
+            "stage": "FINAL",
+            "round": 0,
+            "slot": 0,
+            "home": "Elena Rossi & Hugo Castell",
+            "away": "",
+            "score": "",
+            "status": "NOT_STARTED",
+            "next": ""
+          }
+        ]
+      }
+    ]
+  },
+  "t_open": {
+    "tournament": {
+      "name": "Marina Night Cup",
+      "type": "GROUP_STAGE",
+      "stage": "REGISTRATION",
+      "rankingType": "STANDARD"
+    },
+    "groups": [],
+    "drawPlan": {
+      "ready": false,
+      "basis": "RANKING",
+      "kinds": [
+        "MAIN"
+      ],
+      "entries": []
+    }
+  },
+  "t_ocup": {
+    "tournament": {
+      "name": "JVT Open Cup",
+      "type": "OPEN",
+      "stage": "REGISTRATION",
+      "rankingType": "STANDARD"
+    },
+    "groups": [],
+    "drawPlan": {
+      "ready": false,
+      "basis": "RANKING",
+      "kinds": [
+        "MAIN",
+        "PLATE"
+      ],
+      "entries": []
+    }
+  },
+  "t_past": {
+    "tournament": {
+      "name": "Autumn Classic",
+      "type": "GROUP_STAGE",
+      "stage": "FINISHED",
+      "rankingType": "STANDARD"
+    },
+    "groups": [
+      {
+        "name": "Group A",
+        "table": [
+          {
+            "pos": 1,
+            "team": "Maya Haddad & Omar Kader",
+            "P": 1,
+            "W": 1,
+            "T": 0,
+            "L": 0,
+            "GF": 6,
+            "GA": 2,
+            "diff": 4,
+            "pts": 3
+          },
+          {
+            "pos": 2,
+            "team": "Sofia Bianchi & Marco Duarte",
+            "P": 1,
+            "W": 0,
+            "T": 0,
+            "L": 1,
+            "GF": 2,
+            "GA": 6,
+            "diff": -4,
+            "pts": 0
+          }
+        ]
+      },
+      {
+        "name": "Group B",
+        "table": [
+          {
+            "pos": 1,
+            "team": "Lucia Ferrer & Diego Marin",
+            "P": 1,
+            "W": 1,
+            "T": 0,
+            "L": 0,
+            "GF": 6,
+            "GA": 3,
+            "diff": 3,
+            "pts": 3
+          },
+          {
+            "pos": 2,
+            "team": "Nadia Rahal & Karim Aziz",
+            "P": 1,
+            "W": 0,
+            "T": 0,
+            "L": 1,
+            "GF": 3,
+            "GA": 6,
+            "diff": -3,
+            "pts": 0
+          }
+        ]
+      }
+    ],
+    "overallRanking": [
+      {
+        "rank": 1,
+        "team": "Lucia Ferrer & Diego Marin",
+        "group": "Group B",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 2,
+        "team": "Maya Haddad & Omar Kader",
+        "group": "Group A",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 3,
+        "team": "Nadia Rahal & Karim Aziz",
+        "group": "Group B",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 4,
+        "team": "Sofia Bianchi & Marco Duarte",
+        "group": "Group A",
+        "groupPos": 2,
+        "fixed": false
+      }
+    ],
+    "drawPlan": {
+      "ready": true,
+      "basis": "RANKING",
+      "kinds": [
+        "MAIN",
+        "PLATE"
+      ],
+      "entries": [
+        {
+          "rank": 1,
+          "entry": "Lucia Ferrer & Diego Marin",
+          "group": "Group B",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 2,
+          "entry": "Maya Haddad & Omar Kader",
+          "group": "Group A",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 3,
+          "entry": "Nadia Rahal & Karim Aziz",
+          "group": "Group B",
+          "groupPlace": 2,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 4,
+          "entry": "Sofia Bianchi & Marco Duarte",
+          "group": "Group A",
+          "groupPlace": 2,
+          "zone": "PLATE"
+        }
+      ]
+    },
+    "draws": [
+      {
+        "kind": "MAIN",
+        "size": 2,
+        "entries": 2,
+        "status": "FINISHED",
+        "champion": "Lucia Ferrer & Diego Marin",
+        "matches": [
+          {
+            "stage": "FINAL",
+            "round": 0,
+            "slot": 0,
+            "home": "Lucia Ferrer & Diego Marin",
+            "away": "Maya Haddad & Omar Kader",
+            "score": "6-3",
+            "status": "FINISHED",
+            "next": ""
+          }
+        ]
+      },
+      {
+        "kind": "PLATE",
+        "size": 2,
+        "entries": 2,
+        "status": "FINISHED",
+        "champion": "Nadia Rahal & Karim Aziz",
+        "matches": [
+          {
+            "stage": "FINAL",
+            "round": 0,
+            "slot": 0,
+            "home": "Nadia Rahal & Karim Aziz",
+            "away": "Sofia Bianchi & Marco Duarte",
+            "score": "6-3",
+            "status": "FINISHED",
+            "next": ""
+          }
+        ]
+      }
+    ]
+  },
+  "t_amer": {
+    "tournament": {
+      "name": "Sunset Americano",
+      "type": "AMERICANO",
+      "stage": "GROUP",
+      "rankingType": "STANDARD"
+    },
+    "groups": [
+      {
+        "name": "Group A",
+        "table": [
+          {
+            "pos": 1,
+            "player": "Clara Mendes",
+            "P": 3,
+            "W": 2,
+            "T": 1,
+            "L": 0,
+            "scored": 31,
+            "conceded": 17,
+            "diff": 14,
+            "pts": 7
+          },
+          {
+            "pos": 2,
+            "player": "Maya Haddad",
+            "P": 3,
+            "W": 2,
+            "T": 1,
+            "L": 0,
+            "scored": 28,
+            "conceded": 20,
+            "diff": 8,
+            "pts": 7
+          },
+          {
+            "pos": 3,
+            "player": "Elena Rossi",
+            "P": 3,
+            "W": 1,
+            "T": 1,
+            "L": 1,
+            "scored": 25,
+            "conceded": 23,
+            "diff": 2,
+            "pts": 4
+          },
+          {
+            "pos": 4,
+            "player": "Lucia Ferrer",
+            "P": 3,
+            "W": 1,
+            "T": 1,
+            "L": 1,
+            "scored": 22,
+            "conceded": 26,
+            "diff": -4,
+            "pts": 4
+          },
+          {
+            "pos": 5,
+            "player": "Amina Toure",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "scored": 24,
+            "conceded": 24,
+            "diff": 0,
+            "pts": 3
+          },
+          {
+            "pos": 6,
+            "player": "Nadia Rahal",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "scored": 22,
+            "conceded": 26,
+            "diff": -4,
+            "pts": 3
+          },
+          {
+            "pos": 7,
+            "player": "Yara Nasser",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "scored": 20,
+            "conceded": 28,
+            "diff": -8,
+            "pts": 3
+          },
+          {
+            "pos": 8,
+            "player": "Sofia Bianchi",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "scored": 20,
+            "conceded": 28,
+            "diff": -8,
+            "pts": 3
+          }
+        ]
+      }
+    ],
+    "drawPlan": {
+      "ready": false,
+      "basis": "RANKING",
+      "kinds": [
+        "MAIN",
+        "PLATE"
+      ],
+      "entries": [
+        {
+          "rank": 1,
+          "entry": "Clara Mendes",
+          "group": "Group A",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 2,
+          "entry": "Maya Haddad",
+          "group": "Group A",
+          "groupPlace": 2,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 3,
+          "entry": "Elena Rossi",
+          "group": "Group A",
+          "groupPlace": 3,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 4,
+          "entry": "Lucia Ferrer",
+          "group": "Group A",
+          "groupPlace": 4,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 5,
+          "entry": "Amina Toure",
+          "group": "Group A",
+          "groupPlace": 5,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 6,
+          "entry": "Nadia Rahal",
+          "group": "Group A",
+          "groupPlace": 6,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 7,
+          "entry": "Sofia Bianchi",
+          "group": "Group A",
+          "groupPlace": 8,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 8,
+          "entry": "Yara Nasser",
+          "group": "Group A",
+          "groupPlace": 7,
+          "zone": "PLATE"
+        }
+      ]
+    }
+  },
+  "champions": {
+    "t_past": "Lucia Ferrer & Diego Marin"
+  }
+}

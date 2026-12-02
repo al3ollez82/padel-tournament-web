@@ -1,0 +1,602 @@
+{
+  "STANDARD": {
+    "table": [
+      {
+        "pos": 1,
+        "team": "Ali Rahman & Mohammed Saleh",
+        "P": 5,
+        "W": 4,
+        "T": 0,
+        "L": 1,
+        "GF": 26,
+        "GA": 19,
+        "diff": 7,
+        "pts": 12
+      },
+      {
+        "pos": 2,
+        "team": "Yusuf Karim & Daniel Smith",
+        "P": 5,
+        "W": 3,
+        "T": 1,
+        "L": 1,
+        "GF": 27,
+        "GA": 18,
+        "diff": 9,
+        "pts": 10
+      },
+      {
+        "pos": 3,
+        "team": "Ahmed Hassan & Omar Khalid",
+        "P": 5,
+        "W": 3,
+        "T": 1,
+        "L": 1,
+        "GF": 24,
+        "GA": 20,
+        "diff": 4,
+        "pts": 10
+      },
+      {
+        "pos": 4,
+        "team": "James Wilson & Michael Brown",
+        "P": 5,
+        "W": 1,
+        "T": 3,
+        "L": 1,
+        "GF": 23,
+        "GA": 23,
+        "diff": 0,
+        "pts": 6
+      },
+      {
+        "pos": 5,
+        "team": "Lucas Garcia & Antonio Silva",
+        "P": 5,
+        "W": 1,
+        "T": 1,
+        "L": 3,
+        "GF": 22,
+        "GA": 26,
+        "diff": -4,
+        "pts": 4
+      },
+      {
+        "pos": 6,
+        "team": "Hamza Farouk & Ibrahim Nasser",
+        "P": 5,
+        "W": 0,
+        "T": 0,
+        "L": 5,
+        "GF": 14,
+        "GA": 30,
+        "diff": -16,
+        "pts": 0
+      }
+    ],
+    "overall": [
+      {
+        "rank": 1,
+        "team": "Ali Rahman & Mohammed Saleh",
+        "group": "Group A",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 2,
+        "team": "Yusuf Karim & Daniel Smith",
+        "group": "Group A",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 3,
+        "team": "Ahmed Hassan & Omar Khalid",
+        "group": "Group A",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 4,
+        "team": "James Wilson & Michael Brown",
+        "group": "Group A",
+        "groupPos": 4,
+        "fixed": false
+      },
+      {
+        "rank": 5,
+        "team": "Lucas Garcia & Antonio Silva",
+        "group": "Group A",
+        "groupPos": 5,
+        "fixed": false
+      },
+      {
+        "rank": 6,
+        "team": "Hamza Farouk & Ibrahim Nasser",
+        "group": "Group A",
+        "groupPos": 6,
+        "fixed": false
+      }
+    ]
+  },
+  "GAMES_FIRST": {
+    "table": [
+      {
+        "pos": 1,
+        "team": "Yusuf Karim & Daniel Smith",
+        "P": 5,
+        "W": 3,
+        "T": 1,
+        "L": 1,
+        "GF": 27,
+        "GA": 18,
+        "diff": 9,
+        "pts": 10
+      },
+      {
+        "pos": 2,
+        "team": "Ali Rahman & Mohammed Saleh",
+        "P": 5,
+        "W": 4,
+        "T": 0,
+        "L": 1,
+        "GF": 26,
+        "GA": 19,
+        "diff": 7,
+        "pts": 12
+      },
+      {
+        "pos": 3,
+        "team": "Ahmed Hassan & Omar Khalid",
+        "P": 5,
+        "W": 3,
+        "T": 1,
+        "L": 1,
+        "GF": 24,
+        "GA": 20,
+        "diff": 4,
+        "pts": 10
+      },
+      {
+        "pos": 4,
+        "team": "James Wilson & Michael Brown",
+        "P": 5,
+        "W": 1,
+        "T": 3,
+        "L": 1,
+        "GF": 23,
+        "GA": 23,
+        "diff": 0,
+        "pts": 6
+      },
+      {
+        "pos": 5,
+        "team": "Lucas Garcia & Antonio Silva",
+        "P": 5,
+        "W": 1,
+        "T": 1,
+        "L": 3,
+        "GF": 22,
+        "GA": 26,
+        "diff": -4,
+        "pts": 4
+      },
+      {
+        "pos": 6,
+        "team": "Hamza Farouk & Ibrahim Nasser",
+        "P": 5,
+        "W": 0,
+        "T": 0,
+        "L": 5,
+        "GF": 14,
+        "GA": 30,
+        "diff": -16,
+        "pts": 0
+      }
+    ],
+    "overall": [
+      {
+        "rank": 1,
+        "team": "Yusuf Karim & Daniel Smith",
+        "group": "Group A",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 2,
+        "team": "Ali Rahman & Mohammed Saleh",
+        "group": "Group A",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 3,
+        "team": "Ahmed Hassan & Omar Khalid",
+        "group": "Group A",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 4,
+        "team": "James Wilson & Michael Brown",
+        "group": "Group A",
+        "groupPos": 4,
+        "fixed": false
+      },
+      {
+        "rank": 5,
+        "team": "Lucas Garcia & Antonio Silva",
+        "group": "Group A",
+        "groupPos": 5,
+        "fixed": false
+      },
+      {
+        "rank": 6,
+        "team": "Hamza Farouk & Ibrahim Nasser",
+        "group": "Group A",
+        "groupPos": 6,
+        "fixed": false
+      }
+    ]
+  },
+  "POINTS_FIRST": {
+    "table": [
+      {
+        "pos": 1,
+        "team": "Ali Rahman & Mohammed Saleh",
+        "P": 5,
+        "W": 4,
+        "T": 0,
+        "L": 1,
+        "GF": 26,
+        "GA": 19,
+        "diff": 7,
+        "pts": 12
+      },
+      {
+        "pos": 2,
+        "team": "Yusuf Karim & Daniel Smith",
+        "P": 5,
+        "W": 3,
+        "T": 1,
+        "L": 1,
+        "GF": 27,
+        "GA": 18,
+        "diff": 9,
+        "pts": 10
+      },
+      {
+        "pos": 3,
+        "team": "Ahmed Hassan & Omar Khalid",
+        "P": 5,
+        "W": 3,
+        "T": 1,
+        "L": 1,
+        "GF": 24,
+        "GA": 20,
+        "diff": 4,
+        "pts": 10
+      },
+      {
+        "pos": 4,
+        "team": "James Wilson & Michael Brown",
+        "P": 5,
+        "W": 1,
+        "T": 3,
+        "L": 1,
+        "GF": 23,
+        "GA": 23,
+        "diff": 0,
+        "pts": 6
+      },
+      {
+        "pos": 5,
+        "team": "Lucas Garcia & Antonio Silva",
+        "P": 5,
+        "W": 1,
+        "T": 1,
+        "L": 3,
+        "GF": 22,
+        "GA": 26,
+        "diff": -4,
+        "pts": 4
+      },
+      {
+        "pos": 6,
+        "team": "Hamza Farouk & Ibrahim Nasser",
+        "P": 5,
+        "W": 0,
+        "T": 0,
+        "L": 5,
+        "GF": 14,
+        "GA": 30,
+        "diff": -16,
+        "pts": 0
+      }
+    ],
+    "overall": [
+      {
+        "rank": 1,
+        "team": "Ali Rahman & Mohammed Saleh",
+        "group": "Group A",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 2,
+        "team": "Yusuf Karim & Daniel Smith",
+        "group": "Group A",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 3,
+        "team": "Ahmed Hassan & Omar Khalid",
+        "group": "Group A",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 4,
+        "team": "James Wilson & Michael Brown",
+        "group": "Group A",
+        "groupPos": 4,
+        "fixed": false
+      },
+      {
+        "rank": 5,
+        "team": "Lucas Garcia & Antonio Silva",
+        "group": "Group A",
+        "groupPos": 5,
+        "fixed": false
+      },
+      {
+        "rank": 6,
+        "team": "Hamza Farouk & Ibrahim Nasser",
+        "group": "Group A",
+        "groupPos": 6,
+        "fixed": false
+      }
+    ]
+  },
+  "GAMES_FIRST_3": {
+    "table": [
+      {
+        "pos": 1,
+        "team": "Yusuf Karim & Daniel Smith",
+        "P": 5,
+        "W": 3,
+        "T": 1,
+        "L": 1,
+        "GF": 27,
+        "GA": 18,
+        "diff": 9,
+        "pts": 10
+      },
+      {
+        "pos": 2,
+        "team": "Ali Rahman & Mohammed Saleh",
+        "P": 5,
+        "W": 4,
+        "T": 0,
+        "L": 1,
+        "GF": 26,
+        "GA": 19,
+        "diff": 7,
+        "pts": 12
+      },
+      {
+        "pos": 3,
+        "team": "Ahmed Hassan & Omar Khalid",
+        "P": 5,
+        "W": 3,
+        "T": 1,
+        "L": 1,
+        "GF": 24,
+        "GA": 20,
+        "diff": 4,
+        "pts": 10
+      },
+      {
+        "pos": 4,
+        "team": "James Wilson & Michael Brown",
+        "P": 5,
+        "W": 1,
+        "T": 3,
+        "L": 1,
+        "GF": 23,
+        "GA": 23,
+        "diff": 0,
+        "pts": 6
+      },
+      {
+        "pos": 5,
+        "team": "Lucas Garcia & Antonio Silva",
+        "P": 5,
+        "W": 1,
+        "T": 1,
+        "L": 3,
+        "GF": 22,
+        "GA": 26,
+        "diff": -4,
+        "pts": 4
+      },
+      {
+        "pos": 6,
+        "team": "Hamza Farouk & Ibrahim Nasser",
+        "P": 5,
+        "W": 0,
+        "T": 0,
+        "L": 5,
+        "GF": 14,
+        "GA": 30,
+        "diff": -16,
+        "pts": 0
+      }
+    ],
+    "overall": [
+      {
+        "rank": 1,
+        "team": "Yusuf Karim & Daniel Smith",
+        "group": "Group A",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 2,
+        "team": "Ali Rahman & Mohammed Saleh",
+        "group": "Group A",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 3,
+        "team": "Ahmed Hassan & Omar Khalid",
+        "group": "Group A",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 4,
+        "team": "James Wilson & Michael Brown",
+        "group": "Group A",
+        "groupPos": 4,
+        "fixed": false
+      },
+      {
+        "rank": 5,
+        "team": "Lucas Garcia & Antonio Silva",
+        "group": "Group A",
+        "groupPos": 5,
+        "fixed": false
+      },
+      {
+        "rank": 6,
+        "team": "Hamza Farouk & Ibrahim Nasser",
+        "group": "Group A",
+        "groupPos": 6,
+        "fixed": false
+      }
+    ]
+  },
+  "POINTS_MARGIN_AVG": {
+    "table": [
+      {
+        "pos": 1,
+        "team": "Ali Rahman & Mohammed Saleh",
+        "P": 5,
+        "W": 4,
+        "T": 0,
+        "L": 1,
+        "GF": 26,
+        "GA": 19,
+        "diff": 7,
+        "pts": 12
+      },
+      {
+        "pos": 2,
+        "team": "Yusuf Karim & Daniel Smith",
+        "P": 5,
+        "W": 3,
+        "T": 1,
+        "L": 1,
+        "GF": 27,
+        "GA": 18,
+        "diff": 9,
+        "pts": 10
+      },
+      {
+        "pos": 3,
+        "team": "Ahmed Hassan & Omar Khalid",
+        "P": 5,
+        "W": 3,
+        "T": 1,
+        "L": 1,
+        "GF": 24,
+        "GA": 20,
+        "diff": 4,
+        "pts": 10
+      },
+      {
+        "pos": 4,
+        "team": "James Wilson & Michael Brown",
+        "P": 5,
+        "W": 1,
+        "T": 3,
+        "L": 1,
+        "GF": 23,
+        "GA": 23,
+        "diff": 0,
+        "pts": 6
+      },
+      {
+        "pos": 5,
+        "team": "Lucas Garcia & Antonio Silva",
+        "P": 5,
+        "W": 1,
+        "T": 1,
+        "L": 3,
+        "GF": 22,
+        "GA": 26,
+        "diff": -4,
+        "pts": 4
+      },
+      {
+        "pos": 6,
+        "team": "Hamza Farouk & Ibrahim Nasser",
+        "P": 5,
+        "W": 0,
+        "T": 0,
+        "L": 5,
+        "GF": 14,
+        "GA": 30,
+        "diff": -16,
+        "pts": 0
+      }
+    ],
+    "overall": [
+      {
+        "rank": 1,
+        "team": "Ali Rahman & Mohammed Saleh",
+        "group": "Group A",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 2,
+        "team": "Yusuf Karim & Daniel Smith",
+        "group": "Group A",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 3,
+        "team": "Ahmed Hassan & Omar Khalid",
+        "group": "Group A",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 4,
+        "team": "James Wilson & Michael Brown",
+        "group": "Group A",
+        "groupPos": 4,
+        "fixed": false
+      },
+      {
+        "rank": 5,
+        "team": "Lucas Garcia & Antonio Silva",
+        "group": "Group A",
+        "groupPos": 5,
+        "fixed": false
+      },
+      {
+        "rank": 6,
+        "team": "Hamza Farouk & Ibrahim Nasser",
+        "group": "Group A",
+        "groupPos": 6,
+        "fixed": false
+      }
+    ]
+  }
+}

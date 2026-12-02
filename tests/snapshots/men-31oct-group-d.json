@@ -1,0 +1,177 @@
+{
+  "tournament": {
+    "name": "Men Tournament 31 October",
+    "type": "AMERICANO",
+    "stage": "GROUP",
+    "rankingType": "STANDARD"
+  },
+  "groups": [
+    {
+      "name": "Group A",
+      "table": [
+        {
+          "pos": 1,
+          "player": "Patrick Saba",
+          "P": 7,
+          "W": 6,
+          "T": 0,
+          "L": 1,
+          "scored": 77,
+          "conceded": 35,
+          "diff": 42,
+          "pts": 18
+        },
+        {
+          "pos": 2,
+          "player": "Farid Khalife",
+          "P": 7,
+          "W": 5,
+          "T": 0,
+          "L": 2,
+          "scored": 68,
+          "conceded": 44,
+          "diff": 24,
+          "pts": 15
+        },
+        {
+          "pos": 3,
+          "player": "Tony Saade",
+          "P": 7,
+          "W": 5,
+          "T": 0,
+          "L": 2,
+          "scored": 66,
+          "conceded": 46,
+          "diff": 20,
+          "pts": 15
+        },
+        {
+          "pos": 4,
+          "player": "Abdallah Alghifari",
+          "P": 7,
+          "W": 3,
+          "T": 1,
+          "L": 3,
+          "scored": 60,
+          "conceded": 52,
+          "diff": 8,
+          "pts": 10
+        },
+        {
+          "pos": 5,
+          "player": "Graham Hodgson",
+          "P": 7,
+          "W": 2,
+          "T": 1,
+          "L": 4,
+          "scored": 60,
+          "conceded": 52,
+          "diff": 8,
+          "pts": 7
+        },
+        {
+          "pos": 6,
+          "player": "Aneesh Bagga",
+          "P": 7,
+          "W": 2,
+          "T": 1,
+          "L": 4,
+          "scored": 47,
+          "conceded": 65,
+          "diff": -18,
+          "pts": 7
+        },
+        {
+          "pos": 7,
+          "player": "Quentin Dutartre",
+          "P": 7,
+          "W": 2,
+          "T": 0,
+          "L": 5,
+          "scored": 33,
+          "conceded": 79,
+          "diff": -46,
+          "pts": 6
+        },
+        {
+          "pos": 8,
+          "player": "Mohamad Nsouli",
+          "P": 7,
+          "W": 1,
+          "T": 1,
+          "L": 5,
+          "scored": 37,
+          "conceded": 75,
+          "diff": -38,
+          "pts": 4
+        }
+      ]
+    }
+  ],
+  "drawPlan": {
+    "ready": true,
+    "basis": "RANKING",
+    "kinds": [
+      "MAIN",
+      "PLATE"
+    ],
+    "entries": [
+      {
+        "rank": 1,
+        "entry": "Patrick Saba",
+        "group": "Group A",
+        "groupPlace": 1,
+        "zone": "MAIN"
+      },
+      {
+        "rank": 2,
+        "entry": "Farid Khalife",
+        "group": "Group A",
+        "groupPlace": 2,
+        "zone": "MAIN"
+      },
+      {
+        "rank": 3,
+        "entry": "Tony Saade",
+        "group": "Group A",
+        "groupPlace": 3,
+        "zone": "MAIN"
+      },
+      {
+        "rank": 4,
+        "entry": "Abdallah Alghifari",
+        "group": "Group A",
+        "groupPlace": 4,
+        "zone": "MAIN"
+      },
+      {
+        "rank": 5,
+        "entry": "Graham Hodgson",
+        "group": "Group A",
+        "groupPlace": 5,
+        "zone": "PLATE"
+      },
+      {
+        "rank": 6,
+        "entry": "Aneesh Bagga",
+        "group": "Group A",
+        "groupPlace": 6,
+        "zone": "PLATE"
+      },
+      {
+        "rank": 7,
+        "entry": "Quentin Dutartre",
+        "group": "Group A",
+        "groupPlace": 7,
+        "zone": "PLATE"
+      },
+      {
+        "rank": 8,
+        "entry": "Mohamad Nsouli",
+        "group": "Group A",
+        "groupPlace": 8,
+        "zone": "PLATE"
+      }
+    ]
+  }
+}

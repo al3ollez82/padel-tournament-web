@@ -1,0 +1,1238 @@
+{
+  "beforeDraw": {
+    "tournament": {
+      "name": "Men Group Stage 16",
+      "type": "GROUP_STAGE",
+      "stage": "GROUP",
+      "rankingType": "STANDARD"
+    },
+    "groups": [
+      {
+        "name": "Group A",
+        "table": [
+          {
+            "pos": 1,
+            "team": "Ahmed Hassan & Omar Khalid",
+            "P": 3,
+            "W": 3,
+            "T": 0,
+            "L": 0,
+            "GF": 18,
+            "GA": 9,
+            "diff": 9,
+            "pts": 9
+          },
+          {
+            "pos": 2,
+            "team": "Khalil Mansour & Bilal Qureshi",
+            "P": 3,
+            "W": 2,
+            "T": 0,
+            "L": 1,
+            "GF": 16,
+            "GA": 11,
+            "diff": 5,
+            "pts": 6
+          },
+          {
+            "pos": 3,
+            "team": "Sophie Martin & Emma Davis",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 12,
+            "GA": 13,
+            "diff": -1,
+            "pts": 3
+          },
+          {
+            "pos": 4,
+            "team": "Rashid Khan & Faisal Mahmoud",
+            "P": 3,
+            "W": 0,
+            "T": 0,
+            "L": 3,
+            "GF": 5,
+            "GA": 18,
+            "diff": -13,
+            "pts": 0
+          }
+        ]
+      },
+      {
+        "name": "Group B",
+        "table": [
+          {
+            "pos": 1,
+            "team": "Tariq Aziz & Samir Haddad",
+            "P": 3,
+            "W": 2,
+            "T": 0,
+            "L": 1,
+            "GF": 16,
+            "GA": 11,
+            "diff": 5,
+            "pts": 6
+          },
+          {
+            "pos": 2,
+            "team": "Ali Rahman & Mohammed Saleh",
+            "P": 3,
+            "W": 2,
+            "T": 0,
+            "L": 1,
+            "GF": 13,
+            "GA": 13,
+            "diff": 0,
+            "pts": 6
+          },
+          {
+            "pos": 3,
+            "team": "Noah Anderson & Ethan Clark",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 13,
+            "GA": 13,
+            "diff": 0,
+            "pts": 3
+          },
+          {
+            "pos": 4,
+            "team": "Fatima Noor & Layla Haddad",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 8,
+            "GA": 13,
+            "diff": -5,
+            "pts": 3
+          }
+        ]
+      },
+      {
+        "name": "Group C",
+        "table": [
+          {
+            "pos": 1,
+            "team": "Hamza Farouk & Ibrahim Nasser",
+            "P": 3,
+            "W": 2,
+            "T": 0,
+            "L": 1,
+            "GF": 15,
+            "GA": 8,
+            "diff": 7,
+            "pts": 6
+          },
+          {
+            "pos": 2,
+            "team": "Yusuf Karim & Daniel Smith",
+            "P": 3,
+            "W": 2,
+            "T": 0,
+            "L": 1,
+            "GF": 13,
+            "GA": 12,
+            "diff": 1,
+            "pts": 6
+          },
+          {
+            "pos": 3,
+            "team": "Liam Turner & Oliver Walker",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 9,
+            "GA": 13,
+            "diff": -4,
+            "pts": 3
+          },
+          {
+            "pos": 4,
+            "team": "Luca Bianchi & Pierre Dubois",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 9,
+            "GA": 13,
+            "diff": -4,
+            "pts": 3
+          }
+        ]
+      },
+      {
+        "name": "Group D",
+        "table": [
+          {
+            "pos": 1,
+            "team": "James Wilson & Michael Brown",
+            "P": 3,
+            "W": 3,
+            "T": 0,
+            "L": 0,
+            "GF": 18,
+            "GA": 4,
+            "diff": 14,
+            "pts": 9
+          },
+          {
+            "pos": 2,
+            "team": "Lucas Garcia & Antonio Silva",
+            "P": 3,
+            "W": 2,
+            "T": 0,
+            "L": 1,
+            "GF": 15,
+            "GA": 7,
+            "diff": 8,
+            "pts": 6
+          },
+          {
+            "pos": 3,
+            "team": "Mateo Fernandez & Diego Martinez",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 7,
+            "GA": 14,
+            "diff": -7,
+            "pts": 3
+          },
+          {
+            "pos": 4,
+            "team": "Pedro Costa & Marco Rossi",
+            "P": 3,
+            "W": 0,
+            "T": 0,
+            "L": 3,
+            "GF": 3,
+            "GA": 18,
+            "diff": -15,
+            "pts": 0
+          }
+        ]
+      }
+    ],
+    "overallRanking": [
+      {
+        "rank": 1,
+        "team": "Ahmed Hassan & Omar Khalid",
+        "group": "Group A",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 2,
+        "team": "James Wilson & Michael Brown",
+        "group": "Group D",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 3,
+        "team": "Tariq Aziz & Samir Haddad",
+        "group": "Group B",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 4,
+        "team": "Hamza Farouk & Ibrahim Nasser",
+        "group": "Group C",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 5,
+        "team": "Khalil Mansour & Bilal Qureshi",
+        "group": "Group A",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 6,
+        "team": "Lucas Garcia & Antonio Silva",
+        "group": "Group D",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 7,
+        "team": "Ali Rahman & Mohammed Saleh",
+        "group": "Group B",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 8,
+        "team": "Yusuf Karim & Daniel Smith",
+        "group": "Group C",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 9,
+        "team": "Noah Anderson & Ethan Clark",
+        "group": "Group B",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 10,
+        "team": "Sophie Martin & Emma Davis",
+        "group": "Group A",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 11,
+        "team": "Liam Turner & Oliver Walker",
+        "group": "Group C",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 12,
+        "team": "Mateo Fernandez & Diego Martinez",
+        "group": "Group D",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 13,
+        "team": "Luca Bianchi & Pierre Dubois",
+        "group": "Group C",
+        "groupPos": 4,
+        "fixed": false
+      },
+      {
+        "rank": 14,
+        "team": "Fatima Noor & Layla Haddad",
+        "group": "Group B",
+        "groupPos": 4,
+        "fixed": false
+      },
+      {
+        "rank": 15,
+        "team": "Rashid Khan & Faisal Mahmoud",
+        "group": "Group A",
+        "groupPos": 4,
+        "fixed": false
+      },
+      {
+        "rank": 16,
+        "team": "Pedro Costa & Marco Rossi",
+        "group": "Group D",
+        "groupPos": 4,
+        "fixed": false
+      }
+    ],
+    "drawPlan": {
+      "ready": true,
+      "basis": "RANKING",
+      "kinds": [
+        "MAIN",
+        "PLATE"
+      ],
+      "entries": [
+        {
+          "rank": 1,
+          "entry": "Ahmed Hassan & Omar Khalid",
+          "group": "Group A",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 2,
+          "entry": "James Wilson & Michael Brown",
+          "group": "Group D",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 3,
+          "entry": "Tariq Aziz & Samir Haddad",
+          "group": "Group B",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 4,
+          "entry": "Hamza Farouk & Ibrahim Nasser",
+          "group": "Group C",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 5,
+          "entry": "Khalil Mansour & Bilal Qureshi",
+          "group": "Group A",
+          "groupPlace": 2,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 6,
+          "entry": "Lucas Garcia & Antonio Silva",
+          "group": "Group D",
+          "groupPlace": 2,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 7,
+          "entry": "Ali Rahman & Mohammed Saleh",
+          "group": "Group B",
+          "groupPlace": 2,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 8,
+          "entry": "Yusuf Karim & Daniel Smith",
+          "group": "Group C",
+          "groupPlace": 2,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 9,
+          "entry": "Noah Anderson & Ethan Clark",
+          "group": "Group B",
+          "groupPlace": 3,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 10,
+          "entry": "Sophie Martin & Emma Davis",
+          "group": "Group A",
+          "groupPlace": 3,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 11,
+          "entry": "Liam Turner & Oliver Walker",
+          "group": "Group C",
+          "groupPlace": 3,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 12,
+          "entry": "Mateo Fernandez & Diego Martinez",
+          "group": "Group D",
+          "groupPlace": 3,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 13,
+          "entry": "Luca Bianchi & Pierre Dubois",
+          "group": "Group C",
+          "groupPlace": 4,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 14,
+          "entry": "Fatima Noor & Layla Haddad",
+          "group": "Group B",
+          "groupPlace": 4,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 15,
+          "entry": "Rashid Khan & Faisal Mahmoud",
+          "group": "Group A",
+          "groupPlace": 4,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 16,
+          "entry": "Pedro Costa & Marco Rossi",
+          "group": "Group D",
+          "groupPlace": 4,
+          "zone": "PLATE"
+        }
+      ]
+    }
+  },
+  "drawnBrackets": [
+    {
+      "kind": "MAIN",
+      "size": 8,
+      "entries": 8,
+      "status": "ACTIVE",
+      "champion": "",
+      "matches": [
+        {
+          "stage": "QUARTER",
+          "round": 0,
+          "slot": 0,
+          "home": "James Wilson & Michael Brown",
+          "away": "Ali Rahman & Mohammed Saleh",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": "m#1:home"
+        },
+        {
+          "stage": "QUARTER",
+          "round": 0,
+          "slot": 1,
+          "home": "Hamza Farouk & Ibrahim Nasser",
+          "away": "Khalil Mansour & Bilal Qureshi",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": "m#1:away"
+        },
+        {
+          "stage": "QUARTER",
+          "round": 0,
+          "slot": 2,
+          "home": "Ahmed Hassan & Omar Khalid",
+          "away": "Yusuf Karim & Daniel Smith",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": "m#2:home"
+        },
+        {
+          "stage": "QUARTER",
+          "round": 0,
+          "slot": 3,
+          "home": "Tariq Aziz & Samir Haddad",
+          "away": "Lucas Garcia & Antonio Silva",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": "m#2:away"
+        },
+        {
+          "stage": "SEMI",
+          "round": 0,
+          "slot": 0,
+          "home": "",
+          "away": "",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": "m#3:home"
+        },
+        {
+          "stage": "SEMI",
+          "round": 0,
+          "slot": 1,
+          "home": "",
+          "away": "",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": "m#3:away"
+        },
+        {
+          "stage": "FINAL",
+          "round": 0,
+          "slot": 0,
+          "home": "",
+          "away": "",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": ""
+        }
+      ]
+    },
+    {
+      "kind": "PLATE",
+      "size": 8,
+      "entries": 8,
+      "status": "ACTIVE",
+      "champion": "",
+      "matches": [
+        {
+          "stage": "QUARTER",
+          "round": 0,
+          "slot": 0,
+          "home": "Sophie Martin & Emma Davis",
+          "away": "Fatima Noor & Layla Haddad",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": "m#4:home"
+        },
+        {
+          "stage": "QUARTER",
+          "round": 0,
+          "slot": 1,
+          "home": "Mateo Fernandez & Diego Martinez",
+          "away": "Luca Bianchi & Pierre Dubois",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": "m#4:away"
+        },
+        {
+          "stage": "QUARTER",
+          "round": 0,
+          "slot": 2,
+          "home": "Noah Anderson & Ethan Clark",
+          "away": "Rashid Khan & Faisal Mahmoud",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": "m#5:home"
+        },
+        {
+          "stage": "QUARTER",
+          "round": 0,
+          "slot": 3,
+          "home": "Liam Turner & Oliver Walker",
+          "away": "Pedro Costa & Marco Rossi",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": "m#5:away"
+        },
+        {
+          "stage": "SEMI",
+          "round": 0,
+          "slot": 0,
+          "home": "",
+          "away": "",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": "m#6:home"
+        },
+        {
+          "stage": "SEMI",
+          "round": 0,
+          "slot": 1,
+          "home": "",
+          "away": "",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": "m#6:away"
+        },
+        {
+          "stage": "FINAL",
+          "round": 0,
+          "slot": 0,
+          "home": "",
+          "away": "",
+          "score": "",
+          "status": "NOT_STARTED",
+          "next": ""
+        }
+      ]
+    }
+  ],
+  "final": {
+    "tournament": {
+      "name": "Men Group Stage 16",
+      "type": "GROUP_STAGE",
+      "stage": "FINISHED",
+      "rankingType": "STANDARD"
+    },
+    "groups": [
+      {
+        "name": "Group A",
+        "table": [
+          {
+            "pos": 1,
+            "team": "Ahmed Hassan & Omar Khalid",
+            "P": 3,
+            "W": 3,
+            "T": 0,
+            "L": 0,
+            "GF": 18,
+            "GA": 9,
+            "diff": 9,
+            "pts": 9
+          },
+          {
+            "pos": 2,
+            "team": "Khalil Mansour & Bilal Qureshi",
+            "P": 3,
+            "W": 2,
+            "T": 0,
+            "L": 1,
+            "GF": 16,
+            "GA": 11,
+            "diff": 5,
+            "pts": 6
+          },
+          {
+            "pos": 3,
+            "team": "Sophie Martin & Emma Davis",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 12,
+            "GA": 13,
+            "diff": -1,
+            "pts": 3
+          },
+          {
+            "pos": 4,
+            "team": "Rashid Khan & Faisal Mahmoud",
+            "P": 3,
+            "W": 0,
+            "T": 0,
+            "L": 3,
+            "GF": 5,
+            "GA": 18,
+            "diff": -13,
+            "pts": 0
+          }
+        ]
+      },
+      {
+        "name": "Group B",
+        "table": [
+          {
+            "pos": 1,
+            "team": "Tariq Aziz & Samir Haddad",
+            "P": 3,
+            "W": 2,
+            "T": 0,
+            "L": 1,
+            "GF": 16,
+            "GA": 11,
+            "diff": 5,
+            "pts": 6
+          },
+          {
+            "pos": 2,
+            "team": "Ali Rahman & Mohammed Saleh",
+            "P": 3,
+            "W": 2,
+            "T": 0,
+            "L": 1,
+            "GF": 13,
+            "GA": 13,
+            "diff": 0,
+            "pts": 6
+          },
+          {
+            "pos": 3,
+            "team": "Noah Anderson & Ethan Clark",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 13,
+            "GA": 13,
+            "diff": 0,
+            "pts": 3
+          },
+          {
+            "pos": 4,
+            "team": "Fatima Noor & Layla Haddad",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 8,
+            "GA": 13,
+            "diff": -5,
+            "pts": 3
+          }
+        ]
+      },
+      {
+        "name": "Group C",
+        "table": [
+          {
+            "pos": 1,
+            "team": "Hamza Farouk & Ibrahim Nasser",
+            "P": 3,
+            "W": 2,
+            "T": 0,
+            "L": 1,
+            "GF": 15,
+            "GA": 8,
+            "diff": 7,
+            "pts": 6
+          },
+          {
+            "pos": 2,
+            "team": "Yusuf Karim & Daniel Smith",
+            "P": 3,
+            "W": 2,
+            "T": 0,
+            "L": 1,
+            "GF": 13,
+            "GA": 12,
+            "diff": 1,
+            "pts": 6
+          },
+          {
+            "pos": 3,
+            "team": "Liam Turner & Oliver Walker",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 9,
+            "GA": 13,
+            "diff": -4,
+            "pts": 3
+          },
+          {
+            "pos": 4,
+            "team": "Luca Bianchi & Pierre Dubois",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 9,
+            "GA": 13,
+            "diff": -4,
+            "pts": 3
+          }
+        ]
+      },
+      {
+        "name": "Group D",
+        "table": [
+          {
+            "pos": 1,
+            "team": "James Wilson & Michael Brown",
+            "P": 3,
+            "W": 3,
+            "T": 0,
+            "L": 0,
+            "GF": 18,
+            "GA": 4,
+            "diff": 14,
+            "pts": 9
+          },
+          {
+            "pos": 2,
+            "team": "Lucas Garcia & Antonio Silva",
+            "P": 3,
+            "W": 2,
+            "T": 0,
+            "L": 1,
+            "GF": 15,
+            "GA": 7,
+            "diff": 8,
+            "pts": 6
+          },
+          {
+            "pos": 3,
+            "team": "Mateo Fernandez & Diego Martinez",
+            "P": 3,
+            "W": 1,
+            "T": 0,
+            "L": 2,
+            "GF": 7,
+            "GA": 14,
+            "diff": -7,
+            "pts": 3
+          },
+          {
+            "pos": 4,
+            "team": "Pedro Costa & Marco Rossi",
+            "P": 3,
+            "W": 0,
+            "T": 0,
+            "L": 3,
+            "GF": 3,
+            "GA": 18,
+            "diff": -15,
+            "pts": 0
+          }
+        ]
+      }
+    ],
+    "overallRanking": [
+      {
+        "rank": 1,
+        "team": "Ahmed Hassan & Omar Khalid",
+        "group": "Group A",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 2,
+        "team": "James Wilson & Michael Brown",
+        "group": "Group D",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 3,
+        "team": "Tariq Aziz & Samir Haddad",
+        "group": "Group B",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 4,
+        "team": "Hamza Farouk & Ibrahim Nasser",
+        "group": "Group C",
+        "groupPos": 1,
+        "fixed": false
+      },
+      {
+        "rank": 5,
+        "team": "Khalil Mansour & Bilal Qureshi",
+        "group": "Group A",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 6,
+        "team": "Lucas Garcia & Antonio Silva",
+        "group": "Group D",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 7,
+        "team": "Ali Rahman & Mohammed Saleh",
+        "group": "Group B",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 8,
+        "team": "Yusuf Karim & Daniel Smith",
+        "group": "Group C",
+        "groupPos": 2,
+        "fixed": false
+      },
+      {
+        "rank": 9,
+        "team": "Noah Anderson & Ethan Clark",
+        "group": "Group B",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 10,
+        "team": "Sophie Martin & Emma Davis",
+        "group": "Group A",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 11,
+        "team": "Liam Turner & Oliver Walker",
+        "group": "Group C",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 12,
+        "team": "Mateo Fernandez & Diego Martinez",
+        "group": "Group D",
+        "groupPos": 3,
+        "fixed": false
+      },
+      {
+        "rank": 13,
+        "team": "Luca Bianchi & Pierre Dubois",
+        "group": "Group C",
+        "groupPos": 4,
+        "fixed": false
+      },
+      {
+        "rank": 14,
+        "team": "Fatima Noor & Layla Haddad",
+        "group": "Group B",
+        "groupPos": 4,
+        "fixed": false
+      },
+      {
+        "rank": 15,
+        "team": "Rashid Khan & Faisal Mahmoud",
+        "group": "Group A",
+        "groupPos": 4,
+        "fixed": false
+      },
+      {
+        "rank": 16,
+        "team": "Pedro Costa & Marco Rossi",
+        "group": "Group D",
+        "groupPos": 4,
+        "fixed": false
+      }
+    ],
+    "drawPlan": {
+      "ready": true,
+      "basis": "RANKING",
+      "kinds": [
+        "MAIN",
+        "PLATE"
+      ],
+      "entries": [
+        {
+          "rank": 1,
+          "entry": "Ahmed Hassan & Omar Khalid",
+          "group": "Group A",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 2,
+          "entry": "James Wilson & Michael Brown",
+          "group": "Group D",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 3,
+          "entry": "Tariq Aziz & Samir Haddad",
+          "group": "Group B",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 4,
+          "entry": "Hamza Farouk & Ibrahim Nasser",
+          "group": "Group C",
+          "groupPlace": 1,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 5,
+          "entry": "Khalil Mansour & Bilal Qureshi",
+          "group": "Group A",
+          "groupPlace": 2,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 6,
+          "entry": "Lucas Garcia & Antonio Silva",
+          "group": "Group D",
+          "groupPlace": 2,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 7,
+          "entry": "Ali Rahman & Mohammed Saleh",
+          "group": "Group B",
+          "groupPlace": 2,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 8,
+          "entry": "Yusuf Karim & Daniel Smith",
+          "group": "Group C",
+          "groupPlace": 2,
+          "zone": "MAIN"
+        },
+        {
+          "rank": 9,
+          "entry": "Noah Anderson & Ethan Clark",
+          "group": "Group B",
+          "groupPlace": 3,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 10,
+          "entry": "Sophie Martin & Emma Davis",
+          "group": "Group A",
+          "groupPlace": 3,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 11,
+          "entry": "Liam Turner & Oliver Walker",
+          "group": "Group C",
+          "groupPlace": 3,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 12,
+          "entry": "Mateo Fernandez & Diego Martinez",
+          "group": "Group D",
+          "groupPlace": 3,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 13,
+          "entry": "Luca Bianchi & Pierre Dubois",
+          "group": "Group C",
+          "groupPlace": 4,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 14,
+          "entry": "Fatima Noor & Layla Haddad",
+          "group": "Group B",
+          "groupPlace": 4,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 15,
+          "entry": "Rashid Khan & Faisal Mahmoud",
+          "group": "Group A",
+          "groupPlace": 4,
+          "zone": "PLATE"
+        },
+        {
+          "rank": 16,
+          "entry": "Pedro Costa & Marco Rossi",
+          "group": "Group D",
+          "groupPlace": 4,
+          "zone": "PLATE"
+        }
+      ]
+    },
+    "draws": [
+      {
+        "kind": "MAIN",
+        "size": 8,
+        "entries": 8,
+        "status": "FINISHED",
+        "champion": "James Wilson & Michael Brown",
+        "matches": [
+          {
+            "stage": "QUARTER",
+            "round": 0,
+            "slot": 0,
+            "home": "James Wilson & Michael Brown",
+            "away": "Ali Rahman & Mohammed Saleh",
+            "score": "6-3",
+            "status": "FINISHED",
+            "next": "m#1:home"
+          },
+          {
+            "stage": "QUARTER",
+            "round": 0,
+            "slot": 1,
+            "home": "Hamza Farouk & Ibrahim Nasser",
+            "away": "Khalil Mansour & Bilal Qureshi",
+            "score": "3-6",
+            "status": "FINISHED",
+            "next": "m#1:away"
+          },
+          {
+            "stage": "QUARTER",
+            "round": 0,
+            "slot": 2,
+            "home": "Ahmed Hassan & Omar Khalid",
+            "away": "Yusuf Karim & Daniel Smith",
+            "score": "6-3",
+            "status": "FINISHED",
+            "next": "m#2:home"
+          },
+          {
+            "stage": "QUARTER",
+            "round": 0,
+            "slot": 3,
+            "home": "Tariq Aziz & Samir Haddad",
+            "away": "Lucas Garcia & Antonio Silva",
+            "score": "3-6",
+            "status": "FINISHED",
+            "next": "m#2:away"
+          },
+          {
+            "stage": "SEMI",
+            "round": 0,
+            "slot": 0,
+            "home": "James Wilson & Michael Brown",
+            "away": "Khalil Mansour & Bilal Qureshi",
+            "score": "6-3",
+            "status": "FINISHED",
+            "next": "m#3:home"
+          },
+          {
+            "stage": "SEMI",
+            "round": 0,
+            "slot": 1,
+            "home": "Ahmed Hassan & Omar Khalid",
+            "away": "Lucas Garcia & Antonio Silva",
+            "score": "3-6",
+            "status": "FINISHED",
+            "next": "m#3:away"
+          },
+          {
+            "stage": "FINAL",
+            "round": 0,
+            "slot": 0,
+            "home": "James Wilson & Michael Brown",
+            "away": "Lucas Garcia & Antonio Silva",
+            "score": "6-3",
+            "status": "FINISHED",
+            "next": ""
+          }
+        ]
+      },
+      {
+        "kind": "PLATE",
+        "size": 8,
+        "entries": 8,
+        "status": "FINISHED",
+        "champion": "Rashid Khan & Faisal Mahmoud",
+        "matches": [
+          {
+            "stage": "QUARTER",
+            "round": 0,
+            "slot": 0,
+            "home": "Sophie Martin & Emma Davis",
+            "away": "Fatima Noor & Layla Haddad",
+            "score": "3-6",
+            "status": "FINISHED",
+            "next": "m#4:home"
+          },
+          {
+            "stage": "QUARTER",
+            "round": 0,
+            "slot": 1,
+            "home": "Mateo Fernandez & Diego Martinez",
+            "away": "Luca Bianchi & Pierre Dubois",
+            "score": "3-6",
+            "status": "FINISHED",
+            "next": "m#4:away"
+          },
+          {
+            "stage": "QUARTER",
+            "round": 0,
+            "slot": 2,
+            "home": "Noah Anderson & Ethan Clark",
+            "away": "Rashid Khan & Faisal Mahmoud",
+            "score": "3-6",
+            "status": "FINISHED",
+            "next": "m#5:home"
+          },
+          {
+            "stage": "QUARTER",
+            "round": 0,
+            "slot": 3,
+            "home": "Liam Turner & Oliver Walker",
+            "away": "Pedro Costa & Marco Rossi",
+            "score": "3-6",
+            "status": "FINISHED",
+            "next": "m#5:away"
+          },
+          {
+            "stage": "SEMI",
+            "round": 0,
+            "slot": 0,
+            "home": "Fatima Noor & Layla Haddad",
+            "away": "Luca Bianchi & Pierre Dubois",
+            "score": "3-6",
+            "status": "FINISHED",
+            "next": "m#6:home"
+          },
+          {
+            "stage": "SEMI",
+            "round": 0,
+            "slot": 1,
+            "home": "Rashid Khan & Faisal Mahmoud",
+            "away": "Pedro Costa & Marco Rossi",
+            "score": "6-3",
+            "status": "FINISHED",
+            "next": "m#6:away"
+          },
+          {
+            "stage": "FINAL",
+            "round": 0,
+            "slot": 0,
+            "home": "Luca Bianchi & Pierre Dubois",
+            "away": "Rashid Khan & Faisal Mahmoud",
+            "score": "3-6",
+            "status": "FINISHED",
+            "next": ""
+          }
+        ]
+      }
+    ]
+  }
+}
