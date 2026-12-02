@@ -6,7 +6,8 @@
   var UI = window.PadelUI, E = UI.E, S = UI.S, esc = UI.esc, V = UI.views, A = UI.acts;
   var KEY = 'padel.theme';
   var META = {
-    'default': { label: 'Default', blurb: 'Black and gold, the classic look.' },
+    'default': { label: 'Default', blurb: 'Light and clean: white cards, black buttons, gold accents.' },
+    'black-gold': { label: 'Black & Gold', blurb: 'Dark black and gold, the classic JVT look.' },
     'padel-pro': { label: 'Padel Pro', blurb: 'Court blue, neon ball green, dark navy.' },
     'ladies': { label: 'Ladies', blurb: 'Rose gold, soft pink and purple.' },
     'men': { label: "Men's", blurb: 'Black, steel grey, metallic blue.' },
@@ -14,7 +15,7 @@
     'halloween-scary': { label: 'Halloween (Scary Edition)', blurb: 'Dark red and black, blood drips and skeletons.' },
     'uae-national-day': { label: 'UAE National Day', blurb: 'Red, green, black and white with the flag stripe, a skyline and a falcon.' }
   };
-  var COLORS = { 'default': '#0a0a0a', 'padel-pro': '#061330', 'ladies': '#fff5f7', 'men': '#050505', 'halloween': '#0c0610', 'halloween-scary': '#070304', 'uae-national-day': '#070908' };
+  var COLORS = { 'default': '#f1efea', 'black-gold': '#0a0a0a', 'padel-pro': '#061330', 'ladies': '#fff5f7', 'men': '#050505', 'halloween': '#0c0610', 'halloween-scary': '#070304', 'uae-national-day': '#070908' };
 
   function valid(t) { return E.THEME_KEYS.indexOf(t) >= 0 ? t : 'default'; }
   function cache(t) { try { if (t === 'default') localStorage.removeItem(KEY); else localStorage.setItem(KEY, t); } catch (e) { /* storage blocked */ } }

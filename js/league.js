@@ -51,7 +51,7 @@
           return '<td class="' + (c.forced ? 'forced ' : '') + (c.provisional ? 'prov' : '') + '" title="' + esc(tip) + '">' + c.points + (c.position ? '<small>#' + c.position + '</small>' : '') + '</td>';
         }).join('');
         return '<tr' + (myId && r.playerId === myId ? ' class="me"' : '') + '><td><b>' + r.rank + '</b></td><td>' + esc(r.name) + (opts.showDivision && r.divisionName ? '<br><small class="muted">' + esc(r.divisionName) + '</small>' : '') + '</td>' + cells + '<td><b>' + r.total + '</b></td></tr>';
-      }).join('') + '</tbody></table></div><p class="muted small">' + pointsNote(g) + (g.scope === 'SUB' ? ' Sub players earn the points of the position they finish in; they never appear in the main ranking.' : '') + '</p>';
+      }).join('') + '</tbody></table></div><p class="muted small">' + esc(pointsNote(g)) + (g.scope === 'SUB' ? ' Sub players earn the points of the position they finish in; they never appear in the main ranking.' : '') + '</p>';
   }
   /** "Points by finishing position: Div 1 48 to 41, Div 2 40 to 33 ..." for the league of a grid. */
   function pointsNote(g) {

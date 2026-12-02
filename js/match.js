@@ -22,7 +22,7 @@
   /* ---------------------------------------------------------------- player visuals (rounded picture + name that opens the profile) */
   function pav(p, cls) {
     var c = 'pav' + (cls ? ' ' + cls : '');
-    if (p.photoUrl) return '<span class="' + c + ' has-img"><img src="' + esc(p.photoUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>';
+    if (UI.safeImg(p.photoUrl)) return '<span class="' + c + ' has-img"><img src="' + esc(UI.safeImg(p.photoUrl)) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>';
     return '<span class="' + c + '" aria-hidden="true"><b>' + esc(p.initials || '?') + '</b></span>';
   }
   /** Rounded picture + a clickable name (opens the player profile). `tone` = 'win' | 'loss' | ''. */
@@ -34,7 +34,7 @@
 
   /* ---------------------------------------------------------------- the court view */
   function circle(p) {
-    if (p.photoUrl) return '<span class="mcirc has-img"><img src="' + esc(p.photoUrl) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>';
+    if (UI.safeImg(p.photoUrl)) return '<span class="mcirc has-img"><img src="' + esc(UI.safeImg(p.photoUrl)) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>';
     return '<span class="mcirc"><b>' + esc(p.initials) + '</b></span>';
   }
   function slotHtml(v, side, idx, p, isFresh) {

@@ -796,3 +796,28 @@ No SQL change. Without the key the AI buttons show "not switched on". Demo and G
 Columns: `is_test_player`, `is_approved`, `approval_status` (PENDING / APPROVED / REJECTED), `approved_by` (organizer id), `approved_at` (UTC text). The players table is also protected in the database: other players cannot read pending or test rows directly.
 
 Deploy: run the two SQL files, redeploy the function (`supabase functions deploy api`), upload the inner folder to Netlify.
+
+## Update 26aw — user text and picture links made safe on every page
+
+Security fix, nothing changes for normal data.
+- **Division names** in the note under the league ranking grid ("Points by finishing position…") are now escaped. Before, a division name containing HTML would have been run as code on the league Rankings tab.
+- **Picture and link addresses** (profile photos, league and tournament pictures, gallery and event photos, upload previews, the tournament WhatsApp group button) now go through `UI.safeImg` / `UI.safeLink`. Only `http(s)://`, `data:image/...` and `blob:` pictures and `http(s)://` links are used; anything else shows the initials / default banner, or hides the WhatsApp button. This matters because players can write their own `photoUrl` straight to Supabase, skipping the app's checks.
+- New test `tests/v26aw.test.js`: renders the league pages with hostile names, checks the two helpers, and fails if a new `<img src>` skips `UI.safeImg`.
+- Audit details and the browser crawl used to check every page: `escaping-audit/` in the project files.
+
+Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
+
+## Update 26ax — design D "Mobile First"
+
+New look for the whole app, chosen from four design concepts. Rankings, draws, scheduling and every other rule are unchanged.
+- **New Default theme**: warm off-white pages, white cards, black buttons and gold accents, Manrope type, larger rounded cards. Everyone on the Default theme gets it at once.
+- **Black & Gold** stays as a theme (Settings › Themes) for members who prefer the dark look. The other themes are unchanged.
+- **Phones**: a floating bottom bar replaces the hamburger menu. Players: Home · Events · Live · My games · Me. Organizers: Dashboard · Events · Live · Players · More. Me / More opens the side panel with alerts, profile, history, settings and logout. Buttons and fields are larger for thumbs.
+- **Desktop and tablet**: the same sections as tabs in the top bar; the menu button opens the side panel.
+- **Live page** (`#/live`): every live match of the tournaments you can see, plus your own next matches. JVT residents and organizers.
+- **Home**: a "next match" card at the top (the live one, else the next) with one Open match button.
+- **Organizer dashboard**: "needs you" cards for live matches, new members to approve and unread organizer alerts.
+- **Tournament page**: on phones the Enroll / Join waiting list button stays visible above the bar.
+- New test `tests/v26ax.test.js`.
+
+Deploy: run `supabase/40_theme_black_gold.sql` (adds the Black & Gold theme to the themes table), then upload the inner folder to Netlify. No edge-function logic change (the engine's theme list gained one key, so redeploy the function with `supabase functions deploy api` to accept it).

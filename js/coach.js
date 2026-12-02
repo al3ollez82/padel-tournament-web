@@ -152,12 +152,24 @@
     }
     return head + '<div class="st-sub">' + body + '</div>';
   }
+  /** v26ax design D: what needs the organizer now, each with one button. Counts only; nothing is changed here. */
+  function actionCards(s, nLive) {
+    var pend = E.registrationStats(s).pending, al = E.unreadAdminCount(s);
+    var card = function (n, title, sub, href, btn, dark) {
+      return '<a class="card act-card' + (dark ? ' dark' : '') + '" href="' + href + '"><span class="ac-top"><span class="ac-k">' + esc(title) + '</span><b class="ac-n">' + esc(String(n)) + '</b></span><span class="ac-sub">' + esc(sub) + '</span><span class="btn' + (dark ? ' gold' : ' ghost') + ' block">' + esc(btn) + '</span></a>';
+    };
+    return '<section class="act-grid" aria-label="Needs you">' +
+      card(nLive, 'Live now', nLive ? 'Matches on court right now.' : 'No match on court right now.', '#/live', 'Follow live', true) +
+      card(pend, 'New members', pend ? 'Accounts waiting for your approval.' : 'Nobody is waiting for approval.', '#/coach/registrations', 'Review', false) +
+      card(al, 'Organizer alerts', al ? 'Unread alerts for organizers.' : 'You are all caught up.', '#/coach/alerts', 'Open alerts', false) + '</section>';
+  }
   V.coach = function () {
     var s = S.state, q = UI.route.query;
     var cat = q.cat === 'LEAGUE' ? '' : (q.cat || '');
     var view = q.cat === 'LEAGUE' ? 'leagues' : ['leagues', 'tournaments'].indexOf(q.stats) >= 0 ? q.stats : (cat ? 'tournaments' : 'all');
     var liveNow = s.matches.filter(function (m) { return E.isLive(m); });
     return '<div class="stack"><div class="row between wrap"><h1>Organizer dashboard</h1><div class="row wrap"><a class="btn ghost" href="#/history">History</a><a class="btn ghost" href="#/coach/register">Register as Player</a><a class="btn ghost" href="#/coach/organizers">Add organizer</a><a class="btn" href="#/coach/new">Create tournament</a></div></div>' +
+      actionCards(s, liveNow.length) +
       (liveNow.length ? UI.sectionHead('Live now') + '<div class="card flat">' + liveNow.map(function (m) { return UI.matchRow(s, m, {}); }).join('') + '</div>' : '') +
       statisticsHtml(s, view, cat) + myStatsHtml(s) + '</div>';
   };
@@ -1563,7 +1575,7 @@
   var pendingPhotos = [];
   function uploadPreview() {
     var host = document.getElementById('gal-preview'), btn = document.getElementById('gal-submit');
-    if (host) host.innerHTML = pendingPhotos.map(function (u, i) { return '<span class="gal-thumb"><img src="' + u + '" alt="Selected photo ' + (i + 1) + '"><button type="button" data-act="gal-unpick" data-i="' + i + '" aria-label="Remove photo ' + (i + 1) + '">&times;</button></span>'; }).join('');
+    if (host) host.innerHTML = pendingPhotos.map(function (u, i) { return '<span class="gal-thumb"><img src="' + esc(UI.safeImg(u)) + '" alt="Selected photo ' + (i + 1) + '"><button type="button" data-act="gal-unpick" data-i="' + i + '" aria-label="Remove photo ' + (i + 1) + '">&times;</button></span>'; }).join('');
     if (btn) { btn.disabled = !pendingPhotos.length; btn.textContent = pendingPhotos.length ? 'Upload ' + pendingPhotos.length + (pendingPhotos.length === 1 ? ' photo' : ' photos') : 'Upload photos'; }
   }
   C['gal-pick'] = function (el) {

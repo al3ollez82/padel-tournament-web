@@ -172,6 +172,17 @@
       return '<a class="inv-card current" href="#/t/' + esc(g.tournamentId) + '?tab=score"><div class="inv-body"><span class="inv-kind">Group organizer</span><b class="inv-name">' + esc(g.groupName) + '</b><span class="inv-line">' + esc(g.tournamentName) + '</span><span class="inv-state">' + (g.canEdit ? UI.pill('Enter scores', 'gold') : UI.pill('View only', 'bad')) + '</span></div></a>';
     }).join('') + koCards + '</div></section>';
   }
+  /** v26ax design D: the "next match" card at the top of Home: the live match, else the next one, with one big button. */
+  function nextUpCard(d) {
+    var m = (d.live && d.live[0]) || (d.nextMatches && d.nextMatches[0]);
+    if (!m) return '';
+    var live = m.status === 'LIVE', when = m.date ? E.longDay(m.date) + (m.time ? ' · ' + m.time : '') : 'Time to be set';
+    var score = live && m.homeScore != null && m.awayScore != null ? '<b class="nu-score">' + esc(m.homeScore + ' – ' + m.awayScore) + '</b>' : '';
+    return '<section class="card next-up" aria-label="Your next match"><div class="row between wrap"><span class="nu-k">' + (live ? '<i class="blink"></i> Live now' : 'Your next match') + '</span><span class="nu-when">' + esc(when) + (m.courtId ? ' · ' + esc(m.court) : '') + '</span></div>' +
+      '<p class="nu-vs">vs ' + esc(m.opponents.join(' & ') || 'opponents to be set') + score + '</p>' +
+      '<p class="nu-meta">' + esc((m.partner ? 'With ' + m.partner + ' · ' : '') + m.tournamentName + (m.groupName ? ' · ' + m.groupName : '')) + '</p>' +
+      '<a class="btn gold block" href="#/t/' + esc(m.tournamentId) + '?tab=live">Open match</a></section>';
+  }
   /** The player dashboard: only the active tournament the player is enrolled in (a dropdown when there are several). */
   V.home = function () {
     var s = S.state, me = S.me(), id = uid();
@@ -193,7 +204,7 @@
     var full = E.tournamentById(s, t.id);
     var team = E.teamOf(s, t.id, id);
     var brackets = UI.brackets(s, t.id, team && team.id);
-    return '<div class="stack">' + head + inv + picker +
+    return '<div class="stack">' + head + (d.matchWindow === 'open' ? nextUpCard(d) : '') + inv + picker +
       (d.matchWindow === 'open' ? matchSections(s, d, id, upcoming, team, brackets) : windowNotice(d, t)) +
       active + ach +
       UI.sectionHead('This tournament') + (d.tournamentStats ? tiles(d.tournamentStats) : '') +
@@ -274,6 +285,29 @@
   function gameSection(title, list, render, empty) {
     return UI.sectionHead(title, list.length ? UI.pill(String(list.length)) : '') + (list.length ? render(list) : UI.banner(empty));
   }
+  /** v26ax design D: the Live section of the bottom bar. Every live match of the tournaments this person can see, grouped by tournament,
+   *  plus their own next matches. Read only: it shows what the tournament pages already show. */
+  V.live = function () {
+    var s = S.state, id = uid(), org = S.isOrganizer();
+    var ts = s.tournaments.filter(function (t) { return !E.isClosed(t) && t.stage !== 'REGISTRATION' && (org || t.isActive) && E.tournamentVisible(s, t, id, S.role()); });
+    var href = function (t) { return org ? '#/coach/t/' + encodeURIComponent(t.id) : '#/t/' + encodeURIComponent(t.id) + '?tab=live'; };
+    var liveHtml = '', nLive = 0;
+    ts.forEach(function (t) {
+      var lv = E.liveMatches(s, t.id).live;
+      if (!lv.length) return;
+      nLive += lv.length;
+      liveHtml += '<section class="card flat live-block"><div class="row between wrap pad"><h3>' + esc(t.name) + '</h3><a class="btn ghost small" href="' + href(t) + '">Open</a></div>' +
+        lv.map(function (m) { return UI.matchRow(s, E.matchById(s, m.id), { myId: id }); }).join('') + '</section>';
+    });
+    var mine = [];
+    ts.forEach(function (t) { E.matchesForUser(s, t.id, id).forEach(function (m) { if (E.isReady(m) && !E.isPlayed(m) && !E.isLive(m)) mine.push(m); }); });
+    mine = mine.slice(0, 4);
+    return '<div class="stack"><div class="page-head"><h1>Live</h1><p class="muted">' + (nLive ? nLive + ' match' + (nLive === 1 ? '' : 'es') + ' on court now.' : 'Scores update here while matches are played.') + '</p></div>' +
+      (mine.length ? UI.sectionHead('Your next matches') + '<div class="card flat">' + mine.map(function (m) { return UI.matchRow(s, m, { myId: id }); }).join('') + '</div>' : '') +
+      UI.sectionHead('Live now', nLive ? '<span class="pill live"><i class="blink"></i>' + nLive + ' live</span>' : '') +
+      (liveHtml ? '<div class="stack-s">' + liveHtml + '</div>' : UI.empty('Nothing live right now', ts.length ? 'Live scores show here as soon as a match starts.' : 'There is no tournament in play at the moment.', '<a class="btn ghost" href="#/tournaments">See events</a>')) + '</div>';
+  };
+
   V.games = function () {
     var s = S.state, id = uid(), q = UI.route.query;
     var extra = S.isOrganizer() ? '<div class="row wrap"><a class="btn ghost small" href="#/home">My dashboard</a><a class="btn ghost small" href="#/tournaments">Browse tournaments</a><a class="btn ghost small" href="#/profile">My profile</a></div>' : '';
@@ -438,7 +472,8 @@
       (!closed && onWait && t.stage === 'REGISTRATION' ? '<button class="btn danger" data-act="withdraw" data-id="' + esc(tid) + '" data-wait="1">Leave waiting list</button>' : '') +
       '<a class="btn ghost" href="#/gallery/' + esc(tid) + '">Photo gallery</a>' +
       (!closed && !t.isTestTournament && E.isEnrolled(s, tid, id) && t.stage === 'REGISTRATION' ? '<button class="btn danger" data-act="withdraw" data-id="' + esc(tid) + '">Withdraw</button>' : '') + '</div>' +
-      UI.tabs('#/t/' + tid, tabs, tab) + body + '</div>';
+      UI.tabs('#/t/' + tid, tabs, tab) + body +
+      (canEnroll ? '<div class="sticky-cta"><a class="btn block" href="#/enroll/' + esc(tid) + '">' + (full ? 'Join waiting list' : 'Enroll') + '</a></div>' : '') + '</div>';
   };
   A.withdraw = function (el) {
     var wait = !!el.dataset.wait;
@@ -560,7 +595,7 @@
     var matches = d.matches.length ? '<details class="card"><summary><b>Match scores (' + d.matches.length + ')</b></summary><div class="stack-s">' + d.matches.map(function (m) {
       return '<div class="row between wrap req-row"><span class="muted small">' + esc(m.stageLabel || ('Week ' + m.weekNo + ' \u00b7 ' + m.division)) + (m.group ? ' \u00b7 ' + esc(m.group) : '') + '</span><span>' + esc(m.home) + ' <b>' + esc(m.score) + '</b> ' + esc(m.away) + '</span></div>';
     }).join('') + '</div></details>' : '';
-    var media = d.media.length ? UI.sectionHead('Media') + '<div class="grid">' + d.media.map(function (m) { return '<figure class="card flat"><img src="' + esc(m.url) + '" alt="' + esc(m.caption || ev.name) + '" loading="lazy" style="width:100%;border-radius:8px">' + (m.caption ? '<figcaption class="muted small">' + esc(m.caption) + '</figcaption>' : '') + '</figure>'; }).join('') + '</div>' : '';
+    var media = d.media.length ? UI.sectionHead('Media') + '<div class="grid">' + d.media.map(function (m) { return '<figure class="card flat"><img src="' + esc(UI.safeImg(m.url)) + '" alt="' + esc(m.caption || ev.name) + '" loading="lazy" style="width:100%;border-radius:8px">' + (m.caption ? '<figcaption class="muted small">' + esc(m.caption) + '</figcaption>' : '') + '</figure>'; }).join('') + '</div>' : '';
     return '<div class="stack">' + historyHead('closed') + UI.back('#/history', 'Closed events') + top + (ranks ? UI.sectionHead('Rankings') + ranks : '') + teams + matches + media + '</div>';
   }
   V.history = function () {
@@ -867,7 +902,7 @@
     host.innerHTML = '<div class="lb-back" role="dialog" aria-modal="true" aria-label="Photo ' + (lb.i + 1) + ' of ' + lb.ids.length + '">' +
       '<div class="lb-top"><span class="lb-count">' + (lb.i + 1) + ' / ' + lb.ids.length + '</span><span class="lb-actions"><button class="btn small" data-act="photo-download" data-id="' + esc(m.id) + '">Download</button><button class="lb-x" data-act="photo-close" aria-label="Close">&times;</button></span></div>' +
       '<div class="lb-stage"><button class="lb-nav prev" data-act="photo-prev" aria-label="Previous photo"' + (lb.ids.length < 2 ? ' hidden' : '') + '>&#8249;</button>' +
-      '<img src="' + esc(m.uri) + '" alt="' + esc(m.caption || 'Tournament photo') + '" referrerpolicy="no-referrer">' +
+      '<img src="' + esc(UI.safeImg(m.uri)) + '" alt="' + esc(m.caption || 'Tournament photo') + '" referrerpolicy="no-referrer">' +
       '<button class="lb-nav next" data-act="photo-next" aria-label="Next photo"' + (lb.ids.length < 2 ? ' hidden' : '') + '>&#8250;</button></div></div>';
     var x = host.querySelector('.lb-x'); if (x) x.focus();
   }
@@ -898,7 +933,7 @@
     if (!items.length) return UI.banner(editable ? 'No photos yet. Upload the first ones above.' : 'No photos yet. Check back after the first matches.');
     return '<p class="muted small gal-count">' + items.length + (items.length === 1 ? ' photo' : ' photos') + '</p><div class="gal-grid">' + items.map(function (m, i) {
       return '<figure class="gal-item"><button type="button" class="gal-open" data-act="photo-open" data-tid="' + esc(tid) + '" data-i="' + i + '" aria-label="Open photo ' + (i + 1) + ' full size">' +
-        '<img src="' + esc(m.uri) + '" alt="' + esc(m.caption || 'Tournament photo ' + (i + 1)) + '" loading="lazy" referrerpolicy="no-referrer"></button>' +
+        '<img src="' + esc(UI.safeImg(m.uri)) + '" alt="' + esc(m.caption || 'Tournament photo ' + (i + 1)) + '" loading="lazy" referrerpolicy="no-referrer"></button>' +
         '<figcaption><button type="button" class="gal-btn" data-act="photo-download" data-id="' + esc(m.id) + '" aria-label="Download photo ' + (i + 1) + '">Download</button>' +
         (editable ? '<button type="button" class="gal-btn danger" data-act="delete-media" data-id="' + esc(m.id) + '" aria-label="Delete photo ' + (i + 1) + '">Delete</button>' : '') + '</figcaption></figure>';
     }).join('') + '</div>';
