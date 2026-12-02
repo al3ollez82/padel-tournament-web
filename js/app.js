@@ -105,7 +105,7 @@
     var session = S.session;
     if (!session) return '<div class="page">' + inner + '</div>';
     // v26ax design D: section tabs in the top bar on wide screens, a floating bottom bar on phones
-    return '<header class="topbar"><div class="topbar-in"><a class="wordmark" href="#/">' + UI.esc(E.BRAND.toUpperCase()) + '</a>' + UI.tabNav(org) + UI.menuButton(org) + '</div></header><main class="page">' + inner + '</main>' + UI.tabBar(org) + UI.menuPanel(org);
+    return '<header class="topbar"><div class="topbar-in"><a class="wordmark" href="#/">' + UI.padelMark() + '<span>' + UI.esc(E.BRAND.toUpperCase()) + '</span></a>' + UI.tabNav(org) + UI.menuButton(org) + '</div></header><main class="page">' + inner + '</main>' + UI.tabBar(org) + UI.menuPanel(org);
   }
 
   // ---- events (delegated, so re-rendering never loses a handler) ----

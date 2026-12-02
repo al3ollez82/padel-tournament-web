@@ -21,6 +21,12 @@
     home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     live: '<circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>',
     check: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
+    // v26az: padel icons for the bottom bar and the top tabs
+    court: '<rect x="5" y="2.5" width="14" height="19" rx="1.5"/><path d="M3.5 12h17M5 7h14M5 17h14M12 7v10"/>',
+    ball: '<circle cx="12" cy="12" r="8.5"/><path d="M5.2 7.2c3.6 1.4 5.6 5.4 4.6 13M18.8 16.8c-3.6-1.4-5.6-5.4-4.6-13"/>',
+    racket: '<ellipse cx="10" cy="9" rx="6.3" ry="6.8"/><path d="M14.4 14.1l2.3 2.4M16.2 16l4.3 4.6" /><path d="M7.5 6.5h.01M10 6h.01M12.5 6.5h.01M7 9h.01M9.5 9h.01M12 9h.01M14.5 9h.01M8 11.5h.01M10.5 11.5h.01M13 11.5h.01" stroke-width="2.2"/>',
+    podium: '<path d="M2.5 21h19M4 21v-6h5v6M9 21V10h6v11M15 21v-4h5v4"/><path d="M12 3l1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2L8.8 5.3 11 5z"/>',
+    board: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M12 8v8"/><path d="M6.5 9.5h2.5v5H6.5zM15 9.5h2.5v5H15z"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0M17 4a3.5 3.5 0 0 1 0 7M22 20a6 6 0 0 0-4-5.6"/>'
   };
   function badge(n) { return n ? '<span class="badge">' + n + '</span>' : ''; }
@@ -55,15 +61,15 @@
     var events = ['tournaments', 't', 'enroll', 'gallery', 'league'].indexOf(c0) >= 0;
     if (org) {
       var pend = E.registrationStats(s).pending;
-      return [['#/coach', 'Dashboard', 'dash', c0 === 'coach' && (!cur[1] || ['t', 'new', 'edit', 'gallery'].indexOf(cur[1]) >= 0), ''],
+      return [['#/coach', 'Dashboard', 'court', c0 === 'coach' && (!cur[1] || ['t', 'new', 'edit', 'gallery'].indexOf(cur[1]) >= 0), ''],
         ['#/tournaments', 'Events', 'cup', events, ''],
-        ['#/results', 'Results', 'check', c0 === 'results' || c0 === 'live', UI.resultsDueCount ? (UI.resultsDueCount() || '') + '' : ''],
-        ['#/coach/players', 'Players', 'users', c0 === 'coach' && ['players', 'registrations'].indexOf(cur[1]) >= 0, pend ? String(pend) : '']];
+        ['#/results', 'Results', 'board', c0 === 'results' || c0 === 'live', UI.resultsDueCount ? (UI.resultsDueCount() || '') + '' : ''],
+        ['#/coach/players', 'Players', 'racket', c0 === 'coach' && ['players', 'registrations'].indexOf(cur[1]) >= 0, pend ? String(pend) : '']];
     }
-    return [['#/home', 'Home', 'home', c0 === 'home', ''],
+    return [['#/home', 'Home', 'court', c0 === 'home', ''],
       nav.tournaments ? ['#/tournaments', 'Events', 'cup', events, ''] : null,
-      acc.resident ? ['#/live', 'Live', 'live', c0 === 'live', ''] : null,
-      acc.resident ? ['#/rankings', 'Rankings', 'league', c0 === 'rankings', ''] : (nav.games ? ['#/games', 'My games', 'list', c0 === 'games', ''] : null)].filter(Boolean);
+      acc.resident ? ['#/live', 'Live', 'ball', c0 === 'live', ''] : null,
+      acc.resident ? ['#/rankings', 'Rankings', 'podium', c0 === 'rankings', ''] : (nav.games ? ['#/games', 'My games', 'list', c0 === 'games', ''] : null)].filter(Boolean);
   }
   function tabLink(it, cls) {
     return '<a class="' + cls + '" href="' + it[0] + '"' + (it[3] ? ' aria-current="page"' : '') + '>' + ico(ICONS[it[2]]) + '<span>' + esc(it[1]) + '</span>' + (it[4] ? '<i class="tab-badge" aria-label="' + esc(it[4]) + ' waiting">' + esc(it[4]) + '</i>' : '') + '</a>';

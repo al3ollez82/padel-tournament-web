@@ -807,6 +807,18 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26az — padel look
+
+The 26ay layout and colours, made to feel like padel. Look only: rankings, draws, scheduling and every other rule are unchanged.
+- **Padel icons** in the bottom bar and top tabs: a court for Home / Dashboard, a ball for Live, a podium for Rankings, a scoreboard for Results, a racket for Players.
+- **Racket-and-ball mark** beside the JVT wordmark; crossed rackets over a court on empty pages.
+- **A padel court drawn faintly behind every page** (Default and Light themes; the other themes keep their own backgrounds), and a thin "glass wall" highlight on cards.
+- **Your next match** on Home is drawn as a court: your side, the net with the score, the opponents.
+- **Scores look like a court-side scoreboard**; live markers, winners in brackets and section titles carry a padel ball; the line between two teams in a bracket is the net.
+- New test `tests/v26az.test.js`.
+
+Deploy: upload the inner folder to Netlify. No SQL or edge-function change since 26ay (if 26ay is not live yet, follow its steps first).
+
 ## Update 26ay — design D layout in black and gold
 
 Design D's structure, dressed in Concept A's black and gold, with Concept C's match and bracket parts. Rankings, draws, scheduling and every other rule are unchanged.

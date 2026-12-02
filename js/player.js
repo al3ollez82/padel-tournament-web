@@ -186,15 +186,16 @@
     return '<a class="card act-card dark task-card" href="#/t/' + esc(tid) + '?tab=score"><span class="ac-top"><span class="ac-k">Enter result</span>' + (waiting ? '<span class="ac-n">' + waiting + '</span>' : '') + '</span>' +
       '<span class="ac-sub">' + esc((gs.length ? 'You organize ' : 'You record ') + what) + (waiting ? ' · ' + waiting + ' match' + (waiting === 1 ? '' : 'es') + ' waiting for a score' : '') + '</span><span class="btn gold block">Enter a score</span></a>';
   }
-  /** v26ax design D: the "next match" card at the top of Home: the live match, else the next one, with one big button. */
+  /** v26ax design D: the "next match" card at the top of Home: the live match, else the next one, with one big button.
+   *  v26az: drawn as a padel court, your side and the opponents either side of the net, the score on the net. */
   function nextUpCard(d) {
     var m = (d.live && d.live[0]) || (d.nextMatches && d.nextMatches[0]);
     if (!m) return '';
     var live = m.status === 'LIVE', when = m.date ? E.longDay(m.date) + (m.time ? ' · ' + m.time : '') : 'Time to be set';
     var score = live && m.homeScore != null && m.awayScore != null ? '<b class="nu-score">' + esc(m.homeScore + ' – ' + m.awayScore) + '</b>' : '';
     return '<section class="card next-up" aria-label="Your next match"><div class="row between wrap"><span class="nu-k">' + (live ? '<i class="blink"></i> Live now' : 'Your next match') + '</span><span class="nu-when">' + esc(when) + (m.courtId ? ' · ' + esc(m.court) : '') + '</span></div>' +
-      '<p class="nu-vs">vs ' + esc(m.opponents.join(' & ') || 'opponents to be set') + score + '</p>' +
-      '<p class="nu-meta">' + esc((m.partner ? 'With ' + m.partner + ' · ' : '') + m.tournamentName + (m.groupName ? ' · ' + m.groupName : '')) + '</p>' +
+      '<div class="nu-court" aria-label="' + esc((m.partner ? 'You and ' + m.partner : 'You') + ' against ' + (m.opponents.join(' and ') || 'opponents to be set')) + '"><span class="nu-side mine">' + esc(m.partner ? 'You & ' + m.partner : 'You') + '</span><span class="nu-net">' + (score || '<b class="nu-score">vs</b>') + '</span><span class="nu-side">' + esc(m.opponents.join(' & ') || 'Opponents to be set') + '</span></div>' +
+      '<p class="nu-meta">' + esc(m.tournamentName + (m.groupName ? ' · ' + m.groupName : '')) + '</p>' +
       '<a class="btn gold block" href="#/t/' + esc(m.tournamentId) + '?tab=live">Open match</a></section>';
   }
   /** The player dashboard: only the active tournament the player is enrolled in (a dropdown when there are several). */

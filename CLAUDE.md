@@ -1,7 +1,7 @@
 # CLAUDE.md: JVT Padel Community (read this first)
 
-Padel tournament + league web app (design D layout in black/gold by default; light and other themes selectable; PWA). Vanilla JS, no framework, no bundler, no top-level package.json.
-Current version: `APP_VERSION` in `js/engine.js` (26ay-1 at time of writing; next is 26az-1).
+Padel tournament + league web app (design D layout in black/gold with padel motifs by default; light and other themes selectable; PWA). Vanilla JS, no framework, no bundler, no top-level package.json.
+Current version: `APP_VERSION` in `js/engine.js` (26az-1 at time of writing; next is 26ba-1).
 
 ## Golden rules
 1. **Do not change existing behaviour without explicit approval.** Rankings, qualification, draws, scheduling, courts, recorders and tournament settings are production business rules (see `docs/BUSINESS_RULES.md`).
