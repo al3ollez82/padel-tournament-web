@@ -1,0 +1,37 @@
+# CLAUDE.md: JVT Padel Community (read this first)
+
+Padel tournament + league web app (black/gold PWA). Vanilla JS, no framework, no bundler, no top-level package.json.
+Current version: `APP_VERSION` in `js/engine.js` (26av-1 at time of writing; next is 26aw-1).
+
+## Golden rules
+1. **Do not change existing behaviour without explicit approval.** Rankings, qualification, draws, scheduling, courts, recorders and tournament settings are production business rules (see `docs/BUSINESS_RULES.md`).
+2. **Read before you edit.** The same rule set runs in 3 places (browser demo, Supabase edge function, Apps Script). Understand `docs/TOURNAMENT_ENGINE.md` first.
+3. **Never edit generated files by hand**: `supabase/functions/api/engine.generated.js`, `apps-script/Code.gs`, and the hash in `service-worker.js`. Edit the source and rebuild.
+4. Never put a `service_role` key or API secrets in `js/config.js` (it is public). Secrets live in Supabase function secrets.
+
+## Where things live
+- `js/engine.js` (~8,100 lines): ALL business logic. Pure functions on a `state` object. `ACTIONS` registry + `runAction(s, ctx, name, args)` is the single write entry point. Roles `O` (organizer) / `P` (player) / `ADMIN`.
+- `js/coach.js` organizer UI, `js/player.js` player UI, `js/league.js` leagues, `js/match.js` live scoring, `js/store.js` data layer (demo / sheets / supabase), `js/ui.js` helpers.
+- `supabase/functions/api/core.js` API (`makeApi`), `index.ts` Deno wiring (Resend mail, Anthropic AI), `supabase/NN_*.sql` migrations.
+- `apps-script/Code.template.gs` legacy Google Sheets backend. `azure-sql/` is on hold.
+- `tests/*.test.js` engine/UI tests, `supabase/tests/` PGlite SQL + API tests, `services/test.mjs`.
+
+## Build and test (run all before delivering)
+```
+node tools/build-pwa.js          # stamps service-worker.js
+node tools/build-appsscript.js   # Code.template.gs + engine -> apps-script/Code.gs
+node tools/build-edge.js         # engine.js -> supabase/functions/api/engine.generated.js
+for t in tests/*.test.js; do node $t | tail -1; done
+(cd supabase/tests && node run.mjs && node api.test.mjs)   # 156 and 47 expected
+node services/test.mjs                                      # 20 expected
+```
+## Release convention (per update)
+Bump `APP_VERSION`; add README "Update <version>" section; new SQL migration goes in the file lists in `supabase/tests/run.mjs` and `api.test.mjs` (one-off/seed scripts 32, 33, 36, 38 are not in the lists); new tournament/player columns need: Apps Script `TABLES`, `core.js` `COLS`, SQL migration, `SCHEMA_VERSION` bump (Apps Script currently '30'); rebuild generated files; zip the inner `padel-tournament-web` folder (`zip -qr padel-tournament-web.zip padel-tournament-web -x "*/node_modules/*"`).
+Deploy: Netlify static upload of the inner folder; Supabase: run new SQL, `supabase functions deploy api`.
+
+## Gotchas
+- Teams are ids + playerIds; standings/overall ranking are computed live from match results, never stored.
+- `generateDraw` needs every group match played. Brackets are `{MAIN:{size,slots},PLATE:{...}}` with tokens `'#n'`, `'@<groupId>:<pos>'`, `'BYE'`, `''`.
+- Hidden test tournaments/players and unapproved players are stripped for non-organizers in `publicState`.
+- `act()` in core.js is async, `runAction` is sync.
+- Full docs: `docs/` (ARCHITECTURE, DATABASE, API, BUSINESS_RULES, TOURNAMENT_ENGINE, TECHNICAL_DEBT, MIGRATION_SUMMARY, CLAUDE_CODE_ONBOARDING, STRUCTURE_IMPROVEMENTS, ROADMAP).

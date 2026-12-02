@@ -1,0 +1,133 @@
+/* Main menu (3-line hamburger, slide-in side panel), the Settings page and phone notifications. */
+(function () {
+  'use strict';
+  var UI = window.PadelUI, E = UI.E, S = UI.S, esc = UI.esc, A = UI.acts, V = UI.views;
+  var open = false;
+
+  /* ---------------------------------------------------------------- menu */
+  function ico(d) { return '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + d + '</svg>'; }
+  var ICONS = {
+    dash: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+    plus: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+    list: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>',
+    cup: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
+    league: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+    more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>'
+  };
+  function badge(n) { return n ? '<span class="badge">' + n + '</span>' : ''; }
+
+  /** The menu entries, in order: [href, label, icon, active(cur), extra]. */
+  function items(org) {
+    var cur = UI.route.parts, s = S.state, id = S.session.userId, c0 = cur[0];
+    var myAlerts = E.unreadCountFor(s, id), orgAlerts = org ? E.unreadAdminCount(s) : 0;
+    var nav = E.accessFor(s, id).nav;
+    var all = [
+      [org ? '#/coach' : '#/home', 'Dashboard', 'dash', org ? (c0 === 'coach' && (!cur[1] || ['t', 'new', 'edit', 'gallery'].indexOf(cur[1]) >= 0)) : c0 === 'home', '', 'dashboard'],
+      ['#/match/new', 'Create Match', 'plus', c0 === 'match' && cur[1] === 'new', '', 'createMatch'],
+      ['#/matches?s=open', 'View Matches', 'list', c0 === 'matches' || (c0 === 'match' && cur[1] !== 'new'), '', 'showMatches'],
+      ['#/tournaments', 'Tournaments', 'cup', ['tournaments', 't', 'enroll', 'gallery'].indexOf(c0) >= 0, '', 'tournaments'],
+      ['#/league', 'Leagues', 'league', c0 === 'league', '', 'leagues'],
+      ['#/history', 'History', 'clock', c0 === 'history', '', 'history'],
+      ['#/profile', 'Profile', 'user', c0 === 'profile', '', 'profile']
+    ];
+    var main = all.filter(function (x) { return nav[x[5]] !== false; });
+    var more = org ?
+      [['#/coach/alerts', 'Organizer alerts', 'bell', cur[1] === 'alerts', badge(orgAlerts)], ['#/alerts', 'My alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/coach/registrations', 'Registrations', 'user', cur[1] === 'registrations', badge(E.registrationStats(s).pending)], ['#/coach/players', 'Players', 'user', cur[1] === 'players'], ['#/coach/organizers', 'Organizers', 'user', cur[1] === 'organizers'], ['#/games', 'My games', 'list', c0 === 'games']] :
+      [['#/alerts', 'Alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/requests', 'Partner requests', 'user', c0 === 'requests', badge(E.requestTabs(s, id).reduce(function (n, x) { return n + x.pending; }, 0))], ['#/games', 'My games', 'list', c0 === 'games'], ['#/players', 'Players', 'user', c0 === 'players']];
+    more = more.filter(function (x) { return x[2] === 'bell' ? nav.alerts : (x[1] === 'Players' ? nav.players !== false || org : (x[1] === 'My games' ? nav.games : true)); });
+    return { main: main, more: more, settings: ['#/settings', 'Settings', 'gear', ['settings', 'themes', 'install', 'connect'].indexOf(c0) >= 0] };
+  }
+  function row(it) { return '<a class="drawer-link" href="' + it[0] + '"' + (it[3] ? ' aria-current="page"' : '') + '>' + ico(ICONS[it[2]]) + '<span>' + esc(it[1]) + '</span>' + (it[4] || '') + '</a>'; }
+
+  /** The top-bar actions: Instagram, alerts bell and the hamburger button. */
+  UI.menuButton = function (org) {
+    var n = E.unreadCountFor(S.state, S.session.userId) + (org ? E.unreadAdminCount(S.state) : 0);
+    return '<div class="top-actions">' + UI.instagramLink() +
+      '<button type="button" class="burger' + (open ? ' open' : '') + '" data-act="menu-toggle" aria-label="Menu" aria-expanded="' + open + '" aria-controls="drawer"><span></span><span></span><span></span>' + (n ? '<i class="burger-dot" aria-hidden="true"></i>' : '') + '</button></div>';
+  };
+  /** The side panel (outside the header so it can cover the page). */
+  UI.menuPanel = function (org) {
+    var it = items(org), me = S.me();
+    return '<div class="drawer-back' + (open ? ' show' : '') + '" data-act="menu-close"></div>' +
+      '<aside class="drawer' + (open ? ' show' : '') + '" id="drawer" aria-label="Main menu" aria-hidden="' + !open + '"' + (open ? '' : ' inert') + '>' +
+      '<div class="drawer-head"><div class="row">' + (me ? UI.avatar(me, 'small') : '') + '<div class="grow"><b>' + esc(me ? E.fullName(me) : '') + '</b><small class="muted">' + esc(E.BRAND) + '</small></div></div><button type="button" class="drawer-x" data-act="menu-close" aria-label="Close menu">&times;</button></div>' +
+      '<nav class="drawer-nav">' + it.main.map(row).join('') + '<div class="drawer-sep"><span>More</span></div>' + it.more.map(row).join('') + '<div class="drawer-sep"></div>' + row(it.settings) +
+      '<button type="button" class="drawer-link logout" data-act="logout">' + ico(ICONS.out) + '<span>Logout</span></button><p class="muted small" style="text-align:center;margin:12px 0 0">App version ' + esc(E.APP_VERSION) + '</p></nav></aside>';
+  };
+  function apply() {
+    var b = document.querySelector('.burger'), d = document.getElementById('drawer'), k = document.querySelector('.drawer-back');
+    if (!d) return;
+    d.classList.toggle('show', open); k.classList.toggle('show', open); b.classList.toggle('open', open);
+    b.setAttribute('aria-expanded', String(open)); d.setAttribute('aria-hidden', String(!open));
+    if (open) d.removeAttribute('inert'); else d.setAttribute('inert', '');
+    document.body.classList.toggle('menu-open', open);
+    if (open) { var f = d.querySelector('.drawer-link'); if (f) setTimeout(function () { f.focus(); }, 60); } else if (b) b.focus();
+  }
+  UI.menuClose = function () { if (!open) return; open = false; apply(); };
+  A['menu-toggle'] = function () { open = !open; apply(); };
+  A['menu-close'] = function () { UI.menuClose(); };
+  document.addEventListener('click', function (ev) { if (ev.target.closest('.drawer-link[href]')) { open = false; document.body.classList.remove('menu-open'); var d = document.getElementById('drawer'); if (d) d.classList.remove('show'); var k = document.querySelector('.drawer-back'); if (k) k.classList.remove('show'); } });   // the link navigates; the new page renders the panel closed
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') UI.menuClose(); });
+  window.addEventListener('hashchange', function () { open = false; document.body.classList.remove('menu-open'); });
+
+  /* ---------------------------------------------------------------- phone notifications */
+  var KEY = 'padel_notified_', ASKED = 'padel_notify_asked';
+  function supported() { return typeof window !== 'undefined' && 'Notification' in window; }
+  function load(uid) { try { return JSON.parse(localStorage.getItem(KEY + uid) || 'null'); } catch (e) { return null; } }
+  function save(uid, ids) { try { localStorage.setItem(KEY + uid, JSON.stringify(ids.slice(-300))); } catch (e) { /* ignore */ } }
+  function show(a) {
+    var lk = E.alertLink(S.state, a, S.session.userId), url = lk.state === 'ok' ? lk.href : '#/alerts', opts = { body: a.body, tag: a.id, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url: url }, vibrate: [120, 60, 120] };
+    var fallback = function () { try { var n = new Notification(a.title, opts); n.onclick = function () { window.focus(); location.hash = url; n.close(); }; } catch (e) { /* ignore */ } };
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) navigator.serviceWorker.getRegistration().then(function (reg) { if (reg && reg.showNotification) reg.showNotification(a.title, opts); else fallback(); }, fallback); else fallback();
+  }
+  /** New match alerts (a match is full, a result, a change) are shown as a notification on the phone once. The first run only records what is already there. */
+  UI.deviceNotify = function () {
+    if (!S.session || !S.state || !supported()) return;
+    var uid = S.session.userId, list = E.alertsFor(S.state, uid), seen = load(uid);
+    var ids = list.map(function (a) { return a.id; });
+    if (seen === null) { save(uid, ids); return; }
+    var fresh = list.filter(function (a) { return a.kind === 'MATCH' && !a.isRead && seen.indexOf(a.id) < 0; });
+    if (!fresh.length) return;
+    save(uid, seen.concat(fresh.map(function (a) { return a.id; })));
+    if (Notification.permission === 'granted') fresh.slice(0, 3).forEach(show);
+  };
+  S.subscribe(function () { try { UI.deviceNotify(); } catch (e) { /* ignore */ } });
+  /** Asked once, the first time a player creates or joins a match (the tap is the permission gesture). */
+  UI.askNotify = function () {
+    if (!supported() || Notification.permission !== 'default') return;
+    try { if (localStorage.getItem(ASKED)) return; localStorage.setItem(ASKED, '1'); } catch (e) { /* ignore */ }
+    try { Notification.requestPermission(); } catch (e) { /* ignore */ }
+  };
+  A['notify-enable'] = function () {
+    if (!supported()) { UI.toast('This browser cannot show notifications. Install the app on your phone to get them.', true); return; }
+    Promise.resolve(Notification.requestPermission()).then(function (p) { UI.toast(p === 'granted' ? 'Notifications are on.' : 'Notifications are blocked. Allow them in your browser or phone settings.', p !== 'granted'); UI.render(true); });
+  };
+  UI.changes['allow-players-create'] = function (el) {
+    var on = el.checked;
+    S.act('setAllowPlayersCreateMatch', { value: on }).then(function (r) {
+      if (!r.ok) { el.checked = !on; UI.toast(r.error, true); return; }
+      UI.toast(on ? 'JVT residents can now create and view matches.' : 'Create Match and View Matches are hidden from players.'); UI.render(true);
+    });
+  };
+  A['notify-test'] = function () { if (Notification.permission === 'granted') show({ id: 'test' + Date.now(), title: 'Match full', body: E.MATCH_FULL_MSG, matchId: '' }); };
+
+  /* ---------------------------------------------------------------- Settings */
+  function card(title, text, actions) { return '<section class="card stack-s"><h3>' + esc(title) + '</h3><p class="muted small">' + text + '</p>' + (actions ? '<div class="row wrap">' + actions + '</div>' : '') + '</section>'; }
+  V.settings = function () {
+    var org = S.isOrganizer(), perm = supported() ? Notification.permission : 'unsupported';
+    var state = perm === 'granted' ? 'On' : perm === 'denied' ? 'Blocked' : perm === 'unsupported' ? 'Not supported here' : 'Off';
+    return '<div class="stack"><div><h1>Settings</h1><p class="muted">Appearance, notifications and the app on your phone.</p></div>' +
+      card('Appearance', 'Choose how the app looks. It applies at once and every time you sign in.', '<a class="btn" href="#/themes">Themes</a>') +
+      card('Notifications', 'Get a notification on your phone when a match you are in becomes full, and when its details or result change. Status: <b>' + esc(state) + '</b>.',
+        (perm === 'granted' ? '<button class="btn ghost" data-act="notify-test">Send a test</button>' : perm === 'default' ? '<button class="btn" data-act="notify-enable">Turn on notifications</button>' : '')) +
+      card('Install the app', 'Add the app to your home screen to open it like any other app.', '<a class="btn ghost" href="#/install">Install App</a>') +
+      (org ? card('Matches for players', 'Organizers always see Create Match and View Matches. Turn this on to give them to JVT residents too, on the dashboard and in the menu. Non-JVT players never get them.',
+        '<label class="row"><span class="switch"><input type="checkbox" data-change="allow-players-create"' + (E.allowPlayersCreateMatch(S.state) ? ' checked' : '') + ' aria-label="Enable Create Match and View Matches for Players"><i></i></span><span class="small">Enable Create Match &amp; View Matches for Players</span></label>') : '') +
+      (org ? card('Connection', 'Where the data is stored (organizers only).', '<a class="btn ghost" href="#/connect">Connection</a>') : '') + '</div>';
+  };
+})();

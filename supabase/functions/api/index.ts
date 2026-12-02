@@ -1,0 +1,117 @@
+// Edge Function "api": the server for the website. One endpoint, same actions as the old Apps Script web app.
+// Deploy:  supabase functions deploy api --no-verify-jwt        (login/register are called before anyone is signed in;
+//          every other action carries the user's own Supabase token in the request body and is checked in core.js)
+// SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically.
+// Optional:  supabase secrets set AUTH_EMAIL_DOMAIN=players.jvtpadel.app
+// After changing js/engine.js run:  node tools/build-edge.js   and deploy again.
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
+import { makeApi } from './core.js';
+import engine from './engine.generated.js';
+
+const URL_ = Deno.env.get('SUPABASE_URL')!;
+const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
+const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const opts = { auth: { persistSession: false, autoRefreshToken: false } };
+const admin = createClient(URL_, SERVICE, opts);
+const anon = () => createClient(URL_, ANON, opts);
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
+// v26x: password e-mails. Uses Resend (https://resend.com): supabase secrets set RESEND_API_KEY=re_... MAIL_FROM="JVT Padel <no-reply@your-domain>"
+// Without RESEND_API_KEY the "Forgot password" mail is switched off and the screen tells the player to ask an organizer.
+const RESEND_KEY = Deno.env.get('RESEND_API_KEY') || '';
+const MAIL_FROM = Deno.env.get('MAIL_FROM') || 'JVT Padel <onboarding@resend.dev>';
+const mailer = RESEND_KEY ? {
+  async send(m: { to: string; subject: string; text: string; html: string }) {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST', headers: { Authorization: `Bearer ${RESEND_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: MAIL_FROM, to: [m.to], subject: m.subject, text: m.text, html: m.html }),
+    });
+    if (!r.ok) throw new Error('mail ' + r.status);
+  },
+} : undefined;
+
+// v26au: AI prompt-file scheduling and draws (Anthropic Messages API). supabase secrets set ANTHROPIC_API_KEY=sk-ant-... [AI_MODEL=claude-sonnet-5-5]
+// Without ANTHROPIC_API_KEY the AI buttons show a "not switched on" message. The key never leaves the server.
+const AI_KEY = Deno.env.get('ANTHROPIC_API_KEY') || '';
+const AI_MODEL = Deno.env.get('AI_MODEL') || 'claude-sonnet-5-5';
+const ai = AI_KEY ? {
+  async complete(system: string, user: string): Promise<string> {
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 100000);
+    try {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST', signal: ctl.signal,
+        headers: { 'x-api-key': AI_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+        body: JSON.stringify({ model: AI_MODEL, max_tokens: 16000, system, messages: [{ role: 'user', content: user }] }),
+      });
+      if (!r.ok) {      // pass on Anthropic's own reason (for example: credit balance too low, unknown model) so it can be fixed; the key is never included
+        let why = ''; try { const j = await r.json(); why = (j && j.error && j.error.message) || ''; } catch (_e) { /* no body */ }
+        throw new Error('AI ' + r.status + (why ? ': ' + why : ''));
+      }
+      const j = await r.json();
+      return (j.content || []).map((c: { text?: string }) => c.text || '').join('');
+    } finally { clearTimeout(timer); }
+  },
+} : undefined;
+
+const api = makeApi({
+  db: admin,
+  mailer,
+  ai,
+  engine,
+  emailDomain: Deno.env.get('AUTH_EMAIL_DOMAIN') || 'players.jvtpadel.app',
+  auth: {
+    async userFromToken(jwt: string) { const { data } = await admin.auth.getUser(jwt); return data?.user?.id ?? null; },
+    async createUser(email: string, password: string) {
+      const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+      if (error || !data.user) throw new Error(error?.message || 'Could not create the account.');
+      return { id: data.user.id };
+    },
+    async findUserIdByEmail(email: string) {
+      for (let page = 1; page <= 50; page++) {
+        const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+        if (error || !data.users.length) return null;
+        const u = data.users.find((x) => (x.email || '').toLowerCase() === email.toLowerCase());
+        if (u) return u.id;
+        if (data.users.length < 1000) return null;
+      }
+      return null;
+    },
+    async updatePassword(id: string, password: string) {
+      const { error } = await admin.auth.admin.updateUserById(id, { password });
+      if (error) throw new Error(error.message);
+    },
+    async deleteUser(id: string) { await admin.auth.admin.deleteUser(id); },
+    async signIn(email: string, password: string) {
+      const { data, error } = await anon().auth.signInWithPassword({ email, password });
+      return error || !data.session ? null : data.session;
+    },
+    async refresh(refreshToken: string) {
+      const { data, error } = await anon().auth.refreshSession({ refresh_token: refreshToken });
+      return error || !data.session ? null : data.session;
+    },
+  },
+  storage: {
+    async put(path: string, bytes: Uint8Array, contentType: string, bucket = 'images') {
+      const { error } = await admin.storage.from(bucket).upload(path, bytes, { contentType, upsert: true });
+      if (error) throw new Error(error.message);
+      return admin.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+    },
+    async remove(paths: string[], bucket = 'images') {
+      const { error } = await admin.storage.from(bucket).remove(paths);
+      if (error) throw new Error(error.message);
+    },
+  },
+});
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  let body: Record<string, unknown>;
+  try { body = JSON.parse(await req.text() || '{}'); } catch { body = {}; }
+  const result = await api.handle(body);
+  return new Response(JSON.stringify(result), { headers: { ...CORS, 'Content-Type': 'application/json' } });
+});

@@ -1,0 +1,798 @@
+# JVT Padel Community: Tournaments (website)
+
+Player and organizer website for Americano, Group Stage and Open Category tournaments. A Google Sheet is the database. No build step, ready for Netlify.
+
+## Try it (demo mode)
+Open `index.html` through any web server, or deploy to Netlify. Demo data stays in the browser.
+- Player `maya` / `padel` · Organizer `omark` / `padel` · Admin `admin` / `admin`
+- Two browser tabs behave like two people: sign in as a player in one and the organizer in the other, and live scores cross over instantly.
+
+## Connect the Google Sheet
+1. New Google Sheet, **Extensions, Apps Script**, paste all of `apps-script/Code.gs`.
+2. Change `ADMIN_USERNAME` / `ADMIN_PASSWORD` at the top. Run `setup` once.
+3. **Deploy, New deployment, Web app**: execute as *Me*, access *Anyone*. Copy the `/exec` link.
+4. Put the link in `js/config.js` (`sheetsUrl`) before deploying, or open `#/connect` once (address only, never linked) and paste it. After a sheet is connected, only signed-in organizers and admins can see the Connection page.
+5. Sign in as the admin, optionally load the sample data, add organizers.
+After editing `Code.gs`: Deploy, Manage deployments, New version. Courts are rows in the `Courts` tab (4 are created).
+`Code.gs` is generated: edit `js/engine.js` or `apps-script/Code.template.gs`, then run `node tools/build-appsscript.js`.
+
+## Deploy to Netlify
+Drag the folder (or zip) into Netlify, or import from Git (no build command, publish directory `.`). `netlify.toml` is included.
+
+## Data models (sheet tabs; new columns are appended so old sheets keep working)
+- **Players**: id, username, firstName, lastName, gender, level, phone, **address**, joinedOn, passwordHash, salt, **role** (`player | organizer | admin`), **preferredSide** (`LEFT | RIGHT`)
+- **Tournaments**: id, name, level, date, location, fixedPairs, capacity, isActive, fees, stage, **type** (`AMERICANO | GROUP_STAGE`), **scoringMode** (`POINTS | GAMES`), **scoringTarget** (16, 21, 5, 7 ...)
+- **Teams** (Group Stage pairs; Americano single entries): id, tournamentId, playerIds, enrolledOn
+- **Groups**: id, tournamentId, name, teamIds (Group Stage pairs), **playerIds** (Americano), **capacity**
+- **Matches**: id, tournamentId, stage, groupId, slot, homeTeamId, awayTeamId, **homePlayerIds, awayPlayerIds** (Americano), **round**, courtId, date, time, homeScore, awayScore, **status** (`NOT_STARTED | LIVE | FINISHED`)
+- Media, Alerts, Courts as before.
+- Americano scoring and Group Stage scoring are computed from finished matches only (live scores never count): win 3 points, tie 1, loss 0.
+
+## Update 3: organizer as player, Open Category, partner search
+- **Dual role.** `role` stays `player | organizer | admin`. Every organizer and admin is also a registered player, so they can enroll in any tournament (**Register as Player** on the organizer dashboard, or on a tournament's admin page). Same validation as any player. They appear in the player list, groups, matches, draws, statistics and their own "My games" dashboard.
+- **Open Category** (`type = OPEN`, level stored as `OPEN`, shown as "Open Level"): any level can join, no divisions, no promotion or relegation. Entries are fixed pairs or individuals; the organizer places pairs and groups by hand, then round-robin (and the optional bracket) work as in Group Stage. Shown in the creation form, organizer and player tournament lists (with a category filter: All, Americano, Group Stage, Open Category), the player dashboard and the enrollment page.
+- **Partner search** (fixed-pair tournaments): a search box above the partner list. From 3 characters it filters live on first name, last name or phone (partial, any case); no match shows "No players found". Choosing a partner and enrolling stores the pair.
+- **Pairs table** (sheet tab `Pairs`): `pair_id`, `player1_id`, `player2_id`, `tournament_id`, `created_at`. `pair_id` is the team id, kept in step automatically whenever a team gets two players, is split or withdraws.
+- **API additions:** `players/search` (POST `{action:'players/search', token, q, tid}` or GET `/exec?path=players/search&q=abc&tid=...&token=...`; returns `{ok, players:[{id, name, firstName, lastName, phone (masked), level, preferredSide, waiting}]}`; under 3 characters returns an error; phone numbers are matched but never returned in full; with `tid` only players who can still join a pair there are returned), `act registerAsPlayer {tid, partnerId?}` (organizer enrolls), `act assignPair {tid, a, b}` (organizer assigns a pair), `act createTournament {type: 'AMERICANO'|'GROUP_STAGE'|'OPEN', ...}`.
+- After updating, paste the new `Code.gs`, run `setup` once (creates the Pairs tab), and redeploy a new version.
+
+## Update 4: Open Level, player profile popup, WhatsApp, organizer edit/delete
+- **Open Level skill level.** Tournament skill level is now Beginner, Intermediate, Advanced or **Open Level** (stored as `OPEN`) on every tournament type. Open Level means any player may join: enrollment never checks level (it never did) and the label is shown in lists, details and the enrollment page. Players' own level stays Beginner/Intermediate/Advanced (`E.LEVELS`); tournaments use `E.SKILL_LEVELS`. An Open Category tournament is always Open Level.
+- **Reusable profile popup** (`js/profile.js`): `UI.openProfile(id)` / `UI.profileLink(player)`. Shows full name, phone, gender, level, preferred side, statistics (matches played, wins, losses, ties, win rate, titles) and tournaments participated. Opened from the partner search (tap a name under the list), the organizer Players and Organizers lists, and the Americano entry list. Esc, the close button or a tap outside closes it; focus stays inside.
+- **Contact on WhatsApp**: a button in the popup, for players and organizers, linking to `https://wa.me/<digits>` in a new tab. Digits come from `E.whatsappLink(phone)`: `+971 50 118 2244` and `00971501182244` give `971501182244`; a local `050 118 2244` gets the 971 prefix. No number, no link.
+- **Organizer edit / delete user** (inside the popup, with a confirmation dialog before deleting). Editable: first name, last name, phone, gender, level, preferred side, address. Deleting removes the account and cleans tournament entries (teams), stored pairs, group places (Group Stage teams, Americano players), matches that involved the user or their dissolved pair, and alerts; a partner left alone becomes a single entry again and is notified. Guards, checked on the server: organizer role required; nobody can delete themselves; admin accounts cannot be deleted; only an admin can delete an organizer; only an admin can edit an admin. Role and password are never changed by edit.
+- **"Won" removed.** The player dashboard, profile popup and career record no longer show "Won (points)", "Won (games)" or the difference tile; the API (`dashboard`, `statsFor`) no longer returns `gamesFor`, `gamesAgainst`, `scored` or `difference`. Americano and group standings drop the "Pts won / Games" column. The +/- column in group standings remains because it decides rank ties; say so if you want that removed too, since rank would then fall back to name order after points.
+- **Privacy note.** The popup shows the full phone number to every signed-in user (that is what makes WhatsApp work). Address, username and role are visible to organizers only. Search results still show a masked number.
+
+New API calls (POST `{action, token, ...}`): `players/profile {id}` (also `GET ?path=players/profile&id=&token=`), `user/edit {fields: {userId, firstName, lastName, phone, gender, level, preferredSide, address}}`, `user/delete {userId}`. `act` names `editUser` and `deleteUser` do the same.
+
+## Update 5: active-tournament dashboard, Main/Plate draws, brackets, pictures
+
+**Player dashboard.** Shows only the active tournament(s) the player is enrolled in. With several, a dropdown picks which one (`#/home?tid=`). Everything else (browse, enroll) is on the new **Tournaments** page. Shows live/next matches, results, group ranking, the Main/Plate brackets and **achievements**: times champion (Main Draw), Plate champion, best round reached (Quarter / Semi / Final). "Won" is gone.
+
+**Draw option (set when creating the tournament).** Main Draw only, Plate Draw only, or Both. Locked once a draw exists.
+
+**Draw flow (Americano, Group Stage and Open Category).**
+1. Play every group match. The Draws tab unlocks.
+2. Selection is by **player ranking** (see Update 10), group by group. Points and the group table only break ties and are the fallback when nobody is ranked.
+3. The top 50% of **each group** (rounded up) go to the **Main Draw**, the lower 50% to the **Plate Draw** (only if selected). Groups are never mixed before the split.
+4. Americano: players are cut into pairs (strongest with weakest inside each half); a zone with an odd number of players drops its lowest ranked one. Pairs are stored in `DrawTeams`.
+5. Organizer creates the draw automatically, or sets the pairing/bracket order by hand.
+6. Bracket: Quarter-final, Semi-final, Final, Champion (max 8 entries per draw; the best 8 are drawn). Odd sizes give the top seeds byes. Each result moves the winner into the next match automatically (`nextMatchId`). A match whose next round has started cannot be changed.
+7. The tournament is FINISHED when every selected draw has a champion.
+
+**Pictures.** Tournament picture (create/edit) and optional player picture (registration, profile). JPG/PNG, resized in the browser. Demo mode keeps them in the browser; with Google Sheets the server saves them to a Drive folder "JVT Padel Community Images" and stores the link in `imageUrl` / `photoUrl`. Registration: all fields mandatory except the picture. **After updating `Code.gs` run `setup` again, accept the new Drive permission, and deploy a New version.**
+
+**New/changed data.** Tournaments + `drawOption`, `imageUrl`; Players + `photoUrl`; Matches + `draw`, `nextMatchId`, `nextSide`; new tabs `Draws`, `DrawTeams`.
+
+**New APIs (actions).** `generateDraw` `{tid, kind: MAIN|PLATE|BOTH, order | pairs}`, `setProfilePhoto` `{photoUrl}`, `uploadImage`, `matches/active` (dashboard of the active enrolled tournament, optional `tid`); `createTournament`/`updateTournament` accept `drawOption`, `imageUrl`; `saveMatch` advances brackets.
+
+## Update 6: profile picture in the dashboard, logout at the top, closed tournaments
+
+- **Profile picture.** The dashboard header, the profile page, the profile popup and the organizer player lists show the player's picture (`photoUrl`, the sheet column that holds the picture link). With no picture, or a link that fails to load, a default avatar (gold silhouette) is shown. The dashboard data now carries `player.photoUrl`.
+- **Profile page.** The small **Logout** button sits on the heading row: `Profile   [Logout]`.
+- **Tournament lifecycle.** `status` is `active` or `closed` (new sheet columns `status`, `closedAt`). When the final of every selected draw has a result, the tournament closes automatically inside the same save: `status = closed`, stage Completed, no longer active, `closedAt` set. Older finished tournaments read as closed.
+- **Read-only when closed.** The server refuses every change with "This tournament is closed. It is read-only.": results, matches, groups, pairs, draws, adding or withdrawing players, editing or re-activating the tournament. The screens show a **Tournament Closed** badge, hide every edit control, and keep the bracket, results, statistics and player lists viewable. The photo gallery and deleting the tournament stay available to organizers.
+- **API.** `POST {action: "tournament/close", tid}` (organizer; also `closeTournament` as an action). It runs automatically after the last final; called early it refuses ("closes only after the final match of every draw has a result"); on a closed tournament it does nothing. `schema version` is now 5, so the first request after you paste the new `Code.gs` adds the two columns by itself.
+
+## Update 7: padel look (floodlit court + banner overlay)
+
+- **Floodlit night court:** the sign-in hero and a soft gold glow at the top of every page (`css/styles.css`, `.hero` and `body`).
+- **Tournament banners:** every tournament picture (cards, dashboard header, tournament page, organizer page) sits under a dark fade with a gold tint, and the tournament name and badges are drawn on top. A tournament without a picture, or whose picture fails to load, shows a default gold-line court (`UI.defaultBanner` in `js/ui.js`). Uploading your own court photo replaces it, and the overlay keeps the text readable on any photo.
+
+## Update 8: splash screen
+
+A 5-second splash opens a fresh visit before the sign-in page: the floodlit court draws itself in gold lines, a ball drops and bounces, then the JVT Padel Community wordmark appears with "Play. Compete. Win." and a gold progress bar. A Skip button ends it early. It shows once per browser tab, never for a signed-in user, and is static (no motion) when the device asks for reduced motion. Files: `css/splash.css`, `js/splash.js`, and the markup at the top of `index.html`. Add `?nosplash` to the address to turn it off for testing.
+
+## Workflows
+**Americano**: organizer creates the tournament (type Americano, Points or Games mode, total e.g. 16 or 7) → players enroll or are added → organizer creates N groups of M players (random fill or manual placement) → *Generate Americano matches*: in each group every player partners every other player exactly once (8 players: 14 matches), matches in random order, stored in the sheet, court and time suggested → organizer starts matches, enters live scores (+1 buttons or numbers), finishes them (scores must add up to the total) → group ranking updates: Matches Played, Win, Lose, Tie, Points Collected, Point Difference, total points/games won; sorted by points, then difference, then games won (the won total is used only as the last tie-break and is no longer displayed).
+**Group Stage**: type Group Stage → organizer picks both players of each pair (stored) → chooses number of groups, seeds automatically or places pairs by hand → *Generate round-robin* → organizer sets court, date, time per match → live scores and results → standings → knockout bracket.
+**Open Category**: organizer creates it (type Open Category, no level) → players and organizers enroll alone or with a partner (search box) → organizer makes or edits pairs → creates N empty groups and places each pair → generates round-robin → sets court/date/time → live scores and standings. No promotion or relegation.
+**Fixed pair**: player opens Enroll → types 3+ letters (name or phone) → list filters live → picks partner → Enroll as a pair → pair stored; the partner is notified; if the partner enrolled alone first, they are joined into one pair.
+**Organizer as player**: dashboard → Register as Player → pick tournament → same enrollment page as players.
+**Player**: register (address, preferred side) → sign in → dashboard (live now, next matches with court, time, opponents, group ranking, statistics) → enroll → open a tournament: Live tab (Not started / Live / Finished, auto-updating), Groups, Matches, Statistics. Players never see the Connection page.
+**Organizer**: dashboard → create tournament → setup tabs → matches and live scores → Organizers page: search registered players and promote (only registered users). Admins can also remove organizers.
+
+## API (POST, text/plain JSON `{action, token, ...}` to the `/exec` link)
+`login`, `register` (address and preferredSide required, role always player), `snapshot`, `live {tid}` (matches, groups, board), `dashboard`, `seed`, `resetPassword`, and `act {name, args}` where name is one of: enroll, withdraw, **createTournament**, updateTournament, setActive, deleteTournament, addPlayerEntry, addPair, splitTeam, createGroups, createEmptyGroups, moveTeamToGroup, createAmericanoGroups, assignPlayerToGroup, **generateMatches**, generateKnockout, saveMatch, **updateScore** `{matchId, home, away, finish}`, **addOrganizer** `{playerId}`, removeOrganizer (admin). The role is read from the Players tab on every call, so promotions apply immediately and players cannot call organizer actions.
+
+## Assumptions
+- Americano scoring: both sides' scores add up to the fixed total; the higher side wins, equal is a tie. Players not in a group of a multiple of 4 rest in some rounds.
+- Live updates are polling (about 4 seconds) because Apps Script cannot push; demo mode is instant across tabs.
+- Photos are links. Password reset is organizer-assisted. The Android/Azure app is unchanged.
+
+## Tests
+```
+node tests/engine.test.js     # rules, 65 tests
+node tests/backend.test.js    # Code.gs against a mock Google Sheet, 31 tests
+```
+
+## Update 9 — Supabase migration kit
+
+Everything for moving from Google Sheets to Supabase is in `MIGRATION.md`: SQL in `supabase/` (run in the order described there), the `api` Edge Function in `supabase/functions/api/`, and the reusable functions in `services/supabase.js`. Tests: `node services/test.mjs` and `cd supabase/tests && npm i @electric-sql/pglite && node run.mjs`. The website switches to Supabase by itself once `supabaseUrl` and `supabaseAnonKey` are filled in `js/config.js` (new Supabase mode in `js/store.js`); with them empty it behaves as before. Extra tests: `cd supabase/tests && node api.test.mjs`.
+
+## Update 10 — ranking-based draws, Excel export, WhatsApp
+**1. Draws use ranking, not points.** `players.ranking` is a whole number, 1 = best, empty = not ranked. Only organizers set it (Edit user in the profile popup). For every group on its own the players (Americano) or pairs (Group Stage / Open) are sorted by ranking, the top `ceil(n/2)` go to the Main Draw and the rest to the Plate Draw. Then all Main entries are merged into one list and all Plate entries into another, each best ranking first, and the unchanged bracket code seeds them (1st vs last). A pair's ranking is the **sum of its two players' rankings**. Unranked players sort after ranked ones; ties and groups where nobody is ranked fall back to the group table (position, points, difference, games). Example: 4 groups x 8 players = 32 players: 4 x 4 = 16 to Main, 16 to Plate.
+**2. Export Registered Players.** Organizer button on Players (everyone) and on a tournament's players/pairs tab (that tournament only). Columns: Full Name, Phone Number, Ranking, Skill Level, Email, Profile Picture URL, Tournament Enrolled In (several tournaments are joined with commas). The `.xlsx` is built by the same engine everywhere (no library), returned as base64 and saved straight to the device. Endpoint: `POST {action:'exportPlayersExcel', token, tournamentId?}` returns `{ok, filename, mime, base64, count}`; organizers/admins only. Demo mode builds the file in the browser; Apps Script and the Supabase Edge Function build it on the server.
+**3. Tournament WhatsApp group.** New optional field `tournaments.whatsappGroupLink` (https://chat.whatsapp.com/... , also wa.me / whatsapp.com). Set it in Create / Edit tournament. Players see a *Join Tournament WhatsApp Group* card with a *Join WhatsApp Group* button on the tournament page.
+**4. WhatsApp icon beside phone numbers** (`https://wa.me/<digits>`, UAE numbers starting with 0 get 971): Players list, profile popup, tournament player / pair lists, group assignment list and the Main / Plate draw lists. UI only, no backend. Phone numbers are only loaded for organizers, so the icons appear on organizer screens and in the popup.
+**New fields:** `players.ranking` (integer, empty allowed), `players.email` (optional contact email, not the login, private like phone), `tournaments.whatsappGroupLink`. Apps Script: new columns are appended and `SCHEMA_VERSION` is 6, run `setup` once. Supabase: run `02` (existing tables) or re-run `01`, then `03` and `04`, and redeploy the function.
+
+## Update 11 — Both Side, new skill levels, Instagram icon, enrollment success page
+- **Preferred side** now has a third choice, *Both Side* (`BOTH`), on registration and in Edit user. Stored in `players.preferredSide`.
+- **Skill levels** are `BEGINNER` (Beginner), `D` (D / D+), `C` (C- / C), `C_PLUS` (C Strong / C+). Players and tournaments use them (a tournament can also be `OPEN`). Old data is converted automatically: Intermediate becomes C- / C, Advanced becomes C Strong / C+ (in the browser on read, by `setup` in Apps Script, by `01_schema.sql` in Postgres). Old clients that still send Intermediate / Advanced are converted on write.
+- **Level descriptions** appear under the dropdown and change with the selection (registration, Edit user, Create / Edit tournament). Texts live in `LEVEL_DESC` in `js/engine.js`.
+- **Instagram icon** in the top menu (always visible, next to the title on phones). The address is global: set `instagramUrl` in `js/config.js` (for example `https://www.instagram.com/yourpage/`). With no address the icon is hidden. It opens in a new tab and only `https://instagram.com/...` links are accepted.
+- **Enrollment success page**: confirmation, a *Join WhatsApp Group* button (uses the tournament's `whatsappGroupLink`, opens the invite link in a new tab, no auto-join), and *Continue to dashboard* / *Open tournament*. Without a group link the WhatsApp card is not shown.
+- Apps Script: `SCHEMA_VERSION` is 7, paste the new `Code.gs` and run `setup` once. Supabase: re-run `01_schema.sql` (it converts old level values), then redeploy the function.
+
+
+## Update 12 — withdraw players, match windows, History, Finish, League, Tournament Type, gender rule
+- **Tournament Type** (Men / Ladies / Mix Double): new required field on *Create tournament*, editable later. Stored as `tournaments.category` (`MEN` | `LADIES` | `MIX`); the existing `type` field (Americano / Group Stage / Open) keeps its meaning and is now labelled *Tournament format* in the form. Tournaments made before this update read as Mix Double.
+- **Enrolment by gender.** Women: Ladies and Mix Double. Men: Men and Mix Double. Otherwise the player sees *"Depends on your gender you can't enroll in this tournament. Please enroll in your category tournament."* The chosen partner is checked too, and partner search hides players who do not fit. Players whose gender is *Other* are not restricted. Organizers who add entries by hand are not restricted. Mix Double does not check the pair composition (one man + one woman is not enforced). Enforced in the engine (browser, Apps Script, Edge Function) and in SQL (`teams_guard`).
+- **Organizer: Withdraw Player** (tournament page, *Organizer actions*; action `withdrawPlayer {tid, playerId}`, API `tournament/withdrawPlayer`). Removes the entry, the group place and the player's (or pair's) matches in that tournament, notifies the player and the partner (who becomes a single entry). Refused once the knockout draws exist and on closed tournaments.
+- **Player dashboard match window.** Matches (upcoming with opponents, court, time; live; results; ranking; bracket) show from **one day before** the tournament date until the end of the tournament date. Before that the dashboard says when they appear; after it they are hidden and a button opens History. Uses the tournament `date` and the device clock.
+- **History** tab (players and organizers who play): lists every tournament the player was in that is closed or whose day has passed. Filter by tournament, or by league once leagues exist, then see each match: opponents, score, date, court, Win / Loss / Tie. Computed from the stored matches (`playerHistory`), so closed tournaments stay in the archive. API: `history` / `players/history` (always the caller's own).
+- **Mark as Closed / Finished** (organizer only, tournament page; action `finishTournament`, API `tournament/finish`). Works at any stage, refused while a match is live. The tournament becomes read-only (all matches freeze), leaves player dashboards and the browse list, and stays in History. (`closeTournament` still closes automatically after the last final.)
+- **League** tab: top-level, empty ("coming soon"). Backend is ready: `leagues` collection / table (`id, name, season, status, createdAt`) and `tournaments.leagueId`.
+- **Browse list for players**: only active tournaments (`isActive`, not closed or finished). *Active = off* is what hides a tournament whose enrolment has not opened yet.
+- Apps Script: `SCHEMA_VERSION` is 8, paste the new `Code.gs`, run `setup` once (adds `category`, `leagueId`, the `Leagues` tab; old tournaments become Mix Double), then a new deployment version. Supabase: re-run `01_schema.sql`, `03_functions.sql`, `04_rls.sql`, `05_indexes.sql` (all safe to re-run), then rebuild (`node tools/build-edge.js`) and redeploy the `api` function.
+
+
+## Update 13 — League module
+**What it is.** A top-level *League* module with three leagues, each split into divisions of 8 players, played weekly as an Americano. Everything runs in the shared engine (`js/engine.js`), so the browser demo, Apps Script and the Supabase Edge Function behave the same. Organizer screens and the player dashboard are in `js/league.js`.
+
+| League | Divisions | Players | Day / time | Courts (changeable) |
+|---|---|---|---|---|
+| League A | Div 1–3 | mixed | every Monday 6:00–10:30 PM | Court 1 & 2 |
+| League B | Div 4–6 | mixed | every Monday 6:00–10:30 PM | Court 3 & 4 |
+| Ladies Beginners | Div 1–3 | female only | every Sunday 7:00–10:00 PM | Court 3 & 4 |
+
+- **League fields:** name, start date, duration (weeks), total games (race), courts, fixed weekly day and time. *Create the three leagues* makes the missing ones in one step; a custom league can also be created. A 9-week league has 9 league days per division.
+- **Division times** (League A, proven by the brief): Div 3 6:00–7:30, Div 2 7:30–9:00, Div 1 9:00–10:30 (lowest level first). *Assumptions, please confirm:* League B uses the same pattern (Div 6, 5, 4); Ladies Beginners splits 7–10 PM into three 60-minute blocks, Div 3 first.
+- **Weekly flow (organizer, Weekly tab):** open the league day → each division shows its 8 places with *last week's position*, **Confirm Yes/No** and a **Replacement** dropdown (all league players plus the replacement pool, with a search bar) → when everyone has an answer, **Generate Americano Matches**. Matches use the tournament module's Americano schedule (8 players = 7 rounds, 14 matches), spread over the division's courts and time slots; the court of a match or of the whole day can still be changed.
+- **Game race:** the organizer sets the total (4, 5 or any number). Enter one team's games and the other team gets the rest (total 5, one team 3 → other 2). A result must add up to the total.
+- **Ranking (positions 1–8 per division):** stored per week, per league and per division. A win is 3 points, a tie 1. League position = total points, then game difference, then games won, then name; the day's own order is stored too. Recomputed after every result.
+- **Replacements:** a replacement for Player Y is a player X who is not already playing that division that day and does not play an overlapping division. Results and stats go to X's profile; the ranking place stays Y's. Ladies Beginners replacements must be female. Only organizers choose replacements; players answer Yes/No for themselves.
+- **Visibility:** only people in a league see league data. Members see their league (all its divisions, never the replacement pool). A replacement sees their division's day once it is assigned and the matches exist. Everyone else sees nothing. Enforced in `leagueStateFor`, which Apps Script and the Edge Function apply to every response; in Postgres the league tables are readable by organizers only.
+- **Player League tab:** division / league day pickers, a Yes/No confirmation card, who is playing, matches, ranking per league day, weekly stats, best partner (most wins together, then difference), totals and league history.
+- **Career stats:** matches, wins, losses, ties, win rate, total games played / won / lost and leagues played, in the dashboard and in History (*League history*).
+- **Not included:** promotion / relegation between divisions at the end of the league.
+- **API:** `league/create, setup, update, delete, division/update, member/add|remove|move, replacement/add|remove, week/open, attendance, generate, week/courts, court, score` (all run engine actions; organizer-only except `attendance`, which a player may use for themselves) and `league/dashboard` (the caller's own league view).
+- **Tests:** engine 65, league 10, Apps Script backend 32, SQL 149, API + store 26, services 20; all pass.
+- Apps Script: `SCHEMA_VERSION` is 9; paste the new `Code.gs`, run `setup` once (adds 6 league tabs and 9 columns on `Leagues`), then a new deployment version. Supabase: see MIGRATION §13. Old browser demo data will not contain League A until the demo state is reset.
+
+## Update 14 — League v2 (replacements, sub players, overall ranking) and Tournament waiting list
+**League**
+- **Replacements:** any league player, sub player, or player of another league can replace in any division, and a player can play his own division and replace in another the same day. The Replacement dropdown is searchable and grouped: Sub players, League players, Players of other leagues.
+- **Sub players** (Divisions → *Sub Players* tab): automatically in every replacement list, never in the main ranking. They earn the points of the position they finish in, kept in a separate **Sub Ranking**. Add more at any time.
+- **Points:** a division day's finishing position gives league points (superseded by Update 15: each division has its own range). Match points inside a day stay win 3 / tie 1 / loss 0.
+- **Replaced players** take the last place of that day; the others move up one place (weekly ranking). For the overall ranking the first player replaced gets the last place, the second the second-last, and so on, with the points of that forced place. A league player who replaces in another division scores nothing for that match.
+- **UI:** Weekly has week tabs and division tabs; Divisions has one tab per division plus Sub Players; Rankings has **Overall Ranking** and **Sub Ranking** switches and a grid: Player Name | Week 1 … Week N Points | Total Overall Points. Players see their division grid, and the overall grid (positions 1 to 24) when they are league members. Sub points are visible to organizers and the sub only.
+- Ladies divisions are named "Ladies Div 1…3".
+
+**Tournament waiting list**
+- Create/edit a tournament with **Waiting List Enabled**. When capacity is full, extra players join the waiting list (ordered by enrolment time). The tournament page has a *Waiting List* tab next to Players.
+- When a main player withdraws (or the organizer removes one, a user is deleted, or capacity grows) the first waiting player is promoted automatically (while registration is open), removed from the list, confirmed by an alert, and the organizer is notified.
+
+**Data model:** `tournaments.waitingList`, new `waitingList` table `{id, tournamentId, playerIds[], at, seq}`, `leagueEntries.outAt`, `leagueRankings.{kind MEMBER|SUB|GUEST, forId, out, dayPosition, awardPosition, awardPoints, totalAward}`.
+Tests: engine 65, league 17, waitlist 6, backend 33, Supabase 149 + API 27, services 20.
+
+## Update 15 — sub player rules, per-division points, replaced-player order
+- **Points ranges** (`E.LEAGUE_POINTS`, `E.leaguePointsRange`, `E.leagueAwardPoints`): League A Div 1 48 to 41, Div 2 40 to 33, Div 3 32 to 25; League B Div 4 24 to 17, Div 5 16 to 9, Div 6 8 to 1. One point less per place. The brief wrote Div 4 as "16 to 24" (nine values, overlapping Div 5); I used 17 to 24. Ladies Beginners League (v26n): Ladies Div 1 24 to 17, Div 2 16 to 9, Div 3 8 to 1. Custom leagues use the League A ranges. Main players score in the main ranking, subs in the Sub Ranking, league players replacing elsewhere score nothing.
+- **Sub players belong to no division.** They exist only in the replacement list and the Sub Ranking. Assigning a sub to a division (Divisions → division tab → *Add player*, "Sub players (become main players)") makes him a normal league player and removes him from the sub list for good; he leaves the Sub Ranking, the sub points of days he already played are kept in his history. A division player cannot be added as a sub, and a main player cannot be a sub again while he is in a division.
+- **Replaced players:** the replaced player takes the last place of that day, the others move up one place. With two or more out, the one whose replacement finished lower is last, the one whose replacement finished higher is second last. An absent player nobody replaced is below every replaced player; ties and days without results fall back to the time they dropped out. These forced positions give the overall points of that day.
+- No database change: nothing to re-run in Supabase or Apps Script. Rebuild and redeploy the `api` function and paste the new `Code.gs` so the new engine runs there.
+
+## Update 16 — adjusted weekly ranking (sub removed, absent at the bottom)
+- `dayPosition` is the **raw** finishing order of everybody who played (subs and guests included). A **sub** is paid by his raw position, in the Sub Ranking only (Div 1: raw C, A, K, B, H, G, E, D with F absent gives K 46).
+- **Main players are paid by the adjusted weekly position** (`weekPosition`): subs and replacements from other divisions are removed, everybody else moves up, absent players fill the bottom places in the order their replacements finished (higher finish = higher bottom place). Example: C 48, A 47, B 46, H 45, G 44, E 43, D 42, F 41. A replacement from another division earns nothing and only orders the absent players. Weekly points add up into the overall ranking.
+- League B Div 4 is kept at 24 to 17 (the brief says 24 to 16, which is nine values for eight places; Div 5 starts at 16).
+- No schema change. Rebuild and redeploy the `api` function and paste the new `Code.gs`.
+
+## Update 17 — dashboard cards, league rounds, responsive layer
+- **Player dashboard:** small cards at the top for every active tournament the player is enrolled in and every active league he plays in (name, date, status, category). They link to the tournament page / the league page. The section is hidden when there is nothing to show. A sub player sees a league card once he is assigned to a league day. (`E.leagueCardsFor`, `involvementCards` in `js/player.js`.)
+- **League rounds:** matches of a division day are grouped into collapsible rounds detected from the start time (same time = same round), numbered Match 1..n over the day, on the organizer's Weekly tab and on the player's page. Unfinished rounds start open, finished ones closed; your open/closed choice survives screen refreshes.
+- **Responsive:** new CSS layer at the end of `css/styles.css` (phones, small phones, tablets, phone landscape): no page-level horizontal scroll (wide tables scroll inside their box), 44px touch targets, 16px form fields (no iOS zoom), slightly smaller type on phones, safe-area padding for notches, full-width combo dropdowns, bottom-sheet popups. Checked with an automated Playwright sweep of every player and organizer page at iPhone 390x844 / 844x390, Android 360x800 / 800x360, small phone 320x640, tablet 768x1024 / 1024x768: no horizontal overflow, no script errors.
+- **Setting:** `leagueForPlayers` in `js/config.js` (default `true`). Set it to `false` to show the League menu, pages and dashboard cards to organizers only.
+- No backend or database change.
+
+## Update 18 — round buttons, mobile confirmation cards, scrollable ranking, no email at registration
+- **League rounds.** Each round (time slot) is a button at the top of the matches list, scrolling sideways on a phone; the active round is highlighted and only that round's matches show. The first round with an unfinished match opens by default. Same on the organizer Weekly tab and the player league page.
+- **Confirmation and Divisions.** One card per player with large Yes/No buttons and a full-width searchable dropdown (bottom sheet on phones, Close button, tap outside or Esc to close, smooth scrolling). The Divisions and Sub Players tabs use the same cards.
+- **Ranking tab.** Grids scroll sideways with touch momentum; player name stays pinned, nothing is cut off; smaller font on phones plus a "swipe sideways" hint.
+- **config.js.** Replaced with the Supabase project settings, `leagueForPlayers: false` (League hidden from players) and an empty `sheetsUrl`. With the Supabase URL and key set, the app runs in Supabase mode.
+- **Email removed.** The registration form, profile editor, profile view and Excel export no longer have an email; the backends (browser demo, Apps Script, Edge Function) no longer read or validate it. The optional `players.email` column stays in the database/sheet, unused, so no SQL needs to run and old data is untouched.
+- Rebuild/redeploy: `node tools/build-edge.js`, `node tools/build-appsscript.js`; redeploy the `api` function (and paste the new `Code.gs` if you use Sheets).
+
+## Update 19 — league waiting list, weekly promotion / demotion
+- **Waiting list** (per league, Divisions tab, "Waiting List"). Separate from the divisions and the sub list; unlimited; ordered by when a player joined it. A player gets onto it only by being removed from a division or the sub list (buttons "To waiting list" / "Remove" — Remove leaves the league), or by the weekly demotion out of the bottom division. Waiting players still see the league (menu, dashboard card "Waiting list · place", page with their place), can be picked as replacements (group "Waiting list players", no league points) and what they play counts in their career statistics. The organizer promotes from the list per player ("Promote into a division") or with "Fill Div N" (next in line first).
+- **Promotion / demotion** (Settings tab, "Weekly promotion and demotion"): per division how many are promoted and demoted. Defaults Div 1 0/2, Div 2 2/3, Div 3 3/4 (same for League B Div 4-6). The demotion of a division must equal the promotion of the one below (those players swap); the bottom division's demotion goes to the waiting list.
+- **Mapping** (from each division's weekly ranking): 7th/8th of Div 1 become 1st/2nd of Div 2; 1st/2nd of Div 2 become 7th/8th of Div 1; 6th-8th of Div 2 become 1st-3rd of Div 3; 1st-3rd of Div 3 become 6th-8th of Div 2; the bottom 4 of Div 3 go to the bottom of the waiting list (ranking order). Div 3 is then left with free places for the organizer to refill.
+- **Indicators.** Weekly ranking rows show a green ↑ (promoted) or red ↓ (demoted) once a day is finished, before the next day is opened, plus a "Promotion and demotion" summary under each division ranking. Players see the markers in their ranking too.
+- **Auto-update.** Opening league day N (Weekly tab, "Open Week N") first applies the moves of day N-1 for the whole league (divisions, waiting list, start places in each division, notifications to the players). It needs day N-1 finished in every division with players; "Open without promotion / demotion" skips it. Applied once per day. Ranking points and statistics carry over: the overall grid keeps every week's points, and players now on the waiting list show as "Waiting list".
+- Data: `leagueMembers.kind` WAITING + `seed`; `leagueDivisions.promote/demote`; `leagues.movedWeek`. Existing leagues keep working: defaults are filled in, and days already opened are not moved retroactively.
+- Deploy: Supabase re-run `01_schema.sql`, rebuild (`node tools/build-edge.js`) and redeploy the `api` function. Apps Script: paste the new `Code.gs` and run `setup` once (SCHEMA_VERSION 11).
+- **Fix (Update 19b).** After a weekly move, a division's ranking grid listed players who had moved away, so players looked duplicated (a demoted player in both Div 1 and Div 2). A division grid now lists only the players who are in the division now, once each, with all their league days. Season totals and the division position now carry across divisions (points earned before the move count), instead of restarting in the new division.
+- **Fix (Update 19c): duplicate lines on the Confirm list, missed promotion.** A league-day line now has a fixed id (`le_<day>_<player>`), so a repeated or double-tapped "Open Week" can no longer create a second copy; the buttons also lock while a request runs. Duplicates already in the database are removed automatically the next time the data is read (the line with a Yes/No answer is kept). New button on an open day (Weekly tab): **"Apply and rebuild day N"** applies the promotion / demotion of the day before if it was missed (for example the day was opened before this update) and rebuilds every division's list; **"Rebuild day N"** just rebuilds the lists. Both clear that day's answers and are refused once matches exist. New column `leagues.movementWeek` (re-run `01_schema.sql`; Apps Script `setup`).
+
+## Update 20 – League player experience (Ladies Beginners League first)
+
+- **Weekly confirmation cards:** each division lists its players as square cards (name, Confirm Yes/No, searchable Replacement). 3 per row on desktop, 2 on tablets, 1 on phones so the dropdowns stay touch-friendly. Behaviour is unchanged.
+- **Dashboard:** the league card sits at the top of the player dashboard next to the tournament card (main players, subs and the waiting list) and opens the league page.
+- **Player league page:** *My league information* (current division with "Same as last week", past division, overall ranking and points), *League statistics* (matches, W/L/T, win rate, games played/won/lost, best partner) and a read-only *Past weeks* browser with only the player's own matches, results and points.
+- **Subs:** own matches and sub points only; no division or overall ranking. **Waiting list:** registered in the league, no division ranking or weekly setup; matches and statistics only if played as a replacement. Enforced in `leagueStateFor`, so the server never sends other players' matches.
+- **Menu:** the League menu shows for every player. Only players of the Ladies Beginners League (code `LADIES`) open the pages and see the dashboard card; everyone else sees "Stay tuned, league will be coming soon." `leagueForPlayers` in `config.js` is no longer used.
+- Redeploy: Supabase `api` function and `Code.gs` (engine changed); no schema change.
+
+## Update 21 – Promotion/demotion for every league, History, 24-hour alerts
+
+- **Promotion / demotion (League A, B and Ladies Beginners):** the rule set is the same for all leagues. It failed when a lower division had fewer players than the upper one demotes (typical for the Ladies league while it fills up: Div 2 empty, so nothing moved). Demoted players now move down into free places; players leaving the last division still go to the waiting list. The movement is applied when the organizer opens the next week; the green ↑ / red ↓ markers show as soon as the day is finished.
+- **History:** lists ongoing and past leagues and tournaments (filter All / Leagues / Tournaments), never future ones. Players see only what they took part in (member, sub/replacement, waiting list); organizers see everything. Open an item for the details (own matches, results, points).
+- **League page:** "Your league history" removed; History is the only place for it.
+- **Alerts:** every alert is stamped in UTC (`at`) and disappears after 24 hours (dashboard, Alerts page, unread counters). Expired rows are deleted from Supabase / the sheet whenever data is read. Optional DB sweep: `delete from public.alerts where at ~ 'Z$' and at::timestamptz < now() - interval '24 hours';`
+- Redeploy: Supabase `api` function and `Code.gs`. No schema change.
+
+## Update 22 – Organizer league section and statistics, Div Organizer, player filters
+
+- **WhatsApp icon:** sits next to the player name (Players page too), 32 px (36 px on phones), never wraps into or over text.
+- **Player filters:** Gender, Level and Preferred side next to the search box (Players, Organizers, partner search when enrolling). They combine with each other and with the text, and update instantly.
+- **History:** a league whose first day is open counts as started (even before its start date). Organizers see everything and have a *My history* switch for their own player history.
+- **Organizer dashboard:** a *League* filter next to All / Americano / Group Stage / Open; leagues also appear under *All*. New *Statistics* section (cards and charts) and *My statistics (as a player)* with the same numbers as any player.
+- **Organizer = player:** organizers (and admins) can be added to any division, play, rank, move up and down, and have their own player view (*My player view* on the League page, *My dashboard*).
+- **Div Organizer:** per league day and division, the organizer picks any league player in the Weekly tab. That player sees the day's matches on his League page and enters/saves the scores (nobody else can). Change him any time, also after the day is open.
+- **Player dashboard:** *League matches* cards with round, time, court, opponents and status (Not Started / In Progress / Completed).
+- Redeploy: `api` function and `Code.gs`; **schema change**: see MIGRATION.md §18 (`leagueWeeks.divOrganizerId`).
+
+## Update 23 – Theme selection
+- New **Themes** menu item (players and organizers): four preview cards (Default, Padel Pro, Ladies, Men's) showing colours, background, sample text and sample buttons. 2 cards per row on mobile, 4 on desktop.
+- Tapping a card applies the theme at once (live preview) and saves it to the player profile (`players.preferredTheme`: `default | padel-pro | ladies | men`) with the toast "Theme saved successfully." **Reset to Default Theme** saves `default` ("Theme reset to default.").
+- The saved theme is applied on every sign-in and on every page (dashboard, tournaments, league, history, registration, organizer screens). Signed-out pages and players who never chose one use Default. The last theme is also cached in the browser so there is no flash on reload.
+- Architecture: `css/themes.css` holds one `[data-theme="..."]` block of CSS variables per theme (colours, card/button styles, shadows, borders, fonts, optional background pattern); `css/styles.css` only uses those variables. Add a theme = one more block + its key in `THEME_KEYS` (js/engine.js) + a card in `js/themes.js`.
+- Engine: action `setPreferredTheme`; `normalise` gives every player a valid `preferredTheme`. Tests: `node tests/theme.test.js`.
+
+## Update 24 – Installable app (PWA)
+- `manifest.json` (standalone, portrait, black/gold, icons 192/256/384/512 + maskable), `service-worker.js` (pre-cached app shell, network-first pages, stale-while-revalidate files, cached fonts, API calls never cached, versioned caches, old caches deleted), `offline.html`, `icons/`, `splash/` (17 iOS splash screens), `js/pwa.js`.
+- **Install App** menu item and page (`#/install`): Android install button (`beforeinstallprompt`), step-by-step iPhone (Safari) and Android (Chrome) instructions, "installed" state.
+- iOS tags: `apple-mobile-web-app-capable`, status bar `black`, 180×180 touch icon, startup images. No scroll bounce (`overscroll-behavior`), safe-area padding in full-screen mode.
+- Offline: the shell opens with no internet; for Supabase / Google Sheet modes the last snapshot is saved on the phone and shown read-only with an offline notice (cleared at sign-out).
+- Updates: banner "New version available — refresh to update"; Refresh activates the new worker, drops the old cache and reloads. After changing any shell file run `node tools/build-pwa.js`.
+- Organizer guide: `docs/INSTALL-APP-ORGANIZER-GUIDE.md`. Tests: `node tests/pwa.test.js`.
+
+## Update 25 – Players menu, Supabase gallery, Halloween theme, Statistics structure
+- **Players menu (all players):** browse, search and filter every player, open any Player Card (name, level, gender, side, statistics, tournaments) and tap the green WhatsApp icon. Read-only: no password reset, edit or delete for players (the card hides those buttons and the server refuses the actions). Organizers keep the full Players page (`Players` under the organizer menu).
+- **Tournament gallery on Supabase Storage:** pictures go to bucket `tournament-gallery`, one folder per tournament named after it (`ladies-halloween/…`). Everyone can browse, open full size (swipe / arrows / Esc) and download; organizers upload several photos at once and delete. The old "added by link" text, Caption, Court, Album and Date fields are gone. (Google-Sheet mode cannot store files, so it keeps a single image-link field.)
+- **Halloween theme** (`halloween`): pumpkin orange, black, dark purple; bats / pumpkins / moon pattern; Creepster headings; orange glow on button hover. It appears on the Themes page.
+- **Organizer dashboard:** Statistics now has **All · Leagues · Tournaments**. Each view has summary cards, charts and quick access to the leagues / tournaments; All combines both.
+- Tests: `node tests/v25.test.js`; server gallery tests in `supabase/tests/api.test.mjs`.
+
+## Update 26 – League picture, Active / Closed / Leagues tabs, grouped My Games
+- **League picture** (`imageUrl`, JPG/PNG): upload when creating a league and under league Settings; shown on the league list, league details, player league page and the player dashboard league card (round picture, initials fallback). The image is uploaded to storage (Supabase `images/leagues/`, Apps Script Drive) and the URL is saved on the league row.
+- **Tournaments** has three tabs: **Active** (default – final not yet submitted), **Closed** (final submitted), **Leagues** (every league with its picture). The category filter keeps the chosen tab.
+- **My Games** now lists your tournaments and leagues as cards (picture, name, live / upcoming / played counts). Tapping a card loads only that group's matches (Live now, Upcoming, Results). There is no "Show All".
+- API: `uploadImage {kind:'league'}`, `tournaments/byStatus {status}`, `games`, `games/matches {kind,id}`; the snapshot carries `leagueDirectory` for everyone.
+- Tests: `node tests/v26.test.js`.
+
+## Update 26b – Americano Test Tournament, deep delete, Create Game
+- **Test Tournament (Organizer Only):** a toggle on Create tournament (Americano only; field `isTestTournament`, shown as "Americano (Test Mode)"). Players cannot enroll or withdraw; only the organizer adds players (Add player / Register as Player). It is never announced, never in public lists (Tournaments tabs, history), and invisible – also by direct link and in the server snapshot – to players who were not entered. Entered players see their groups, matches (My Games), results and ranking, read-only. Otherwise it plays like a normal Americano.
+- **Deep delete:** deleting a tournament removes its enrolments, groups, matches, main/plate draws and pairs, gallery pictures, alerts, waiting list and any other row that carries its id; wins, points, ranking and achievements are computed from those rows, so profiles, dashboard, My Games and rankings keep nothing. The tournament picture and gallery files are deleted from storage (Supabase) / moved to the Drive bin (Apps Script). `E.tournamentLeftovers()` proves a clean delete.
+- **Create Game:** a "Create Game · Coming Soon" button next to "Hello, <name>" on the dashboard; it does nothing yet.
+- API: `createTournament {isTestTournament}`, `addPlayerEntry`, `deleteTournament` (returns what was removed), `live {tid}` / `games/matches` for the matches (respect visibility). Tests: `node tests/v26b.test.js`.
+
+## Update 26c – Create Match
+Any player can create a match: **Create Match** (button next to "Hello, <name>", also under the Matches menu) → date, time, court, and where you stand (Team A, Team B, or only organise).
+- **Court view** (`#/match/<id>`): blue 3D court, Team A left and Team B right, two player circles per side with initials / photo and a name tag, open places show "Open" with a +. Tap a free place to join; the creator taps it to add anyone (search) or removes players with the × on the circle. Join / leave animate. When four places are filled the match turns **Active**.
+- **Share:** the match link (`#/match/<id>`, stored as `sharedLink`) can be copied or sent through WhatsApp / the phone's share sheet. Someone who is not signed in logs in and lands on the match.
+- **Result:** any player of the match (or the creator / an organizer) enters the set scores on or after the match day. Submitting **locks** it: it cannot be edited or left. Only an organizer can delete a locked match.
+- **Statistics (PlayerStats):** computed from the locked results, so every player is updated at once: matches, wins, losses, points (win 3, loss 1) and ranking (points, then wins, then game difference). Shown on the dashboard ("Match statistics") and in the search results.
+- **Visibility:** the **Matches** page is public to every signed-in player: all matches, tabs All / Open / Active / Played / Mine, and a search by player name (history, results, court and date, plus the player's statistics). The dashboard lists a player's own matches.
+- Data: `playerMatches { id, date, time, courtId, teamA[], teamB[], result, winner, gamesA, gamesB, createdBy, createdAt, sharedLink, isLocked, lockedAt, lockedBy }`; MatchEnrollment (`match_id, player_id, team_side`) is `matchEnrollments()` over teamA / teamB.
+- API: actions `createPlayerMatch`, `joinPlayerMatch`, `assignMatchPlayer`, `leavePlayerMatch`, `updatePlayerMatch`, `submitMatchResult`, `deletePlayerMatch`; reads `pmatches/list {q, playerId, status}`, `pmatches/get {id}`, `pmatches/stats {playerId}`.
+- Tests: `node tests/v26c.test.js`.
+
+## Update 26d – player pop-up, singles, Individual Matches, result blocks, invite flow
+- **Player search pop-up** replaces the dropdown: search by name or phone (3+ digits, server-side – phones are never returned), avatar + name + **Select**, fade in/out, bottom sheet on mobile, results update as you type. Players already in the match are left out.
+- **Singles (1 v 1)** is a new match type next to Doubles (`type` = `TEAM` / `INDIVIDUAL`). History → **Individual Matches** tab (`#/history?k=individual`).
+- **Player visuals:** round picture + clickable name (opens the player profile) on the Dashboard, Matches, search results and History.
+- **Result blocks:** up to three stacked blocks (Result 1/2/3), centred; green = set won, red = set lost from the viewer's side (non-participants see the winner's side). Winner/loser sides coloured green/red.
+- **Share link:** registered user opens it and taps an open place → auto-filled. Logged-out visitor → Create Account (invite banner, Sign in link) → back to the match after login → taps a place.
+- **Data:** `playerMatches` gains `type`, `resultBlocks`, `winnerId`, `loserId` (doubles: the two ids joined by a comma). MatchHistory is computed (`matchHistoryRows`, `pmatches/history`). New endpoints `pmatches/players`, `pmatches/history`, `pmatches/invite` (public).
+
+## Update 26e – career match statistics, one-game dashboard, match filters
+- **Career statistics** now start with Matches, Wins, Losses, Sets won, Sets lost and Win rate (Wins / Matches x 100, rounded down). Every Create Match result, tournament match and league match counts, and the numbers change the moment a result is saved. Tournament and league matches are one scored set each (the winner takes the set); a Create Match counts every set of its result. Shown on the dashboard, Profile and the player profile pop-up.
+- **Match statistics** (dashboard, player cards on the Matches page) show only those six figures, for Create Match matches.
+- **Dashboard:** only the active game (all places filled, not yet played; the soonest if several), otherwise only the last completed game, with a **View All** button to the full list. A one-line note appears if you only have matches still waiting for players.
+- **Match filters** (Matches page and History > Individual Matches), under *Match status*: By date (single date or range, calendar pickers), By status (All / Win / Lose) and By players (name). They combine and update as you change them. Win / Lose is judged for the player you picked, else the players the name search matched, else you.
+- **API:** `pmatches/list` accepts `from`, `to`, `result` (WIN / LOSS) and `type`; new `pmatches/dashboard`; `pmatches/stats` adds `setsWon`, `setsLost`, `winRate`. No schema change.
+
+
+## Update 26f – gender rules, tie, organizer matches, Show Matches, full-match alert, waiting-list add, hamburger menu
+- **Tournament gender:** Men = men and ladies can register; Ladies = ladies only (a man sees "This tournament is for ladies only."); Mix = both. Enforced on self-enrolment, partner choice and when an organizer adds a player. The tournament page shows "Who can register".
+- **Tie:** a Create Match with one set each (e.g. 6-3, 2-6) is a TIE: no winner, no loser. Statistics gain **Ties** (`ties` / `tieMatches`); a tie counts as a match, gives each side one set won and one lost, and 2 ranking points (win 3, loss 1). History, filters (Win / Lose / **Tie**) and the dashboard show it.
+- **Organizers** create, join, play and submit matches like players; their matches appear in the dashboard, History, statistics and the match search.
+- **Show Matches** button next to Create Match (dashboards) opens the open matches (soonest first): date, time, court, players, open spots and a Join button.
+- **Match full:** when the last place is filled every player in the match gets the alert "Your match is now full. Get ready!" (also shown as a phone notification, see Settings).
+- **League waiting list:** Divisions > Waiting List > "+ Add player to waiting list" (same picker as Sub Player). Only players enrolled in that league (division members and sub players) can be added; the list is per league.
+- **Division organizer** must be enrolled in that league: "You must be enrolled in this league to be a division organizer."
+- **Menu:** 3-line hamburger on the right opens a slide-in panel: Dashboard, Create Match, Show Matches, Tournaments, Leagues, History, Profile, Settings, Logout (plus a small "More" group: Alerts, My games, Players, and the organizer pages). **Settings** holds Themes, notifications, Install App and (organizers) Connection.
+- **Phone notifications:** use the browser Notification API through the installed app. They appear while the app is open or running in the background; delivery with the app fully closed needs a Web Push service (not included).
+- No database change. New action `addLeagueWaiting`; `pmatches/list` accepts `result=TIE`.
+
+
+## Update 26g – JVT residency, organizer-only matches, three Americano draw methods, re-pairing and bracket reassignment
+- **Residency.** `players.is_jvt_resident` (boolean). Only an organizer/admin changes it (Players page switch, or the Edit form on the player card; action `setResidency`). Accounts that already exist stay residents; **new sign-ups start as Non JVT** until the organizer switches them on. The player is alerted when it changes.
+- **Non-JVT access.** Menu: Dashboard, Tournaments, History, My games, Settings, Logout. They can open upcoming tournaments but cannot enroll (the organizer enrolls them); they cannot be picked as a partner by players and cannot create or join matches. Pages outside this list redirect to the dashboard. Exception: a woman enrolled in the Ladies Beginner League sees the League pages.
+- **Create Match / Show Matches** (replaced in 26h by `allow_players_create_match`; the 26g column `can_create_match` is no longer used) (Settings → "Create Match & Show Matches"; an admin can set it for any organizer on the Organizers page). Non-JVT players show **Non JVT** under their name in match details and in the player search.
+- **Americano draw methods** (`tournaments.drawMethod`, chosen when the tournament is created or on the Draws tab until the knockout has started): *Group-Based* (default, top 50% of each group → Main), *Overall Points* (top 50% by total points → Main), *Group-Priority* (the top half of the groups → Main). Main and Plate lists are shown best first with their ranking.
+- **Re-pairing** (actions `repairDraw`, `swapDrawPlayers`) and **bracket reassignment** (`reassignMatch`) are on the Draws tab → "Adjust the draw". Only matches that have not started can change; the bracket and the next rounds update at once and the affected players are alerted.
+- **Redeploy.** Google Sheet: paste the new `Code.gs`, run `setup()` (schema 19 adds the columns). Supabase: run `02_upgrade_existing.sql` (or `01_schema.sql` on a new project), then `03_functions.sql` and `04_rls.sql`, and redeploy the `api` function.
+
+## Update 26h – organizer switch for Create Match / View Matches, three ways to add a player
+- **Switch.** Settings → "Enable Create Match & View Matches for Players" (`allow_players_create_match`, off by default; action `setAllowPlayersCreateMatch`). One switch for the academy: it is written on every organizer / admin row, and a newly promoted organizer inherits it. **Organizers and admins always see Create Match and View Matches.** ON: JVT residents see both on the dashboard and in the menu and may create matches. OFF: residents lose them at once (next sync). Non-JVT players never get them.
+- **Players table.** `is_jvt_resident` is unchanged (organizer-only edit). Redeploy: Sheets run `setup()` (schema 20); Supabase run `02_upgrade_existing.sql` (or `01_schema.sql`), `03_functions.sql`, `04_rls.sql`, and redeploy the `api` function.
+- **Add-player pop-up** (Create Match and any open place): tabs **Search players** (name or phone, picture, JVT resident / Non JVT status), **Non JVT players** (only `is_jvt_resident = false`) and **Add name** (type a name). Non-JVT and typed-in players show "Non JVT" under their name in the match.
+- **Typed-in names (guests).** Stored in the match's player list as `guest:<random>:<url-encoded name>` (no new table or column). A guest has no account: no profile, no statistics row, no alerts; the match, its result and history work as usual. Names are cleaned and capped at 40 characters.
+
+## Update 26i – new accounts start as JVT residents
+- `players.is_jvt_resident` now defaults to **true** for every new account (Create Account in demo, Google Sheet and Supabase; `NEW_PLAYER_RESIDENT = true` in the engine). Only an organizer can switch a player to Non-JVT, with the **JVT Resident / Non-JVT** switch on Organizer → Players or in the player's edit form; players cannot change their own residency (the server refuses it).
+- Residency still decides Create Match / View Matches (together with the organizer switch from 26h), tournaments (enrolling), leagues, the menu, and the "Non JVT" tag under a name in match details.
+- Existing accounts keep their current value. No database change is needed: the column default was already true. Redeploy `Code.gs` (Sheets) or the `api` function (Supabase) so new registrations use the default.
+
+## Update 26j – speed (Supabase `api` function)
+- All tables are now read in parallel instead of one after another, and the sign-in check runs at the same time as the data read (`snapshot` and every write). Row writes of one table also go out together. No data or screen change; redeploy the `api` function to get it.
+
+## Update 26k/26l – Residency labels, 3-tab player picker, "Top 2 + partner selection" Americano
+
+**Players menu.** Every row shows "— JVT Resident" or "— Non-JVT Resident" next to the name (players and organizers). Organizers can change it (switch on each row / edit form); players cannot.
+
+**Add Player popup (match creation).** Three tabs: *JVT Residents* (search filters only residents), *Non-JVT Residents* (search filters only non-residents; shown as "Non JVT" in match details) and *Add Name Manually* (typed name is stored as a Non-JVT guest). Filtering is done by the backend (`pmatches/players` takes a `scope`).
+
+**New Americano draw method "Top 2 per group + partner selection"** (`drawMethod = TOP2`, choose it in the tournament form or on the Draws tab before any draw exists):
+1. Top 2 of every group are seeded 1..8 by points (max 8 seeds).
+2. Each seed picks a partner from the remaining players (seed himself on the tournament page, or the organizer on the Draws tab; "Assign the remaining partners automatically" is available).
+3. Main Draw is generated with standard seeding 1v8, 4v5, 3v6, 2v7; Plate Draw gets everyone not seeded or picked.
+4. "Adjust the draw": re-pair teams, reassign matches, and set court and time for each knockout match.
+
+Picks are stored in the new `tournaments.partnerPicks` column (Sheets schema 21, Supabase `text[]`).
+
+**Redeploy.** Sheets: paste the new `Code.gs`, run `setup()`. Supabase: run `02_upgrade_existing.sql`, `03_functions.sql`, `04_rls.sql`, redeploy the `api` function. Then upload the front-end files.
+
+## Update 26m – League: edit confirmations after the matches exist, Regenerate Matches, organizer-only
+
+**Edit confirmation after the matches are generated.** On the organizer's division day the Yes / No buttons and the Replacement picker now stay available after "Generate Americano Matches", until the division starts. Changing a player to No with a replacement gives the replacement every match slot of that player (same matches, partners' places, courts and times); changing the replacement or bringing the player back Yes swaps again. The replacement list is the same as before (sub players, other league players, waiting list, players of other leagues; a player of this division cannot replace in it, because they already play). Validation: the replacement must not already play in this division that day or another division at the same time, must be eligible (Ladies league: female) and cannot be the player themselves. A day where somebody is out with no replacement, or a replacement was added late, is shown as "players changed, regenerate".
+
+**Regenerate Matches.** New button on a generated division day (with an "Allow fewer players" checkbox when somebody is out without a replacement) and a warning dialog: *"Regeneration only allowed before start time."* Allowed only while the division has not started (day + the division's start time or the first match time, whichever is earlier, compared with **Dubai time**, UTC+4, whatever the server's clock is) and no match is live or played. It deletes the day's matches, draws the Americano matches again for the players who are in, keeps the courts of the day, spreads the times over the same window, rebuilds the day's table (the overall ranking is computed from the days, so it follows) and leaves empty score placeholders (NOT_STARTED, no score). Action `regenerateLeagueMatches` (REST `league/regenerate`). Everyone gets a "Matches updated" notification.
+
+**One layout fix.** A time slot never holds two rounds now. Before, with more courts than matches in a round (4 courts, or a day with 7 players) the generator could ask one player to play two matches at the same time.
+
+**Organizer-only.** Editing a confirmation after generation, replacements and regeneration are organizer-only in three places: the UI shows the controls only on the organizer pages, the engine/API refuses a player (`setLeagueAttendance` after generation, `regenerateLeagueMatches`, `generateLeagueMatches`: "Only organizers can do that."), and the new SQL functions start with `league_assert_organizer()` (error 42501). Players can still view matches, rankings and live scores, and answer Yes / No for themselves while the day is open (before generation). League tables stay readable only by organizers through RLS; players read through the `api` function.
+
+**New fields (data model).** `leagueEntries.changedBy`, `leagueEntries.changedAt` (who last changed the confirmation / replacement, and when), `leagueWeeks.regeneratedAt`, `leagueWeeks.regeneratedBy`. Sheets schema 22. The replacement's `replacement_for` is stored as `leagueRankings.forId` (the place being replaced) and as `leagueEntries.replacementId` on the dropped player's entry; the screen shows "replacing <name>".
+
+**SQL.** `supabase/07_league_admin.sql` (run after 01 to 06): `league_week_lock`, `league_set_attendance`, `league_regenerate_week`, `league_refresh_ranking`, `league_americano`. They do in Postgres what the app actions do (the test checks that the table they produce equals the engine's), for the SQL Editor and `supabase.rpc(...)`. They do not send in-app notifications.
+
+**Redeploy.** Sheets: paste the new `Code.gs`, run `setup()` (schema 22). Supabase: re-run `01_schema.sql` (4 new columns), run `07_league_admin.sql`, redeploy the `api` function (`node tools/build-edge.js` first). Website: hard refresh. Tests: `node tests/v26m.test.js`; `cd supabase/tests && node api.test.mjs && node run.mjs`.
+
+## Update 26q — Americano matches: same navigation as a league day (group > round > matches > one Save)
+
+**Applies to Americano tournaments only** (Group Stage tournaments keep their match lists). The organizer's Matches tab now works like a league day:
+
+1. **Group buttons at the top** (a scrollable strip; one button per group, showing "3/7 rounds"; green when the group is complete). Opens on the first group that still has an open round, or the group in the link (`?group=`).
+2. **Round buttons under the group**: Round 1, Round 2 ... Round 7 with Saved / Open / Waiting under each. Selecting a group shows only that group's rounds; opens on its open round (`?round=` in the link, so the browser Back button and shared links work).
+3. **Only the selected round's matches** are shown, in the league layout: Team 1, score box, separator, score box, Team 2 (stacked on a phone, one line on a wide screen). The round also shows each match's number, time and court.
+4. **One Save at the bottom of the round** ("Save Round N", sticky on a phone). It stays disabled until every match of the round has both scores adding up to the scoring target (typing one score fills in the other). Pressing it saves all results of the round together and moves you to the next round. A saved round is read-only in the same layout, with *Unlock to correct a score* on the last saved round. A Waiting round shows its matches read-only until the round before it is saved.
+
+**Backend.** No new logic was needed beyond 26o/26p: `saveAmericanoRound` already checks every score before writing anything, saves rounds in order per group, and does not touch other groups; `unlockAmericanoRound` and the SQL `americano_save_round` / `americano_unlock_round` (11_americano_rounds.sql) are unchanged. **No SQL to run for this update, no data-model change.** Redeploy = upload the site files.
+
+## Update 26p — One score layout, one Save per round (League and Americano), same round structure
+
+**1. Match recording layout (all matches).** League matches, Americano group matches and knockout matches use one layout (`UI.scoreStack`): Team 1 name, its score box, a separator line, the Team 2 score box, Team 2 name. On a phone (up to 640 px) it is stacked top to bottom with large 52 px score boxes, a full-width line between the two boxes and a sticky full-width Save bar. On a wide screen it stays on one line as before.
+
+**2. One Save per round (League + Americano).** The per-match buttons are gone (League: *Save result* and *Set live*; Americano: *Start / Update live / Finish*). The organizer enters every score of the round and presses **Save Round N**. The button is disabled until every match has both scores, whole numbers, adding up to the total (League: the day's race-to total; Americano: the scoring target); typing one score fills in the other. Save writes all results at once (all or nothing) and rebuilds the ranking once. A saved round is locked; the organizer can **Unlock** a round to correct a score (the ranking is recalculated without it until it is saved again). In a league, the Div Organizer of that day can also Save a round, but only the organizer unlocks. Courts are chosen in the same form and applied with the Save. Knockout matches (one match per stage, no rounds) keep their own Finish button but use the new layout.
+
+**3. Round structure.** Americano: **Group name > Round name > matches (new layout) > Save Round**, the same as a league day (League: division tab > round tab > matches > Save Round). Later Americano rounds stay closed until the round before is saved.
+
+**4. Backend.** New engine actions `saveLeagueRound` (organizer or the day's Div Organizer) and `unlockLeagueRound` (organizer). Validation, in order: day generated; round exists and is not already saved; for every match both scores filled, whole numbers, 0 to total, summing to the total ("Match 3: ..." says which one); only then everything is written. The old `saveLeagueMatch` stays for older clients. New SQL file `supabase/12_league_round_save.sql` (`league_save_round`, `league_unlock_round`, helpers) and `07_league_admin.sql` now has `league_rebuild_ranking_internal` (the organizer-checked `league_rebuild_ranking` wraps it); run **07 then 12** again. Americano keeps `americano_save_round` (11).
+
+**5. Data model.** No new tables or columns. A league round is the existing `leagueMatches.round`; a locked round = all its matches `FINISHED`; unlocking sets them back to `NOT_STARTED` and keeps the scores.
+
+**6. Redeploy.** Supabase: run `07_league_admin.sql`, then `12_league_round_save.sql`, redeploy the `api` function. Sheets backend: new `Code.gs`. Upload the site files.
+
+## Update 26o — Americano tournaments: rounds with one Save, points ranking, two draw methods, editable teams, bracket editing, stars
+
+**Workflow, start to finish**
+
+1. **Groups and matches.** Create the groups (for example 4 groups of 8), then *Generate Americano matches*. Matches are split into **rounds** per group (every player partners every other player once).
+2. **Rounds (Matches tab).** Each group shows its rounds, the matches under each round. The *open* round has one form: enter the score of every match (type one side, the other fills in so the two add up to the scoring target), choose a court if needed, then press **Save Round N**. There is only one Save button per round (the old Start / Update live / Finish buttons are gone for Americano group matches). **Save is disabled until every match has a valid score.** A saved round is locked; the next round opens. Organizer can *Unlock to correct a score* on the **last** saved round only (not once a later round has results, nor after the bracket exists).
+3. **Ranking after the group stage.** Points: win 3, tie 1, loss 0; then game difference, games scored, name. The Draws tab opens with the **Group stage result**: the overall ranking with each player's group, place, points and where he goes (Main / Plate). It is marked *Provisional* until every round of every group is saved. The profile ranking no longer decides anything.
+4. **Draw method (only two).** *Group-Based 50% Split*: the top half of every group goes to Main, the bottom half to Plate (4 groups x 8: top 4 of each group = positions 1-16 in Main, bottom 4 = 17-32 in Plate). *Overall Ranking 50% Split*: the best half of all players by total points goes to Main, the rest to Plate. It applies to every Americano tournament (Men, Ladies, Open, Mixed ...). Old tournaments saved with a removed method (Group Priority, Top 2 + partner selection, Overall Points) are read as Group-Based. Top 2 and partner selection are removed.
+5. **Make teams, then edit.** *Make teams* builds the Main and Plate teams (strongest with weakest) as a **draft**. Nothing is published. Change any player in a team box: the two players swap places, so partners change; players who are in the draw but in no team show as "Not in a team" and can be swapped in. *Make the teams again* restarts, *Clear the made teams* removes them. A draft is thrown away automatically if a group score, a withdrawal or the method changes (it was made from the old table).
+6. **Confirm and create the bracket.** *Confirm teams & create bracket* publishes the quarter-finals / semi-finals / final (up to 8 teams per bracket, byes for the top seeds).
+7. **Edit or regenerate the bracket.** *Regenerate bracket* redraws all rounds from the confirmed teams. *Edit bracket*: choose the two teams of a match (QF1: T1 vs T8 instead of T1 vs T4; the displaced team takes the place you freed), *Swap matches* (re-order, QF1 <-> QF3), *Regenerate the semi-finals / final* (refilled from the winners of the round before). Later rounds can be changed once the round before is finished. A match that has started cannot change; once a knockout match of a draw was played the whole bracket cannot be regenerated.
+8. **Stars.** Per group, the top half has a **green star** (Main) and the bottom half a **yellow star** (Plate), in the group ranking page, in the player list of the group (Groups tab) and in the organizer summary. Stars are provisional (lighter) until every match of that group is finished. With the Overall method the stars still show the group half; the summary column *Goes to* shows the real destination.
+
+**Backend**
+
+- Engine (browser, Apps Script, Supabase edge function, all the same code): new actions `saveAmericanoRound`, `unlockAmericanoRound`, `prepareDraftTeams`, `editDraftTeams`, `swapDraftPlayers`, `discardDraftTeams`, `regenerateBracket`, `regenerateRound`, `swapBracketMatches`; `reassignMatch` now also works in later rounds. All organizer only. `generateDraw` for Americano needs confirmed draft teams. Removed: `setPartner`, `autoPartners`.
+- **Data model: no new tables or columns.** A draft is a `draws` row with `status = 'DRAFT'` (size 0) plus its `drawTeams`, and no matches. The `partnerPicks` column stays as an unused legacy column.
+- **SQL: run `supabase/11_americano_rounds.sql`** (safe to run twice): `americano_group_ranking(tid)` (rank, points, difference, zone, star, final), `americano_overall_ranking(tid, method)` (position, Main / Plate), `americano_save_round(group_id, round, scores jsonb)` (organizer, all or nothing, same rules as the app) and `americano_unlock_round(group_id, round)`.
+
+**Redeploy**
+
+1. Supabase: run `11_americano_rounds.sql` in the SQL editor, then redeploy the `api` edge function (`supabase functions deploy api`). Google Sheet backend: paste the new `Code.gs` and redeploy the web app.
+2. Upload the site files (new service worker version forces a refresh).
+
+**Assumptions**: Save Round is organizer only (as before, players never enter Americano scores); the knockout bracket holds at most 8 teams per draw; with an odd Main zone one player sits out as before; a round's courts can be changed in the same Save.
+
+## Update 26n — Ladies Beginner League: end-time lock, correction after the day, points 24 → 1
+
+**1. Lock logic (start no longer locks).** A league day stays editable from the moment it opens until the **division end time** (Dubai time, UTC+4):
+confirmations, replacements and *Regenerate Matches*. After the end, or when the day is finished, everything is read-only.
+SQL form of the rule: `division_end_time > now`. Engine: `leagueWeekLock` / `leagueWeekEndIso`; SQL: `league_week_lock(week_id)`.
+Regeneration is also refused when any match already has a result (nothing played is thrown away) — use the replacement for the players still to play.
+
+**2. Correction after the day (organizer only).** A mistake found after the division ended (your Amira → Rima case) cannot use the normal path, which is now read-only.
+The organizer opens the day → *Correct a confirmation after the day* → Yes/No + replacement. The replacement takes the player's place in **every** match (played ones too,
+scores, partners, opponents and slots untouched), then the ranking of that day **and every later day** is rebuilt. Action `correctLeagueAttendance`; SQL `league_set_attendance(entry, 'NO', replacement, true)`.
+
+**3. Replacement rules (unchanged, now applied to played matches).** A replacement from another division of the same league gets **0 points** (row kind `GUEST`);
+a sub player scores in the Sub Ranking only. The player who is out is placed **last** in the division that day; with two players out, the one whose replacement finished lowest takes the last place.
+Week 2 follows the existing promotion/demotion logic from the Week 1 standing. I did not add a special "7th and 6th" rule for Amira (the sentence was ambiguous): if she finishes last in Div 3 she falls under that division's *demote* count (Settings → movement). Tell me if you want a fixed rule.
+
+**4. Points 24 → 1.** `LEAGUE_POINTS` in `js/engine.js` and `league_points_top()` in SQL: Ladies Div 1 24–17, Div 2 16–9, Div 3 8–1. League A (48–25) and League B (24–1) are unchanged. Americano scoring is untouched (win 3, tie 1, game difference, games won).
+**Recalculate rankings** button (League → Rankings, organizer) = action `rebuildLeagueRankings`; SQL `league_rebuild_rankings(league_id, from_week)`.
+
+**SQL files** (Supabase SQL Editor, in this order, all safe to repeat):
+- `supabase/07_league_admin.sql` — updated: end-time lock, `league_award_points`, `league_rebuild_ranking(week)` / `league_rebuild_rankings(league, from_week)` (ranking incl. played matches), correction flag on `league_set_attendance`, regeneration guards. The old 3-argument `league_set_attendance` is dropped and replaced by the 4-argument one.
+- `supabase/09_ladies_points_24_to_1.sql` — recalculates the Ladies league from Week 1 with the new table.
+- `supabase/08_ladies_div3_week1_fix.sql` — the one-off: Amira → No, replacement Rima, matches updated, all rankings rebuilt. Looks players up by name, all-or-nothing, can be run twice.
+
+**Redeploy:** Google Sheets: paste `apps-script/Code.gs` (no new columns). Supabase: run `07`, then `09`, then `08`; redeploy the `api` function (`node tools/build-edge.js` already done); hard-refresh the site.
+No new columns were added in 26n. Tests: `tests/v26n.test.js`, `tests/v26m.test.js`, and the Postgres parity checks in `supabase/tests/api.test.mjs` (SQL ranking == engine ranking, including played matches, a correction and the one-off script).
+
+## Update 26r - group court & time, group organizers, live logic, grouped lists
+
+**What changed**
+1. **Group court + start time.** Tournament > Groups tab > "Group schedule" card per group: main court, first start time, minutes per round (default 30). Round *n* starts at `start + (n-1) x minutes` (Group A 07:00 -> 07:00, 07:30, 08:00). The court applies to the whole group; matches of the same round use the next active courts, so two matches never share a court. A court changed by hand on one match is kept when the schedule is saved again. Saving also re-times matches generated later. Group Stage groups (no rounds) use the match order. A yellow warning lists court clashes. Players of the group get a notification.
+2. **Group organizer.** Same card: pick any registered user (player or not). That user can save and unlock scores of **that group only** (Americano Save Round, group-stage match scores). They cannot change the schedule, other groups or the organizer. The main organizer keeps all groups. The tournament shows up for the group organizer (home: "Groups you organize"; default tab "Score").
+3. **Visibility.** Every signed-in player sees all active (not closed) tournaments on the home screen, enrolled or not. Closed tournaments are only in the closed list.
+4. **Live Now** = match not finished AND (status LIVE, or scheduled today and start time reached). Finished matches leave the list; refreshed every minute.
+5. **Up Next** is grouped by group name (Group A: ..., Group B: ...), knockout matches by draw/round.
+6. **Matches > All Matches** uses the same grouped structure.
+7. **Mobile score boxes** are 56 x 56 px squares (league, tournament, Americano rounds, knockout).
+
+**Data model** (`groups`): `courtId`, `startTime` ('HH:MM'), `roundMinutes`, `organizerId`. Engine actions: `setGroupSchedule`, `setGroupOrganizer` (organizer only); `saveAmericanoRound`, `unlockAmericanoRound`, `saveMatch`, `updateScore` accept the group organizer for their own group.
+
+**Permissions:** organizer/admin = everything; group organizer = scores of own group; player = own matches as before.
+
+**Redeploy**
+- Supabase: run `supabase/13_group_schedule.sql` and the updated `supabase/11_americano_rounds.sql` (SQL editor), then redeploy the `api` function.
+- Apps Script: paste the new `Code.gs` (the Groups sheet gets 4 new columns automatically), redeploy.
+- Web: upload the files / new PWA build.
+
+## Update 26s - several courts per group, From → To window, Halloween (Scary Edition), default theme, Live group tabs, organizer expiry
+
+**1. Several courts per group.** Tournament > Groups > "Assign courts, time window and group organizer": every active court is a checkbox; tick 2, 3 or more per group. Data: `groups.courtIds` (array, in the order ticked; `courtId` = the first, kept for older data). The matches of a round take different courts at the same time (2 courts = 2 matches together); a round with more matches than courts takes extra time slots. The starting court rotates from slot to slot so every court is used equally. A court changed by hand on one match is kept when the schedule is saved again.
+
+**2. From → To replaces Start Time + Minutes per round.** `groups.fromTime`, `groups.toTime`. Round length = (To − From) ÷ time slots, rounded down to whole minutes, where slots = for every round `ceil(matches in the round ÷ courts)` (Group Stage groups count as one round). The form shows the calculated length while you tick courts or type times (e.g. 7 rounds, 2 courts, 07:00–11:00 = about 34 minutes per round). A window under 5 minutes per round, a To before From, or a To without From is refused with a message. `roundMinutes` is now the calculated value (and the typed value for old groups that have no To time).
+
+**3. Halloween (Scary Edition)** (`halloween-scary`): dark red + black, blood drips along the top bar and buttons, faint skulls / crossed bones / blood splatter on the background, a skeleton in the corner, glowing red scoreboard digits and score boxes, red-headed group tables, pulsing red live tabs. The older orange Halloween theme stays.
+
+**4. Set as Default Theme** (Themes page, organizers/admins only; the engine refuses players). Stored in `settings` (`id = 'defaultTheme'`). Every tournament created afterwards starts with it (`tournaments.theme`); existing tournaments keep theirs. Inside a tournament, players who never picked a theme see the tournament's theme; a player's own choice always wins. Organizers can also change one tournament's theme (`setTournamentTheme`).
+
+**5. Live tab.** One tab per group (plus Knockout once draws exist); the logged-in player's own group opens first (else the first group). Under it: **Running Now** (LIVE, or its scheduled time has come today and it is not finished), **Upcoming**, **Finished** (final scores). Each list holds the chosen group only. Links: `#/t/<id>?tab=live&lg=<groupId>&ls=running|upcoming|finished`. Page refreshes every minute so matches move between tabs by themselves.
+
+**6. Group organizer permission lifecycle.** Assigned → can save/unlock scores of that group only → the last match of the group is saved: `groups.finishedAt` is stamped and `organizerExpiresAt = finishedAt + 20 minutes` → inside the 20 minutes he can still correct (unlocking a round reopens the group and clears the stamps) → after it he can only view (score tab shows "View only", the engine/SQL refuse with "The group is finished and the 20-minute grace period is over…"). He never could and cannot change courts, matches or group settings. The main organizer is never limited. The check is done on every action (no cron needed); the expiry job `expireGroupOrganizers` (action) / `expire_group_organizers()` (SQL) also lists the groups whose organizer lost the rights, for a scheduled call.
+
+**APIs / actions:** `setGroupSchedule {tid, groupId, courtIds[], fromTime, toTime}` (older `courtId/startTime/roundMinutes` still accepted), `setGroupOrganizer`, `setDefaultTheme {theme}`, `setTournamentTheme {tid, theme}`, `expireGroupOrganizers`, `live {tid, groupId, status}` → `{board, groupTabs, selected:{matches, counts}}`. SQL: `set_group_schedule(group, court_ids[], from, to)`, `group_organizer_active(group)`, `expire_group_organizers()`, `set_default_theme(theme)`; `americano_save_round/unlock_round` now honour the expiry.
+
+**Redeploy**
+- Supabase: run `13_group_schedule.sql` (if not yet), updated `11_americano_rounds.sql`, then the new `14_group_courts_theme.sql`; redeploy the `api` function. Optional: schedule `select * from public.expire_group_organizers();` every 5 minutes (pg_cron).
+- Apps Script: paste the new `Code.gs` (new columns on Groups and Tournaments and a new `Settings` sheet are created automatically), redeploy.
+- Web: upload the files / the new PWA build.
+
+## Update 26t - 7 matches per player, "Top 2 + Partner Selection" draw method (Men and Ladies)
+
+**1. Match count.** Generation was already right (every player of an 8-player group gets 7 matches, checked for 4/8/12/16/24/32 players). The dashboard cut its Upcoming and Results lists at 6; that limit is gone. The dashboard now says "N matches in this tournament: X played, Y to play" and warns if the total differs from the expected group size - 1. API: `tournament/matchCounts {tid}` (per group: players, expected, min, max, per-player counts) and `dashboard.matchCounts`; `generateMatches` also returns `matchesPerPlayer`.
+
+**2. New draw method `TOP2` - Top 2 + Partner Selection** (only Men and Ladies; Mix keeps the two other methods). Select it when creating the tournament or on the Draws tab.
+1. Top 2 of every group (by Americano group points, then difference, then games scored) = the seeds. 4 groups give 8 seeds.
+2. Seeds are ranked 1-8 by overall points (Top 8 ranking screen).
+3. Each seed picks any partner who is not in the Top 8; a player can be chosen once. The organizer assigns partners by hand or presses "Fill the rest automatically" (strongest seed gets the weakest free player). "Clear partners" starts again.
+4. Main Draw = 8 teams (seed + partner). Plate Draw = all other players (16 for 32 players) paired automatically. Teams cannot be made until all seeds have a partner. Then the existing flow: make teams, swap if needed, Confirm (Main and Plate can be generated together or each on its own).
+Changing a pick or the method drops teams that were made but not confirmed. Picks are locked once the Main Draw exists.
+
+**Data models.** No new columns: `tournaments.drawMethod = 'TOP2'`; `tournaments.partnerPicks` = `['seedId>partnerId', ...]` (partner-selection model); the top-8 ranking is computed (`topSeeds`), drafts and brackets use the existing draws tables.
+
+**APIs** (Supabase edge function and Apps Script): `draw/top8 {tid}`, `draw/assignPartner {tid, seedId, partnerId}` (organizer; empty partnerId clears), `draw/autoPartners {tid, mode:'fill'|'clear'}` (organizer), `draw/generateMain {tid}`, `draw/generatePlate {tid}` (organizer), `tournament/matchCounts {tid}`. The generic `act` also accepts `setPartnerPick`, `autoPartnerPicks`.
+
+**SQL.** `supabase/15_top2_draw.sql`: `americano_top_seeds(tid)`, `americano_set_partner_pick(tid, seed, partner)`, `americano_match_counts(tid)`.
+
+**Redeploy.** Run `15_top2_draw.sql` in the Supabase SQL editor, redeploy the `api` function, upload the new site files; for Google Sheets paste the new `Code.gs` and redeploy.
+
+## Update 26u - reset / load / rank a group by SQL
+`supabase/16_group_reset_load_rank.sql`: `reset_group_matches(group_id)`, `insert_group_matches_with_results(group_id, matches jsonb)`, `recalculate_group_ranking(group_id, mode 'GOALS'|'WINS')`, `find_group_id(date, category, group)` and the table `group_rankings`. `16b_men_31oct_group_d.sql` is the one-off transaction for Men, 31 Oct 2026, Group D (run 16 first).
+
+## Update 26v - Plate Draw "Select Partner" (manual partner assignment, Men and Ladies)
+On the Draws tab of a Men or Ladies Americano tournament a **Plate Draw teams** card appears once the group stage is complete: choose **Automatic** (strongest with weakest, as before) or **Select Partner (Manual Partner Assignment)**. With Select Partner every Plate Draw player gets a **Select Partner** dropdown (eligible = the other Plate Draw players who are still free). Choosing B for A also makes A the partner of B; a player can be chosen once; choosing a new partner frees the old one. A banner lists who is still missing a partner; **Generate Plate Draw** forms the teams (strongest team = seed 1) and creates the bracket in one step. Once the Plate teams exist the selections are locked (clear the made teams to change them); the mode cannot change once the bracket exists. Works with all three draw methods (with Top 2 + Partner Selection the Plate players are known once the Top 8 have partners). Mix Double keeps automatic teams.
+**Data:** `tournaments.platePartnerMode` ('AUTO'|'MANUAL'), `tournaments.platePicks` (['playerId>partnerId']); plate teams are the usual draw teams. View model `plateView`: players with partner, `missing`, `complete`, `errors`, `locked`, `canGenerate`.
+**APIs:** `plate/partners {tid}` (read), `plate/mode {tid, mode}`, `plate/assignPartner {tid, playerId, partnerId}` (empty clears), `plate/clear {tid}`, `plate/generateTeams {tid}`, `plate/generateBracket {tid}`, `plate/generate {tid}` (teams + bracket). All writes are organizer only.
+**SQL:** `supabase/17_plate_select_partner.sql` (two columns). **Redeploy:** run 17, redeploy the `api` function, upload the site files; for Google Sheets paste the new `Code.gs`.
+
+**Fix (26v):** "duplicate key value violates unique constraint draws_unique" on Supabase sync. A draft draw that is replaced by the real draw (same tournament and kind, new id) is now deleted before the new row is written (`persist` in `supabase/functions/api/core.js`). Redeploy the `api` function. Covered by a redraw test in `api.test.mjs`.
+
+## Update 26w - ranking types and Group Stage enrollment type
+**Ranking Type** (tournament settings and league settings, with the explanation under every option): Standard (the old order, default), Option 1 games/points won, then match points, then difference; Option 2 match points, then games/points won, then difference; Option 3 as written in the request (same order as Option 1). Equal after that: head-to-head (net result against the others who are level), then a draw (a fixed hash of the player id, so tables never reshuffle). Used by Americano group tables, Group Stage tables, the overall order for the draws, and every league day and the overall league table. Changing the type recalculates at once (league days are rebuilt). Tables show GW / GL / +/- and the ranking line. Fields calculated per row: `gamesWon`, `gamesLost`, `matchPoints`, `gamesDifference`.
+**Group Stage Enrollment Type**: Select Your Partner (Team Enrollment, fixed teams) or Individual Enrollment (organizer assigns partners). Old tournaments map from `fixedPairs`. The Pairs tab has a Partner assignment screen (Select Partner per waiting player, validation: one team per player, not yourself, enrolled players only; the team is created at once; "Generate teams for the rest automatically"). Locked once the groups exist.
+**Data:** `tournaments.rankingType`, `tournaments.enrollmentType`, `leagues.rankingType`; per player row `teamId` / `partnerId` in the partner view. **SQL:** `18_ranking_enrollment.sql` (columns + `americano_group_ranking` follows the type; head-to-head is done by the api). **APIs:** `ranking/fetch {tid|leagueId}`, `ranking/type {tid|leagueId, type}`, `enrollment/type`, `enrollment/partners`, `enrollment/assignPartner`, `enrollment/generateTeams`.
+
+## Update 26x - email capture, password e-mail, partner confirmation, No Partner, ranking names
+**1. Email on next login.** Any signed-in account without an email sees a blocking pop-up ("Add your email"); only Save or Log out are possible. Any valid domain works (checked on the screen, in the engine `validateEmail`, in the API and by a database check). Saved lower-case on `players.email`. API: `act setMyEmail` / route `email/update {token,email}`. Profile has an Email form too.
+**2. Forgot password.** The Forgot password screen asks for the username and e-mails the player a **new temporary password**. A stored password cannot be e-mailed back (Supabase Auth and the Sheet store only hashes), so this is the safe version of "send the password"; the mail tells the player to change it in Profile > Change password (new). Unknown usernames get the same answer (no account probing); one mail per player per minute; mail is sent first, then the password changes, so a mail failure locks nobody out. API: `forgotPassword {username}` (public), `sendPasswordEmail` / `password/sendEmail {playerId}` (`send_password_email(player_id)`: the player or an organizer; organizers also have an "Email new password" button in Players), `changePassword`. Template: `E.passwordEmail`. **Mail service:** Supabase: `supabase secrets set RESEND_API_KEY=re_xxx MAIL_FROM="JVT Padel <no-reply@your-domain>"` then redeploy `api` (without the key the screen says to ask an organizer). Google Sheet backend: uses Google `MailApp` (asks for the mail permission once when you re-deploy Code.gs).
+**3. Partner confirmation (Group Stage, Team Enrollment).** Choosing a partner at enrollment sends a **request**; the chooser is "No Partner" until the partner approves. The chosen player gets an alert, a pop-up with Approve / Reject and a card on the dashboard. Approve = official team; Reject = the chooser is back to No Partner and the player is free again. A player with an open request (in or out) or in a team is locked: "Player already selected by another player." (greyed out in the list). Both choosing each other confirms at once. Organizer override: Make a pair / assign (cancels open requests), Cancel request button, Individual Enrollment unchanged. Requests end when a player withdraws or the groups are created. Data: `tournaments.partnerRequests` text[] of `fromId>toId>STATUS>time` (PENDING, APPROVED, REJECTED, CANCELLED). Status per player: `E.partnerStatusOf` = CONFIRMED / PENDING / NO_PARTNER. API: `partner/select {tid,partnerId}`, `partner/respond {tid,fromId,decision}`, organizer `cancelPartnerRequest`.
+**4. No Partner.** First entry of every partner list. A player can enroll alone, pick or change the partner later (tournament page and Profile > My partner), or go back to No Partner (cancels the request).
+**5. Ranking names.** Points (was Standard), Win/Draw/Loss (Option 1), Difference (Option 2), Head to Head (Option 3). Descriptions unchanged. Stored keys unchanged (STANDARD, GAMES_FIRST, POINTS_FIRST, GAMES_FIRST_3), so no data changes; the API accepts both the old keys and the new names.
+**SQL:** `supabase/19_email_partner.sql` (`partnerRequests` column, email format check). **Tests:** `tests/v26x.test.js` (10), one more API test (mail, forgot, change password).
+
+## Update 26y - "Looking for a partner" list, up to 3 requests, organizer assign / reset
+Builds on 26x (it replaces the one-request-per-player rule of 26x).
+**No Partner.** A player who joins a Choose-your-partner (Team Enrollment) tournament can pick **No Partner**. `partner_status = 'none'`: the player is listed in the public **Looking for a partner** list (tournament page; name, level and side only, no phone or email). Players that cannot enter the category (e.g. a man in a Ladies tournament) do not see the list. Confirmed players are not listed. Not enrolled yet? "Enroll and send request" enrolls and asks in one step.
+**Requests.** Any player can press **Send Request** on someone in the list. Up to **3 active requests** per player (a 4th is refused until one is answered or cancelled); a player can receive many. The receiver gets an alert, the Approve / Reject pop-up and a dashboard card. Approve: both become `partner_status = 'confirmed'` (official team) and **every other pending request of both players is cleared** (the affected players are told). Reject: the sender is `none` again and can send new requests; the receiver stays available. A request from the other side confirms at once. Only a confirmed team locks a player: "Player already selected by another player." The list updates on the app's normal refresh (the same live refresh the rest of the app uses).
+**Organizer.** Tournament > Pairs: **Looking for a partner** panel (counts, sent / received per player) with **Assign Partner**; **Confirmed teams** list with **Reset to No Partner** (dissolves the team, clears requests); pending requests list with Cancel. Pairing overrides every request; duplicate assignments are refused ("already in a pair"). Nothing changes once the groups are created.
+**APIs** (both backends): `partners/available {tid}`, `partners/request {tid, receiverId}`, `partners/approve {tid, senderId}`, `partners/reject {tid, senderId}`, `partners/withdraw {tid, receiverId}`, `partners/assign {tid, playerA, playerB}` (organizer), `partners/reset {tid, playerId}` (organizer). Older `partner/select`, `partner/respond` still work.
+**Data.** Requests are stored as before in `tournaments.partnerRequests` (`senderId>receiverId>STATUS>time`, one format for Supabase and Sheets). `supabase/20_partner_views.sql` adds the views `partner_requests (request_id, tournament_id, sender_id, receiver_id, status, timestamp)` and `player_partner_status (tournament_id, player_id, partner_status, partner_id, team_id)`. Removed requests are kept as `cancelled` for history (last 40 per tournament).
+**Notifications:** in-app alerts. Email for requests is not sent (only the password email from 26x).
+**Tests:** `tests/v26y.test.js` (7), API test for every route, SQL view test.
+
+## Update 26z: waiting list + search, requests per tournament (tabs), UAE National Day theme
+
+**1. Choose a partner later.** A player who joined as No Partner is `partner_status = 'none'` and is on the public **waiting list** (`waitingList: true`). When he opens the tournament he sees **Choose your partner** with two tabs: **Waiting list** (everyone marked No Partner) and **Search by name** (any player enrolled in that tournament, 2+ letters, no phone or email). Picking a player who is in a confirmed team is blocked with **"This player is already in a confirmed team."** (shown as a toast and a red banner; the same message the engine returns on every backend). Engine: `availablePartners`, `searchPartners`.
+**2. Requests in tabs.** New page **Partner requests** (`#/requests/<tournament id>`, menu entry with a badge): one tab per tournament, each with requests to you and requests you sent, a status (pending / approved / rejected) and Approve / Reject / Cancel buttons. Confirming in one tournament confirms the player **only there**; requests in other tournaments stay active (each tournament keeps its own request list). Alerts for requests open the right tab. Engine: `requestsByTournament`, `requestTabs`.
+**3. UAE National Day theme** (`uae-national-day`): red / green / black / white, red flag bar and green-white-black stripe under the header, skyline and falcon silhouettes in the background, themed tournament cards, buttons, champion / winner cards and the league tables and tabs. Pick it in Themes; an organizer can make it the default. Backend mapping: `E.themeConfig`, `E.themeList`, SQL table `themes`.
+
+APIs (Supabase function and Apps Script): `partners/waiting-list` (= `partners/available`), `partners/search {tid,q}`, `partners/select {tid,partnerId}`, `partners/confirm {tid,senderId}`, `partners/reject {tid,senderId}`, `requests/by-tournament/<id>` (or `{tid}`), `requests/tabs`, `themes/list`.
+SQL: run `supabase/21_waiting_requests_theme.sql` after 20: views `waiting_list`, `tournament_requests`, table `themes`, and `set_default_theme` now accepts every theme in that table.
+
+## Update 26aa: search all players, auto-enroll on approval, duplicate-request block, richer UAE National Day theme
+
+**1. Search all players.** The partner picker's second tab is now **Search all players**: every eligible player of the system (2+ letters; not the organizer, not non-JVT players, who the organizer enrolls by hand), enrolled or not. A player who is not enrolled yet is tagged "not enrolled yet: joins when they approve". Sending the request works as before (up to 3 active). The old enrolled-only search (`partners/search`) is kept.
+**2. Auto-enroll on approval.** The not-enrolled player sees the request (alert, dashboard pop-up, Requests tab "Approve & join"). Approving enrolls him in the tournament and confirms the team in one step (`autoEnrolled: true`), then shows an **"You are in!"** confirmation. Checks at that moment: tournament open and still in registration, not full, JVT resident (or organizer), allowed gender, not already in a confirmed team (so no duplicate entry), his other requests in this tournament are cleared. Rejecting does not enroll him.
+**3. Duplicate (opposite) request.** If Player1 already asked Player2, Player2 sending a request to Player1 is blocked: **"Player1 already requested to join you. Please check your Dashboard requests to approve or reject."** The app takes Player2 to the Requests tab of that tournament. This replaces 26y's "mutual request confirms at once". Same-direction duplicates were already blocked. It also covers "Enroll and send request" (no stray entry is created).
+**4. UAE National Day v2.** Same key (`uae-national-day`), richer look: strong red / green / white / black plus gold, waving flag in the header, the hero and the winner cards, falcon soaring in the background, a gold Dubai skyline outline (Burj Khalifa, Burj Al Arab, Emirates Towers, Cayan, Dubai Frame), a black-to-desert-sand gradient, gold hairlines, and the partner selection screens themed. Motion respects "reduce motion". Assets: `assets/themes/uae/` (`flag-wave.svg`, `falcon.svg`, `skyline.svg`, `skyline.png`, `preview.png`), also embedded in `css/themes.css`; regenerate with `node tools/build-uae-theme.js`.
+
+APIs: `partners/search-all {tid,q}`, `partners/request`, `partners/approve`, `partners/reject`, `theme/uae-national-day` (theme configuration, version 2). SQL: run `supabase/22_autoenroll_uae_v2.sql` (views `partner_request_flags` with `auto_enroll` and `collision`, `partner_request_collisions` which must stay empty, theme config v2).
+
+## Update 26ab — Dashboard shows Active + Coming only; closed events live in History
+
+- **Lifecycle**: coming = future date with nothing played; active = running / date reached; closed = finished (status `closed`, stage FINISHED). Closed → `inHistory` (computed in the engine, generated column in SQL).
+- **Dashboards** (player + organizer, partner, registration, reminder/alert screens) no longer list closed tournaments or leagues; Active and Coming are separate sections.
+- **History** (player and organizer): all closed events, search by name, date, category, champion/runner-up; detail shows result, rankings, teams, match scores, theme, media. "My history" keeps personal stats.
+- **APIs**: `tournaments/active`, `tournaments/history`, `leagues/active`, `leagues/history`, `history/detail` (`tournaments/byStatus` kept).
+- **SQL**: `supabase/23_history_visibility.sql` (run after 22): `"inHistory"` columns + views `dashboard_*`, `history_*`.
+- Redeploy: run 23, redeploy `api` function, upload site, paste new `Code.gs`.
+
+## Update 26ac — Phones always get the newest version
+
+- `service-worker.js` now calls `skipWaiting()` on install, so a new version takes over immediately (before, it waited for a "Refresh" tap, which is why phones kept the old one).
+- Own `.js/.css/.json/.html` files load **network first** (saved copy only when offline or slower than 4 s), instead of stale-while-revalidate.
+- `js/pwa.js`: the page reloads itself when the new version activates, but waits while someone is typing or on a match/score screen (a small "updating when you finish" bar shows). Update checks run at start, on reopen, when back online, and every 10 minutes. The worker is registered with `updateViaCache: 'none'`.
+- Always run `node tools/build-pwa.js` before uploading, and upload the whole folder.
+- Phones still on the old version reload once on their own as soon as they open the app with internet.
+
+## Update 26ad — Clickable notifications, partner tabs, cancelled events, organizer assignment
+
+1. **Dashboard / History**: already Active + Coming only (26ab). New: a **Cancelled** tournament or league (`cancelTournament`, `cancelLeague`; organizer button "Cancel tournament" on the manage page) leaves every dashboard and stays in History with a Cancelled label. Nothing is deleted.
+2. **Notifications**: every alert opens its source (`E.alertLink`, worked out from kind + tournament / match ids when shown or tapped; also used for phone push taps):
+   partner request → Requests screen (pending request highlighted) · request accepted / team confirmed → Confirmed Teams tab · new tournament → registration page (or the tournament if already enrolled / closed to enrolment) · groups / draw / results / schedule → that tab · match → match page · closed event → History · organizer alerts → manage page.
+   A deleted, hidden or inaccessible target is shown as "no longer available" (not a link); a general notice stays unlinked.
+3. **Partner selection**: Search all players is first and selected by default, Waiting list second; switching needs no refresh.
+4. **Default tab**: Groups once groups exist, otherwise Players (Confirmed Teams for choose-your-partner). Follows the real groups, so resetting returns it.
+5. **Choose-your-partner tournaments** show **Confirmed Teams** and **Individual Players** instead of Players; pending requests never count as teams. Other types keep Players.
+6. **View profile** chips removed from partner enrolment/search.
+7. **Organizer assigns a partner** (`addPair` with `strict`): both players must be enrolled and free; the team is confirmed at once; every pending request of both players (incoming and outgoing) is cancelled and its owner notified; processed requests are kept; both players get "Pair confirmed". 
+- SQL: `supabase/24_cancelled_events.sql` (run after 23).
+
+## Update 26ae — Organizer "Assign Partner" picks from the whole platform
+
+- **Root cause**: the Assign Partner list was built from `E.availablePartners` (players already enrolled in this tournament and waiting), and 26ad's backend check also demanded both players be enrolled. So nobody outside the tournament could be chosen.
+- **Fix**: `E.assignablePartners(s, tid, playerId, q, role)` lists every platform player (organizers/admins excluded) except the player himself and anyone with a **confirmed team in this tournament** (a confirmed team elsewhere, or pending requests, do not block). The gender rule of the category still applies. API route `partners/assignable` (organizers only); the screen searches by name.
+- **Backend enforcement**: `addPair` with `strict` re-checks eligibility (`assignEligibility`), refuses a full tournament, enrolls a not-yet-registered player automatically (removing him from this tournament's waiting list if he was on it), confirms the team, cancels every pending request of both players (processed ones are kept), and notifies both ("The organizer assigned your partner and enrolled you"). Other tournaments are untouched; duplicate teams/registrations are impossible.
+- Normal player registration and partner-selection are unchanged. No SQL change.
+
+## Update 26af — League delete with full data removal, division vacancies, Block Player, bracket champions, medals and crown
+
+- **Delete player from a league** (`deleteLeaguePlayer`, organizer only; button "Delete all data" on each division card): removes the player's roster line, weekly entries, ranking lines (points, positions) and his place in that league's matches. Other players keep **exactly** the points they had (nothing is recalculated); the overall ranking is sorted by points, so everyone below moves up one place. His division place stays vacant. The old "To waiting list" / "Remove" buttons are unchanged. Other leagues of the same player are untouched.
+- **Division vacancies** (`fillDivisionVacancy`): a "N places vacant" banner shows on the division; the add-player picker now has a first group "Players in other divisions". Picking one moves him (he leaves his old division, which becomes vacant) and he is a normal member, never a sub. Repeatable until every division is full. Past weekly results stay in the old division's history with the points already earned.
+- **Block Player** (`setPlayerBlocked`, organizers/admins only; Players page → "Block Player"/"Unblock"): new column `players.blocked` (**run `supabase/25_block_players.sql`**; the Apps Script sheet gets the column automatically, schema 23). A blocked player cannot log in (clear message), an open session stops working, every action is refused, he cannot be enrolled, chosen or assigned as a partner, added to a league/sub list or to a match, and is hidden from partner search. His profile stays visible, with a red **Banned** label next to his name everywhere names are shown. Organizers and admins cannot be blocked. The block stays until an organizer lifts it.
+- **Champion / runner-up in History** come from the bracket FINAL only (Main Draw): winner = champion, loser of the final = runner-up; group-stage positions are never used. No decided final → no champion shown. Americano (no bracket) keeps its own ranking; leagues keep their ranking.
+- **Medals and crown** are computed from the finished, non-cancelled bracket tournaments (no stored counters, so they cannot drift): +1 gold per Main Draw win, +1 silver per lost final, permanent and cumulative. The **crown** sits on the picture of the winner(s) of the most recently closed tournament and moves automatically when the next one closes; medals never move. Doubles: both players of the winning team get the crown, the gold medal and the profile tiles.
+- Tests: `tests/v26af.test.js` (7), API test for blocking; `supabase/tests` now include file 25.
+
+### 26af follow-up — closed tournaments show champion, runner-up, medals and crown
+Every closed tournament page (History detail, and the tournament page's champion cards) now names the Main Draw champion and runner-up from the final, as player links with their gold/silver medals, and the crown appears on the champions' pictures. Medals and crown are computed from all finished tournaments, so older closed tournaments are covered automatically; no SQL or data migration. Plate Draw cards show their own champion/runner-up the same way.
+
+### 26af follow-up 2 — Americano too
+Americano tournaments no longer list the group leaders as "Champion / Runner-up". Like every other tournament, the champion is the winner of the knockout FINAL and the runner-up its loser; an Americano that has no decided final shows "No final result was recorded". Medals and crown count Americano finals as well.
+
+### 26af follow-up 3 — visibility of medals/crown
+Profile tiles (Gold medals, Silver medals, Reigning champion) and name badges are computed in the app from the shared data, so they no longer depend on the server copy of the profile. The closed-events list shows medals next to the champion and runner-up, and a closed tournament with no champion now says why (no knockout stage / final not finished / no score / level).
+
+### 26af follow-up 4 — version label
+The menu now ends with "App version 26af-4", so you can see at once whether a phone or browser runs the latest upload. If it shows an older number (or none), close the app completely and reopen it, or clear the site data.
+
+### 26af follow-up 5 — medal check line
+Organizers see a small grey "Medal check" line on a closed tournament page that states what the medal system sees (closed, final decided, players in the winning/runner-up team, medals given). Version 26af-5.
+
+### 26af follow-up 6 — medals for Americano draw teams (fix)
+The medal check showed 0 players for the winning team: Americano knockout pairs are stored as "draw teams", which the medal code did not look at. It now uses the same team lookup as the rest of the app, so Americano champions and runners-up get their medals and the crown. Version 26af-6.
+
+### 26af follow-up 7 — one crown per category
+The crown is now held per category: the champion of the most recently closed Men, Ladies and Mix tournament each wear one (at most one holder pair per category). Medals are unchanged. Version 26af-7.
+
+## Update 26ag — Close League, knockout size, byes, smart seeding, Confirm Bracket
+
+Run `supabase/26_league_close_knockout.sql`, then `supabase functions deploy api --no-verify-jwt`, upload the inner `padel-tournament-web` folder to Netlify (Apps Script users: paste the new `Code.gs`; the sheet columns are added automatically, schema 24).
+
+- **Close League** (organizer/admin, league admin page): the final overall ranking is sealed. 1st = League Champion (crown + gold), 2nd silver, 3rd bronze, stored for good in `leagues.podium`. Medals add up across leagues (shown as 🥇🥈🥉 next to names, in profile tiles and in History). The crown belongs to the latest closed league champion of each league gender; when a newer league closes it moves and earlier champions keep their gold. A league that finishes all its weeks is sealed the same way automatically.
+- **Group qualification**: top 50% of each group go to the Main Draw; a group of exactly 5 sends 2 (4→2, 5→2, 6→3, 8→4).
+- **Knockout stage size** (tournament form): Automatic, Semi Final (4), Quarter Final (8) or Round of 16 (16). Qualifiers per group are recalculated to fill that size (2 groups of 5 + Quarter Finals → top 4 of each, 5th eliminated). If fewer teams exist than slots, the missing places are byes.
+- **Byes**: given to the best group winners first (best 1st overall, then second best, …), then best runners-up if still needed.
+- **Smart seeding**: standard seeded layout; teams of the same group are placed in opposite halves and avoid meeting in round 1 whenever possible.
+- **Confirm Bracket**: a new bracket is *not confirmed*. Move/swap teams (Edit bracket) or regenerate freely; press **Confirm Bracket** to lock it. Matches cannot start until it is confirmed. Unlock is possible until the first match starts. Brackets already under way count as confirmed.
+- Assumptions: the crown rule "only one holder" is applied per league gender (Men/Ladies/Mixed) and tournament crowns stay per category; the swap is done with the existing selector controls (no drag-and-drop).
+
+## Update 26ah — Mini Tournament and universal knockout sizing
+
+No SQL changes. Deploy: `supabase functions deploy api --no-verify-jwt`, upload the inner `padel-tournament-web` folder to Netlify (Apps Script users: paste the new `Code.gs`).
+
+- **Mini Tournament** (new tournament type): you enter the **number of teams** (2-128). The elimination bracket is generated the moment you save: 2-4 teams start at the Semi Final, 5-8 Quarter Final, 9-16 Round of 16, 17-32 Round of 32, 33-64 Round of 64, 65-128 Round of 128. Teams are entered as pairs like any fixed-pairs tournament. On the **Bracket** tab you drop any team into any slot of any round (empty first-round places become byes; a team can also go straight into a later round such as a quarter final when nothing feeds that place), or press **Auto place** (entry order or random; the top seeds rest). Moving a team onto an occupied slot swaps the two. **Confirm Bracket** needs every team placed; it locks the bracket, closes entry and lets matches start (Unlock until the first match starts).
+- **Universal sizing** for Group Stage, Americano and Open: the bracket is always the next standard size for the qualified teams (up to 4 → semi final, 5-8 → quarter final, 9-16 → Round of 16, 17-32 → Round of 32 …; two qualifiers play the final). The old 8-team cap is gone. The Knockout stage size setting now also offers Round of 32 and 64.
+- **Byes**: missing places become byes for the best-ranked qualified teams (group winners first, ranked globally, then the best runners-up). Example: 12 qualified, 16 bracket → top 4 rest, 8 play the Round of 16; 5 groups x 2 qualifiers → 10 teams, 6 byes (5 winners + best runner-up). Seeding keeps same-group teams apart and top seeds away from each other.
+- Assumptions: a Mini Tournament has no groups, rankings or draw options; it is single-elimination with one Main Draw. Teams are real pairs of registered players (a team is "complete" when it has both players). Round Robin is not a separate type in this app; Group Stage covers it.
+
+## Update 26ai — schedule conflicts, Mini Tournament type, Mini medals
+
+No SQL changes. **Redeploy the backend**: `supabase functions deploy api --no-verify-jwt` (and paste the new `Code.gs` for Apps Script). A Mini Tournament that is refused with "Choose a tournament type: Americano or Group Stage" means the backend still runs the old code: the new one knows the Mini type.
+
+- **Group schedule**: fixtures are placed in the earliest time slot that has a free court and where neither team is already playing, so a team is never in two matches at once (A-B and A-C no longer share 6:00 PM). The same check runs when a group's courts / From-To window are saved, so older tournaments are repaired by saving the group schedule again. `teamConflicts()` lists any remaining clash.
+- **Mini Tournament** needs no other type: create it, enter the teams, press Auto place (or place by hand), Confirm Bracket, play.
+- **Medals and crowns**: a Mini Tournament's champion and runner-up get gold and silver in the overall medal counts, but never the crown. The crown is only taken from Americano, Group Stage and Open tournaments (and the league crown); a Mini win does not move or remove it.
+
+## Update 26aj — group matches by time, group selector, test players
+
+No SQL changes. Upload the inner `padel-tournament-web` folder to Netlify (and `supabase functions deploy api --no-verify-jwt`; paste the new `Code.gs` for Apps Script).
+
+- **Order**: group matches are generated, stored and listed by start time (date, time, then slot), so the earliest match is first whatever the group.
+- **Group selector**: the organizer's Group matches tab and the player's Matches tab show one group at a time, chosen with the buttons at the top (Group A, B, C ...). The Live tab already worked this way.
+- **Test data**: `apps-script/SeedPlayers.gs` adds 60 realistic players (first and last name, username, gender, level, password `padel`) to the Players sheet. Paste it as a new script file in the Sheet's Apps Script project, run `seedPlayers`; running it again skips names already in the sheet. `removeSeededPlayers` deletes only the rows it added (id starts with `seed_`).
+
+## Update 26ak — group ranking rules and predefined Main / Plate bracket map
+
+Run `supabase/27_bracket_map.sql` (adds `tournaments."bracketMap"`), then `supabase functions deploy api --no-verify-jwt`, upload the inner `padel-tournament-web` folder to Netlify. Apps Script users: paste the new `Code.gs` (schema 25, the sheet column is added automatically).
+
+- **Group ranking** (Group Stage tables, also Americano groups): Points (win 3, draw 1, loss 0), then **Games Per Match** (games won ÷ matches played, 21 ÷ 4 = 5.25), then total games won, then the head-to-head result between the tied teams (points from the match between them; for 3+ tied teams, the points and games among them). A **G/M** column shows the ratio. The group table now decides who qualifies; the players' profile ranking is only used to break a tie across groups. League days keep their own ranking.
+- **Bracket map** (Bracket tab of a Group Stage tournament, needs the groups to exist): for **Main Draw** and **Plate Draw** separately choose the size (2 to 128) and, for every slot, "1st Group A", "2nd Group B" ... or BYE. Slots 2n and 2n+1 meet in first-round match n (top slot = home). A team can sit in one slot only; the map is checked on save (rank must exist in the group).
+- **Placeholders → teams**: before the groups are finished the bracket shows the placeholders. When the last group match is saved the placeholders are replaced by the real teams and the bracket is made as a **Draft**. Saving the map after the groups are finished builds it at once.
+- **Draft and lock**: while a draft, use the existing swap / reassign controls to change teams; **Confirm Bracket** locks it (matches can start); **Unlock** reopens it until the first match starts. A confirmed bracket's map cannot be changed.
+- A mapped kind decides which draws exist (Main only, Plate only, both). Without a map nothing changes: automatic 50% split and seeding as before.
+- Assumptions: group numbers in the map follow the group names (Group A = 1); a first-round match with no team on either side blocks the draw and says which match to fix; Americano and Mini tournaments have no map.
+
+## Update 26al — Overall Ranking tab, bracket map by ranking place, knockout size from the bracket
+
+No SQL changes (the `bracketMap` column from 27 is reused). Deploy: `supabase functions deploy api --no-verify-jwt`, upload the inner `padel-tournament-web` folder to Netlify, paste the new `Code.gs` for Apps Script.
+
+- **Overall Ranking tab** (organizer and player view, Group Stage tournaments): every team of every group in one table: Rank, Team, Group, MP, W, D, L, Pts, G/M (games per match) and GW (total games won). Ordered by the ranking method chosen in the tournament settings (default Points, Games Per Match, Games won, Head-to-Head). It is marked *provisional* until every group match has a result, and shows each team's Main / Plate Draw.
+- **Knockout Stage Size removed** from the tournament form. The bracket map decides the size: 8 slots = Quarter Finals, 16 = Round of 16, 32 = Round of 32 (2 to 128). Without a map the number of qualified teams decides it. An old `knockoutSize` value is ignored.
+- **Bracket map by Overall Ranking place**: every slot is chosen from *Open slot, BYE, Ranked 1, Ranked 2 ...* (one choice per team), in any order, for the Main and the Plate Draw separately. A place can be used once. Example: QF1 #1 v #8, QF2 #4 v #5, QF3 #2 v #7, QF4 #3 v #6. Group positions (v26ak, "1st Group A") are replaced: such saved maps must be set again.
+- **Placeholders become teams** when the last group match is finished: Ranked 1 vs Ranked 8 turns into the real team names in Main and Plate, as a Draft (editable until Confirm Bracket).
+- **Rules changes recalculate**: changing the ranking method in the tournament settings recomputes the Overall Ranking and rebuilds every draft bracket from the map. A bracket that is already confirmed is not touched (unlock it first, then save the settings again).
+- **Seeding**: without a map the automatic split still takes the top 50% of every group, but the Main / Plate lists and the seeding order now follow the Overall Ranking.
+- Assumptions: head-to-head between teams of different groups does not exist, so equal teams from different groups fall back to their group position, then the team name.
+
+## Update 26am — Top 8 = Main Draw, Main / Plate knockout selector, knockout recorder, hidden live buttons
+
+Run `supabase/28_knockout_recorders.sql` (adds `tournaments."koRecorders"`), then `supabase functions deploy api --no-verify-jwt`, upload the inner `padel-tournament-web` folder to Netlify. Apps Script users: paste the new `Code.gs` (schema 26, the sheet column is added automatically).
+
+- **Overall Ranking labels**: ranks 1-8 carry a gold *Main Draw* label, every other team a *Plate Draw* label. With a bracket map the labels follow the map once the groups are finished. Without a map and with more than 8 teams the automatic split now really is Top 8 -> Main, the rest -> Plate (up to 8 teams the old per-group 50% split stays).
+- **Main / Plate Knockout Draw selector** (organizer Draws tab and the player Draw tab), same look as the group selector: pick one and you see only that draw's cards, bracket and fixtures.
+- **Knockout recorder**: on the Draws tab every drawn Main / Plate draw has a *Recorder* card (any registered user, notified). The recorder gets the *Enter scores* tab and a dashboard card and can enter, correct and finish the results of that draw's qualification round (its first round). Later rounds stay with the organizer.
+- **Hidden controls**: Start match / Update live score, +1 home and +1 away are hidden with one CSS rule (`.live-ctl` in `css/styles.css`); markup, handlers and backend are unchanged. Delete that rule to bring them back.
+- Assumption: "qualification round" = the first round of each draw.
+
+## Update 26an — tiered Overall Ranking, Regenerate Overall Ranking, replace a team member after the groups
+
+No SQL changes and no migration: the ranking and the replacement work on the data already stored, so existing tournaments get everything on the next deploy (`supabase functions deploy api --no-verify-jwt`, upload the inner `padel-tournament-web` folder to Netlify, Apps Script users paste the new `Code.gs`).
+
+- **Overall Ranking order**: all group winners first, then all 2nd places, then 3rd places and so on. Inside each level the tournament ranking rules decide (default Points, Games Per Match, Games won; head-to-head only inside a group). The Top 8 / Top 12 / Top 16 are therefore the winners, then the best runners-up, then the best 3rd places. Teams outside the qualification spots keep the same order, so every team has a rank.
+- **Deterministic**: ties end on the team name and then the team id, so the same data always gives the same table.
+- **Regenerate Overall Ranking** (organizer only, Overall Ranking tab): recalculates from the current results and rules and rebuilds the unconfirmed draft brackets; confirmed or started brackets are not touched.
+- **Replace a player** (Pairs tab, every team, any stage until the tournament closes): the new player must be enrolled in this tournament as a single entry (not in another team, not on the waiting list). The team keeps its id, so its group, fixtures, scores and standings stay. The replaced player goes back to a single entry (still registered) and both are notified.
+
+## Update 26ao — ranking type Points → Goal Margin → Games Won
+
+Run `supabase/29_ranking_points_margin_games.sql` (allows the new value and teaches the Americano group ranking function the new order), then `supabase functions deploy api --no-verify-jwt`, upload the inner `padel-tournament-web` folder to Netlify. Apps Script users paste the new `Code.gs`.
+
+- New option **Points → Goal Margin → Games Won (PTS → G/M → GW)** in the ranking choice of the tournament form (create and edit), next to the four existing types. Order: Points (win 3, draw 1, loss 0), then Goal Margin (games won − games lost), then total Games Won, then the head-to-head result, then the team name.
+- It drives everything that uses the tournament ranking: group tables, the Overall Ranking, best 2nd / 3rd place selection, the Top 8 Main Draw split, bracket maps and the Standings tab. Changing the type recalculates them (unconfirmed draft brackets are rebuilt).
+- Existing tournaments keep their current type (no data changes); an organizer can switch any of them on the edit screen, as with the other types.
+- Goal Margin here is games won − games lost, the same value the tables show as "Diff".
+
+## Update 26ap — recorder for the whole knockout path, locked results, knockout stage formats, Match Tiebreak
+
+Run `supabase/30_knockout_formats.sql` (adds `tournaments."koFormats"` and `matches."setScores"`; nothing is changed or deleted), then `supabase functions deploy api --no-verify-jwt`, upload the inner `padel-tournament-web` folder to Netlify. Apps Script users paste the new `Code.gs` (schema 27, the columns are added automatically).
+
+- **One recorder for the whole path**: the recorder of a Main / Plate draw (Draws tab → Recorder) enters the results of every knockout round of that draw, Round of 16 to the Final, without being assigned again. Their *Enter scores* tab lists all rounds.
+- **Locked after submission**: when a recorder finishes a knockout match it becomes read-only for them ("Result locked, contact the Tournament Organizer"). The engine refuses a second save from the recorder. Organizers keep *Correct result* on every match.
+- **Knockout Stage Match Configuration** (tournament form, create and edit): per stage (Round of 32, Round of 16, Quarter, Semi, Final) choose 1-5 sets, a Match Tiebreak and its target (default 10). One set = a plain score as before. An even number of sets always has the tiebreak (a 1-1 result is decided by it); an odd number (3, 5) with the tiebreak uses it as the deciding set. Every combination is allowed, for example R16 1 set, QF 1 set, SF and Final 2 sets + tiebreak.
+- **Match Tiebreak rule**: first to the target and two points clear, no cap (10-8, 11-9, 12-10, 13-11 ...; 10-9 and 12-9 are refused).
+- **Match screen follows the stage**: Set 1 only for a one-set stage; Set 1, Set 2 ... for sets stages; the *Match Tiebreak (Race to 10)* line appears by itself when the sets are level (and disappears again if a set is corrected). Sets won become the match score (2-1) and drive the bracket; the set scores are shown in the result (6-4 3-6 [12-10]).
+- **Existing tournaments**: no data is touched. Until an organizer sets a format every stage is one set, exactly as before. Saving a format applies to every match not played yet (also in brackets that already exist); played matches keep their result and are not re-scored.
+- Assumptions: a set only has to be a whole-number result that is not level (no 6-x validation, so short sets work); live scoring (hidden) still uses a plain score.
+
+## Update 26aq — Qualification Draw Seeding Method and the Special Tournament Format (pools)
+
+Run `supabase/31_special_format.sql` (new columns, allows the pool brackets, and sets the *UAE National Day* tournament to None while it has no knockout matches), then `supabase functions deploy api --no-verify-jwt`, upload the inner `padel-tournament-web` folder to Netlify. Apps Script users paste the new `Code.gs` (schema 28) and set the seeding method on the tournament edit screen.
+
+- **Qualification Draw Seeding Method** (tournament form): *Overall Ranking* (default, what every existing tournament already does: Rank 1, Rank 2 ... Top 8 = Main Draw), *Group Ranking* (seeded by position inside each group, top half of every group plays the Main Draw) and *None (Special Tournament Format)* (no automatic qualification). It cannot change once knockout matches exist.
+- **None = pools** (Draws tab): Pool 1 = Groups A-C, Pool 2 = Groups D-F by default (you can move groups between pools, rename Pool 1 / Pool 2 / the CUP / MAIN FINAL / the PLATE FINAL). Each pool qualifies the winner of every group plus the best runner-up, ranked with the tournament ranking rules.
+- **Manual semi finals**: when the groups of a pool are finished, choose who plays SF1 and SF2 (the 1st v 4th, 2nd v 3rd suggestion is only a default), then *Create bracket*: SF1, SF2 and the Pool Final. It can be re-created until a pool match is played.
+- **Connected brackets**: the Pool 1 final winner goes to the CUP / MAIN FINAL (home) and the runner-up to the PLATE FINAL (home); Pool 2 fills the away sides. A pool final result is refused for correction once the cup or plate final has started. The tournament closes when both finals are played (CUP champion and PLATE champion).
+- Recorders, knockout formats (sets, Match Tiebreak), result locking and the selector tabs work for the pools and finals too. Players see Pool 1 / Pool 2 / CUP / PLATE tabs on the Draw tab.
+
+## Update 26ar — Group Ranking shows group places (1st Group A, 2nd Group A ...) and applies to existing tournaments
+
+No SQL changes. Deploy: `supabase functions deploy api --no-verify-jwt`, upload the inner `padel-tournament-web` folder to Netlify, Apps Script users paste the new `Code.gs`.
+
+- With **Qualification Draw Seeding Method = Group Ranking** the Overall Ranking tab (organizer and players) now lists the teams group by group as **1st Group A, 2nd Group A, 1st Group B, 2nd Group B ...** (column *Seed*) instead of Rank 1, Rank 2. Main / Plate labels follow the top half of every group.
+- The **bracket map** dropdowns offer those group places (1st Group A, 2nd Group B ...) instead of "Ranked n"; once the groups finish they become the real teams.
+- **Switching the method on an existing tournament** now takes effect at once: its bracket map is converted (Ranked 3 becomes the group place of that team, and back; places that cannot be matched before the groups finish become open slots), draft brackets are rebuilt, and the tables relabel. The method can be changed until a bracket is confirmed or a knockout match has started.
+
+## Update 26as — ranking type PTS → G/M → +/- AVG, Refresh Overall Ranking
+
+- **New ranking type "Points → G/M → +/- Average (PTS → G/M → +/- AVG)"** replaces "Points → Goal Margin → Games Won". Order: 1. **Points per match played** (match points ÷ matches played, so a team that has played fewer matches is not ranked below teams that played more: 3 pts in 1 match = 9 in 3 = 12 in 4; with equal matches it is the same as total points), 2. **G/M = average games won per match** (games won ÷ matches played), 3. **+/- AVG = total +/- (games won − games lost) ÷ matches played** (17 ÷ 3 = 5.67 beats 21 ÷ 4 = 5.25), 4. total games won, then head-to-head. It is used by the group tables, the Overall Ranking, best 2nd / 3rd selection, qualification and the Americano group tables, which show G/M and +/- AVG columns for this type.
+- **Existing tournaments / leagues** that used the old type (`POINTS_MARGIN_GAMES`) are moved to the new one automatically (in the app on load, and in the database by `supabase/34_ranking_points_margin_avg.sql`). The old key is still accepted and means the new type.
+- **Refresh Overall Ranking** (was "Regenerate Overall Ranking"): recalculates the ranking and, in the same step, rebuilds the unconfirmed Main / Plate bracket drafts and placeholders. Changing the ranking type from the tournament settings does the same. Every screen re-renders at once; confirmed brackets and played matches never change.
+- Redeploy: run `supabase/34_ranking_points_margin_avg.sql` in the SQL editor, redeploy the `api` edge function, upload the inner `padel-tournament-web` folder to Netlify. (Apps Script users: paste the new `apps-script/Code.gs`.)
+- One-off data fixes for the LADIES 28 Nov tournament: `supabase/32_*.sql` and `33_*.sql` (not part of the normal upgrade order).
+
+## Update 26at — fixed ranks in the Overall Ranking (special exception)
+
+- **Overall Ranking tab → "Fix a team at a rank (special exception)"** (organizer only): a team gets exactly that rank whatever its results; every other team keeps the normal order and closes the gaps. The row shows a "Fixed rank" tag; Clear returns the team to its calculated rank. Unconfirmed Main / Plate drafts follow at once; use Regenerate bracket for a confirmed one — the bracket and the Top 8 / Plate split use the fixed ranks.
+- New column `tournaments."rankOverrides"` (`supabase/35_rank_overrides.sql`, Apps Script schema 29).
+- One-off script `supabase/36_fixed_ranks_gaurav_ahmed.sql`: Gaurav B. / Liam K. → 13, Ahmed S. / Namit G. → 14 (finds the tournament that has both teams, or set `t_name`).
+- Redeploy: run 35 then 36 in the SQL editor, redeploy the `api` edge function, upload the inner folder to Netlify (Apps Script: paste the new `Code.gs`).
+
+## Update 26au — AI Prompt File: schedule and draw generation
+
+**Matches (Matches tab, after the groups exist, before any result):** *Generate Matches Using AI Prompt File*. Upload a `.md` file or paste the instructions (rest times, court reservations, which group starts first, VIP times ...), press **Analyze with AI**, check what the AI understood, press **Preview Generated Schedule**, then **Generate Schedule**. The result replaces the group matches and is published like the normal schedule.
+
+**Draws (Draw tab):** *Draw Creation Mode* — **Follow Tournament Settings** (as before) or **Follow AI Prompt File** (upload / paste, **Analyze Draw Logic**, **Preview Bracket**, **Generate Draw**). The AI proposes the Main and Plate bracket (who sits in which slot, byes) and the time and court of every round. It needs the final group results. The result is saved as a normal **draft** bracket; you still press Confirm Bracket.
+
+**Safety rules (checked by the app, not by the AI):** only enrolled teams and real courts are accepted. Similar names (order, case, one player's name) are matched to the real team and listed under "Names matched"; unknown teams/courts, wrong groups, a team or court booked twice, a final before its semi finals can finish — are shown as problems and block **Generate**. Rest time, unscheduled pairings and automatic times that clash are shown as warnings. The plan is checked again on the server when you approve. Nothing is saved before you approve.
+
+**Setup (Supabase only):**
+1. `supabase secrets set ANTHROPIC_API_KEY=sk-ant-...` (optional `AI_MODEL=claude-sonnet-5-5`).
+2. Redeploy the function: `supabase functions deploy api`.
+3. Upload the inner `padel-tournament-web` folder to Netlify.
+No SQL change. Without the key the AI buttons show "not switched on". Demo and Google Sheet modes do not have the AI planner. The tournament's team/player names, group names and courts (and your instructions) are sent to the AI service while it analyzes; nothing else.
+
+## Update 26av — hidden Test Players and Registration Approval
+
+**Test players (Supabase):** run `supabase/37_test_players_approval.sql`, then `supabase/38_seed_test_players.sql`. This adds 32 test players (28 men, 4 women so Ladies tournaments can be tested). Username = `firstname.lastname` (for example `ahmed.hassan`), password `123456`. They are flagged `is_test_player` and are approved and active.
+- Players never see them: not in search, partner pick-lists, the player list or any counter, statistic, export or report. Organizers see them with **Show Real Players / Show Test Players / Show All Players** on the Players tab.
+- Adding teams: **Player Source** (Search Registered Players / Search Test Players) on the Pairs screen and in Assign Partner. Mixed teams (test + real) work. The server ignores the source for non-organizers.
+- A test player an organizer put in a team still shows by name inside that tournament's team lists (the tournament would not make sense otherwise); nowhere else.
+- To remove them all: `delete from public.players where is_test_player;`.
+- Demo mode creates the same 32 players automatically (same password).
+
+**Registration approval:** a new account is created `is_approved = false` (status PENDING) and cannot log in. The login says: *"Your account is still inactive. Please contact the organizer for support."* (A rejected account sees *"Your registration was not approved. Please contact the organizer for support."*) A session that was open before is stopped at once too.
+- Organizers get a **New Registration Request** alert (name, email, mobile, date) with **Approve / Reject / Open Profile**.
+- **Registrations** page (menu): counters Pending / Approved / Rejected, the list with **Approve, Reject, View Details**, and the approval history.
+- Approve sets `is_approved`, `approved_by`, `approved_at` and the player can log in immediately. Reject can be reversed by approving later.
+- Audit log: every approve / reject is stored in `"approvalLog"` (organizer name, time, action, player name).
+- **Every account that exists when you run 37 stays approved**, so nobody is locked out. Organizers and admins never need approval.
+- Google Sheet backend: the same columns and an `ApprovalLog` tab are added automatically (schema 30); empty cells count as approved.
+
+Columns: `is_test_player`, `is_approved`, `approval_status` (PENDING / APPROVED / REJECTED), `approved_by` (organizer id), `approved_at` (UTC text). The players table is also protected in the database: other players cannot read pending or test rows directly.
+
+Deploy: run the two SQL files, redeploy the function (`supabase functions deploy api`), upload the inner folder to Netlify.

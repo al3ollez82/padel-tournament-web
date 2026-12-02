@@ -1,0 +1,8 @@
+{
+  "name": "jvt-pg-to-azure",
+  "private": true,
+  "type": "module",
+  "description": "One-off copy of the JVT Padel data from Supabase Postgres to Azure SQL",
+  "scripts": { "check": "node cli.mjs check", "load": "node cli.mjs load", "verify": "node cli.mjs verify", "test": "node test.mjs" },
+  "dependencies": { "mssql": "^11.0.1", "pg": "^8.13.0" }
+}

@@ -1,0 +1,107 @@
+// v26ad: cancelled events, clickable notifications, default tab, Confirmed Teams / Individual Players, organizer assignment clears requests.
+const assert = require('assert');
+const E = require('../js/engine.js'); require('./_autoconfirm')(E);
+let n = 0;
+function test(name, fn) { try { fn(); n++; console.log('  ok  ' + name); } catch (e) { console.error('FAIL  ' + name + '\n      ' + (e.stack || e.message)); process.exitCode = 1; } }
+const U = id => ({ userId: id, role: 'player' }), ORG = { userId: 'org', role: 'organizer' };
+function world(cap, type) {
+  const s = E.emptyState();
+  s.players.push({ id: 'org', username: 'org', firstName: 'Org', lastName: 'A', gender: 'MALE', level: 'ADVANCED', role: 'organizer', email: 'o@x.com', is_jvt_resident: true });
+  ['Ahmed', 'Bilal', 'Carlos', 'Dan', 'Emil', 'Faris'].forEach((nm, i) => s.players.push({ id: 'p' + (i + 1), username: 'p' + (i + 1), firstName: nm, lastName: 'Zed', gender: 'MALE', level: 'ADVANCED', role: 'player', email: 'p' + (i + 1) + '@x.com', is_jvt_resident: true }));
+  const t = E.createTournament(s, { type: 'GROUP_STAGE', name: 'Cup', category: 'MEN', level: 'ADVANCED', date: '2026-12-02', location: 'L', capacity: cap || 8, isActive: true, fees: 0, enrollmentType: type || 'TEAM' }).tournament;
+  return { s, t, tid: t.id, act: (who, name, args) => E.runAction(s, who, name, Object.assign({ tid: t.id }, args || {})) };
+}
+const alertOf = (s, uid, re) => s.alerts.filter(a => a.userId === uid && re.test(a.title)).pop();
+console.log('v26ad');
+test('notification destinations by kind; removed, closed and hidden targets are handled', () => {
+  const w = world(), s = w.s, tid = w.tid;
+  w.act(U('p1'), 'enroll', {}); w.act(U('p2'), 'enroll', {});
+  assert(w.act(U('p1'), 'selectPartner', { partnerId: 'p2' }).ok);
+  const req = alertOf(s, 'p2', /^Partner request ·/), lk = E.alertLink(s, req, 'p2');
+  assert.strictEqual(lk.state, 'ok'); assert.strictEqual(lk.href, '#/requests/' + tid + '?hl=in', 'approval request opens the approve screen, highlighted');
+  assert.strictEqual(E.alertLink(s, alertOf(s, 'p1', /^Request sent/), 'p1').href, '#/requests/' + tid);
+  assert(w.act(U('p2'), 'respondPartnerRequest', { fromId: 'p1', decision: 'APPROVE' }).ok);
+  assert.strictEqual(E.alertLink(s, alertOf(s, 'p1', /^Team confirmed/), 'p1').href, '#/t/' + tid + '?tab=teams', 'acceptance opens the confirmed team');
+  const nw = { id: 'x1', audience: 'PLAYER', userId: '', kind: 'NEW_TOURNAMENT', title: 'New tournament: Cup', body: '', at: new Date().toISOString(), tournamentId: tid, matchId: '' };
+  assert.strictEqual(E.alertLink(s, nw, 'p3').href, '#/enroll/' + tid, 'new tournament: registration page for someone who can still enroll');
+  assert.strictEqual(E.alertLink(s, nw, 'p1').href, '#/t/' + tid, 'already enrolled: the tournament page');
+  assert.strictEqual(E.alertLink(s, { kind: 'GROUPS', title: 'Groups', tournamentId: tid }, 'p1').href, '#/t/' + tid + '?tab=groups');
+  s.playerMatches = [{ id: 'pm1', date: '2026-12-01', time: '18:00', teamA: [], teamB: [] }];
+  assert.strictEqual(E.alertLink(s, { kind: 'MATCH', title: 'm', matchId: 'pm1' }, 'p1').href, '#/match/pm1');
+  assert.strictEqual(E.alertLink(s, { kind: 'MATCH', title: 'm', matchId: 'pm404' }, 'p1').state, 'gone', 'deleted match');
+  assert.strictEqual(E.alertLink(s, { kind: 'STATUS', title: 't', tournamentId: 'nope' }, 'p1').state, 'gone', 'deleted tournament');
+  assert.strictEqual(E.alertLink(s, { kind: 'STATUS', title: 'General notice' }, 'p1').state, 'none', 'general notice: no link, no dashboard redirect');
+  assert.strictEqual(E.alertLink(s, nw, '', true).href, '#/coach/t/' + tid, 'organizer alerts open the manage page');
+  E.runAction(s, ORG, 'finishTournament', { tid });
+  assert.strictEqual(E.alertLink(s, nw, 'p1').href, '#/history?e=tournament:' + encodeURIComponent(tid), 'closed: History');
+  const hidden = world(); hidden.t.isTestTournament = true;
+  assert.strictEqual(E.alertLink(hidden.s, { kind: 'STATUS', title: 't', tournamentId: hidden.tid }, 'p3').state, 'gone', 'hidden test tournament is not exposed');
+});
+test('default tab follows the groups, not the date or stage; resetting returns to Players / Confirmed Teams', () => {
+  const w = world(), s = w.s;
+  assert.strictEqual(E.defaultTournamentTab(s, w.t), 'teams', 'choose-your-partner starts on Confirmed Teams');
+  const ind = world(8, 'INDIVIDUAL'); assert.strictEqual(E.defaultTournamentTab(ind.s, ind.t), 'players');
+  [['p1', 'p2'], ['p3', 'p4']].forEach(([a, b]) => { w.act(U(a), 'enroll', {}); w.act(U(b), 'enroll', {}); w.act(ORG, 'addPair', { a, b, strict: true }); });
+  const cg = w.act(ORG, 'createGroups', { count: 2 }); assert(cg.ok, cg.error);
+  assert.strictEqual(E.defaultTournamentTab(s, w.t), 'groups');
+  s.groups = s.groups.filter(g => g.tournamentId !== w.tid);
+  assert.strictEqual(E.defaultTournamentTab(s, w.t), 'teams', 'groups deleted: back to the participant tab');
+});
+test('Confirmed Teams vs Individual Players; pending requests are not teams; other types are untouched', () => {
+  const w = world(), s = w.s;
+  ['p1', 'p2', 'p3', 'p4', 'p5'].forEach(p => w.act(U(p), 'enroll', {}));
+  assert(E.isChoosePartner(w.t)); assert(!E.isChoosePartner(world(8, 'INDIVIDUAL').t));
+  assert(w.act(U('p1'), 'selectPartner', { partnerId: 'p2' }).ok);
+  let L = E.participantLists(s, w.tid);
+  assert.strictEqual(L.confirmed.length, 0, 'a pending request is not a team');
+  assert.deepStrictEqual(L.individuals.map(x => x.playerId).sort(), ['p1', 'p2', 'p3', 'p4', 'p5']);
+  assert.strictEqual(L.individuals.find(x => x.playerId === 'p1').sent, 1, 'shown with its pending request, still an individual');
+  assert(w.act(U('p2'), 'respondPartnerRequest', { fromId: 'p1', decision: 'APPROVE' }).ok);
+  L = E.participantLists(s, w.tid);
+  assert.strictEqual(L.confirmed.length, 1); assert.deepStrictEqual(L.confirmed[0].playerIds.slice().sort(), ['p1', 'p2']);
+  assert.deepStrictEqual(L.individuals.map(x => x.playerId).sort(), ['p3', 'p4', 'p5'], 'no duplicates, confirmed players are gone from the individual list');
+  assert.strictEqual(L.confirmed.length * 2 + L.individuals.length, 5, 'counts add up');
+});
+test('organizer assigns a partner: team confirmed, every pending request of both players cleared, history kept, both notified', () => {
+  const w = world(), s = w.s, t = w.t;
+  ['p1', 'p2', 'p3', 'p4', 'p5'].forEach(p => w.act(U(p), 'enroll', {}));
+  assert(w.act(U('p3'), 'selectPartner', { partnerId: 'p1' }).ok, 'p3 asks p1 (incoming for p1)');
+  assert(w.act(U('p1'), 'selectPartner', { partnerId: 'p4' }).ok, 'p1 asks p4 (outgoing for p1)');
+  assert(w.act(U('p5'), 'selectPartner', { partnerId: 'p2' }).ok, 'p5 asks p2 (incoming for p2)');
+  assert(w.act(U('p2'), 'selectPartner', { partnerId: 'p3' }).ok, 'p2 asks p3 (outgoing for p2)');
+  const processed = w.act(U('p4'), 'respondPartnerRequest', { fromId: 'p1', decision: 'REJECT' }); assert(processed.ok);
+  const r = w.act(ORG, 'addPair', { a: 'p1', b: 'p2', strict: true }); assert(r.ok, r.error);
+  const team = E.teamOf(s, w.tid, 'p1'); assert.deepStrictEqual(team.playerIds.slice().sort(), ['p1', 'p2']); assert.strictEqual(E.teamOf(s, w.tid, 'p2').id, team.id, 'both linked to the same team');
+  const reqs = E.partnerRequestsOf(E.tournamentById(s, w.tid));
+  assert(!reqs.some(x => x.status === 'PENDING' && [x.from, x.to].some(id => id === 'p1' || id === 'p2')), 'no pending request involves either player');
+  assert(reqs.some(x => x.from === 'p1' && x.to === 'p4' && x.status === 'REJECTED'), 'an already processed request is kept for the record');
+  assert.strictEqual(reqs.filter(x => x.status === 'CANCELLED').length, 4 - 1, 'the three open requests were cancelled, not deleted');
+  assert.strictEqual(E.pendingRequestsOf(E.tournamentById(s, w.tid)).length, 0);
+  const L = E.participantLists(s, w.tid);
+  assert(L.confirmed.some(tm => tm.id === team.id)); assert(!L.individuals.some(x => x.playerId === 'p1' || x.playerId === 'p2'));
+  assert(!E.isWaitingForPartner(s, w.tid, 'p1') && !E.isWaitingForPartner(s, w.tid, 'p2'));
+  assert(alertOf(s, 'p1', /^Pair confirmed/) && alertOf(s, 'p2', /^Pair confirmed/), 'both players are told');
+  assert(alertOf(s, 'p3', /^Partner request cancelled/) && alertOf(s, 'p5', /^Partner request cancelled/), 'the other players whose requests were cleared are told');
+  assert(!w.act(ORG, 'addPair', { a: 'p3', b: 'p1', strict: true }).ok, 'p1 cannot be in two teams');
+  assert(!w.act(ORG, 'addPair', { a: 'p3', b: 'p1', strict: true }).ok, 'p1 already has a confirmed partner here');
+  assert(!w.act(U('p3'), 'addPair', { a: 'p3', b: 'p4', strict: true }).ok, 'players cannot assign partners');
+  assert.strictEqual(s.teams.filter(x => x.tournamentId === w.tid && x.playerIds.indexOf('p1') >= 0).length, 1, 'no duplicate teams');
+  assert(w.act(ORG, 'addPair', { a: 'p3', b: 'p4', strict: true }).ok);
+});
+test('cancelled tournaments and leagues leave the dashboard and stay in History', () => {
+  const w = world(), s = w.s;
+  assert(E.activeTournaments(s, ORG).coming.concat(E.activeTournaments(s, ORG).active).some(x => x.id === w.tid));
+  assert(!w.act(U('p1'), 'cancelTournament', {}).ok, 'players cannot cancel');
+  const c = w.act(ORG, 'cancelTournament', {}); assert(c.ok, c.error);
+  const dash = E.activeTournaments(s, ORG); assert(!dash.active.concat(dash.coming).some(x => x.id === w.tid));
+  const h = E.closedHistory(s, ORG, {}).items.find(x => x.id === w.tid); assert(h && h.cancelled === true && h.statusLabel === 'Cancelled', 'History shows it as Cancelled');
+  assert(!E.isOpenForEnrollment(E.tournamentById(s, w.tid)) && E.isClosed(E.tournamentById(s, w.tid)));
+  assert(!w.act(U('p1'), 'enroll', {}).ok, 'nobody can enroll in a cancelled tournament');
+  s.leagues.push({ id: 'lgq', name: 'Spring League', startDate: '2099-01-01', status: 'active', weeks: 4, gender: 'MALE', weekday: 1, startTime: '19:00', endTime: '21:00', code: 'MEN' });
+  assert(E.activeLeagues(s).coming.some(x => x.id === 'lgq'));
+  assert(E.runAction(s, ORG, 'cancelLeague', { lid: 'lgq' }).ok);
+  assert(!E.activeLeagues(s).coming.concat(E.activeLeagues(s).active).some(x => x.id === 'lgq'));
+  assert.strictEqual(E.closedHistory(s, ORG, { kind: 'league' }).items.find(x => x.id === 'lgq').cancelled, true);
+  assert(s.tournaments.some(x => x.id === w.tid) && s.leagues.some(x => x.id === 'lgq'), 'nothing is deleted');
+});
+console.log(n + ' tests passed');

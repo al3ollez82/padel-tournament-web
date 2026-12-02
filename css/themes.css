@@ -1,0 +1,411 @@
+/*
+ * Themes. Every colour, font, shadow and background of the app comes from these variables, so a new theme is one more block:
+ *   :root[data-theme="my-theme"] { ... }   (then add its key to THEME_KEYS in js/engine.js and a card in js/themes.js)
+ * The key is stored per player in players.preferredTheme ('default' | 'padel-pro' | 'ladies' | 'men').
+ *
+ * Variables:  --canvas page background · --surface / --surface-hi cards and inputs · --accent primary colour · --glow hover / highlight
+ *             --secondary second brand colour · --ivory text · --warm soft text · --muted quiet text · --line / --line-soft borders
+ *             --wash tinted fill · --on-accent text on the accent colour · --accent-rgb / --secondary-rgb for transparent tints
+ *             --shadow card shadow · --btn-* button look · --bg-image optional background pattern · --hero-bg login header
+ *             --font-display / --font-body / --heading-* typography · --topbar-bg navigation bar
+ */
+:root, [data-theme="default"] {
+  color-scheme: dark;
+  --canvas: #0a0a0a;
+  --surface: #161616;
+  --surface-hi: #1e1e1e;
+  --line: rgba(212, 175, 55, 0.22);
+  --line-soft: rgba(212, 175, 55, 0.09);
+  --accent: #d4af37;
+  --accent-rgb: 212, 175, 55;
+  --glow: #e8c65a;
+  --dim: #8c7326;
+  --wash: rgba(212, 175, 55, 0.12);
+  --secondary: #9c968a;
+  --secondary-rgb: 156, 150, 138;
+  --ivory: #f5f1e8;
+  --warm: #9c968a;
+  --muted: #66625a;
+  --on-accent: #141414;
+  --on-image: #f5f1e8;
+  --on-image-soft: #cfc9bc;
+  --ok: #7fbf7f;
+  --ok-wash: rgba(127, 191, 127, 0.12);
+  --bad: #c96a5b;
+  --bad-wash: rgba(201, 106, 91, 0.12);
+  --forced: #e8a0a0;
+  --radius: 14px;
+  --radius-s: 8px;
+  --shadow: none;
+  --btn-bg: var(--accent);
+  --btn-bg-hover: var(--glow);
+  --btn-radius: 999px;
+  --btn-shadow: none;
+  --bg-image: none;
+  --hero-bg: radial-gradient(ellipse 65% 85% at 50% -10%, rgba(212, 175, 55, 0.40), rgba(120, 90, 15, 0.16) 48%, transparent 75%), radial-gradient(ellipse 90% 40% at 50% 110%, rgba(212, 175, 55, 0.10), transparent 70%), #080808;
+  --topbar-bg: rgba(10, 10, 10, 0.92);
+  --font-display: 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
+  --heading-weight: 700;
+  --heading-spacing: -0.01em;
+  --heading-transform: none;
+}
+
+/* Padel Pro: padel-court blue, neon ball green, dark navy; sporty and energetic */
+[data-theme="padel-pro"] {
+  color-scheme: dark;
+  --canvas: #061330;
+  --surface: #0c1f47;
+  --surface-hi: #132b5e;
+  --line: rgba(46, 144, 255, 0.40);
+  --line-soft: rgba(46, 144, 255, 0.18);
+  --accent: #b6ff3c;
+  --accent-rgb: 182, 255, 60;
+  --glow: #d4ff7e;
+  --dim: #6fae1a;
+  --wash: rgba(182, 255, 60, 0.12);
+  --secondary: #2e90ff;
+  --secondary-rgb: 46, 144, 255;
+  --ivory: #eef5ff;
+  --warm: #a3bce3;
+  --muted: #6e88b8;
+  --on-accent: #061330;
+  --on-image: #ffffff;
+  --on-image-soft: #c6d8f5;
+  --ok: #b6ff3c;
+  --ok-wash: rgba(182, 255, 60, 0.14);
+  --bad: #ff6b6b;
+  --bad-wash: rgba(255, 107, 107, 0.14);
+  --forced: #ff9b9b;
+  --radius: 12px;
+  --radius-s: 8px;
+  --shadow: 0 4px 18px rgba(0, 20, 80, 0.45);
+  --btn-bg: linear-gradient(135deg, #c9ff5c, #8fe21f);
+  --btn-bg-hover: linear-gradient(135deg, #dcff8c, #a4f03a);
+  --btn-radius: 10px;
+  --btn-shadow: 0 0 18px rgba(182, 255, 60, 0.35);
+  /* faint padel court lines: a grid of 3 m squares with a brighter centre line */
+  --bg-image: linear-gradient(rgba(46, 144, 255, 0.10) 1px, transparent 1px) 0 0 / 56px 56px, linear-gradient(90deg, rgba(46, 144, 255, 0.10) 1px, transparent 1px) 0 0 / 56px 56px, linear-gradient(90deg, transparent calc(50% - 1px), rgba(182, 255, 60, 0.10) calc(50% - 1px), rgba(182, 255, 60, 0.10) calc(50% + 1px), transparent calc(50% + 1px));
+  --hero-bg: radial-gradient(ellipse 70% 90% at 50% -10%, rgba(46, 144, 255, 0.55), rgba(182, 255, 60, 0.12) 55%, transparent 78%), linear-gradient(180deg, #08204f, #061330);
+  --topbar-bg: rgba(6, 19, 48, 0.94);
+  --font-display: 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
+  --heading-weight: 800;
+  --heading-spacing: 0.01em;
+  --heading-transform: uppercase;
+}
+
+/* Ladies: rose gold, light pink, white and soft purple; elegant serif headings and smooth gradients */
+[data-theme="ladies"] {
+  color-scheme: light;
+  --canvas: #fff5f7;
+  --surface: #ffffff;
+  --surface-hi: #fdeef3;
+  --line: rgba(183, 110, 121, 0.38);
+  --line-soft: rgba(183, 110, 121, 0.18);
+  --accent: #b76e79;
+  --accent-rgb: 183, 110, 121;
+  --glow: #9a5360;
+  --dim: #d9a5ad;
+  --wash: rgba(183, 110, 121, 0.12);
+  --secondary: #8e6bbf;
+  --secondary-rgb: 142, 107, 191;
+  --ivory: #3a2430;
+  --warm: #7a5a68;
+  --muted: #a88b97;
+  --on-accent: #ffffff;
+  --on-image: #ffffff;
+  --on-image-soft: #f3e4ea;
+  --ok: #2f8a57;
+  --ok-wash: rgba(47, 138, 87, 0.12);
+  --bad: #c0405a;
+  --bad-wash: rgba(192, 64, 90, 0.12);
+  --forced: #b3475a;
+  --radius: 18px;
+  --radius-s: 12px;
+  --shadow: 0 8px 26px rgba(183, 110, 121, 0.16);
+  --btn-bg: linear-gradient(135deg, #e6aab1 0%, #b76e79 52%, #9a7bc6 100%);
+  --btn-bg-hover: linear-gradient(135deg, #efbac0 0%, #c47c87 52%, #a98ad0 100%);
+  --btn-radius: 999px;
+  --btn-shadow: 0 6px 16px rgba(183, 110, 121, 0.32);
+  --bg-image: linear-gradient(180deg, #fff1f5 0%, #f8f0ff 100%);
+  --hero-bg: radial-gradient(ellipse 70% 90% at 50% -10%, rgba(183, 110, 121, 0.42), rgba(142, 107, 191, 0.20) 55%, transparent 80%), linear-gradient(180deg, #ffe9ef, #f3eafd);
+  --topbar-bg: rgba(255, 245, 247, 0.93);
+  --font-display: 'Playfair Display', 'Georgia', 'Times New Roman', serif;
+  --font-body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
+  --heading-weight: 700;
+  --heading-spacing: 0;
+  --heading-transform: none;
+}
+
+/* Men's: black, dark grey and metallic blue; high contrast, bold typography */
+[data-theme="men"] {
+  color-scheme: dark;
+  --canvas: #050505;
+  --surface: #121315;
+  --surface-hi: #1c1e22;
+  --line: rgba(110, 160, 220, 0.38);
+  --line-soft: rgba(110, 160, 220, 0.16);
+  --accent: #5b9bea;
+  --accent-rgb: 91, 155, 234;
+  --glow: #93c3ff;
+  --dim: #3b6aa5;
+  --wash: rgba(91, 155, 234, 0.14);
+  --secondary: #2d3138;
+  --secondary-rgb: 45, 49, 56;
+  --ivory: #ffffff;
+  --warm: #c6cdd8;
+  --muted: #818a98;
+  --on-accent: #04101f;
+  --on-image: #ffffff;
+  --on-image-soft: #d3dbe6;
+  --ok: #6fd08c;
+  --ok-wash: rgba(111, 208, 140, 0.14);
+  --bad: #ff6a5e;
+  --bad-wash: rgba(255, 106, 94, 0.14);
+  --forced: #ff9a92;
+  --radius: 6px;
+  --radius-s: 4px;
+  --shadow: 0 2px 0 #000, 0 10px 26px rgba(0, 0, 0, 0.65);
+  --btn-bg: linear-gradient(180deg, #9ccaff 0%, #5b9bea 55%, #3d73bd 100%);
+  --btn-bg-hover: linear-gradient(180deg, #b4d7ff 0%, #74aef5 55%, #4a82cf 100%);
+  --btn-radius: 6px;
+  --btn-shadow: 0 2px 0 #1b3a66;
+  --bg-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.028) 0 2px, transparent 2px 7px);
+  --hero-bg: radial-gradient(ellipse 65% 85% at 50% -10%, rgba(91, 155, 234, 0.38), rgba(40, 60, 90, 0.18) 50%, transparent 78%), linear-gradient(180deg, #0c0e12, #050505);
+  --topbar-bg: rgba(5, 5, 5, 0.95);
+  --font-display: 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
+  --heading-weight: 800;
+  --heading-spacing: 0.03em;
+  --heading-transform: uppercase;
+}
+
+/* Halloween: pumpkin orange, black and dark purple with glowing accents, a faint bats-pumpkins-moon pattern and a spooky heading font */
+[data-theme="halloween"] {
+  color-scheme: dark;
+  --canvas: #0c0610;
+  --surface: #1a0f26;
+  --surface-hi: #26163a;
+  --line: rgba(255, 122, 26, 0.45);
+  --line-soft: rgba(155, 93, 229, 0.25);
+  --accent: #ff7a1a;
+  --accent-rgb: 255, 122, 26;
+  --glow: #ffa044;
+  --dim: #b4560f;
+  --wash: rgba(255, 122, 26, 0.14);
+  --secondary: #9b5de5;
+  --secondary-rgb: 155, 93, 229;
+  --ivory: #fdf1e3;
+  --warm: #cdb8d9;
+  --muted: #8d7a9e;
+  --on-accent: #1a0900;
+  --on-image: #ffffff;
+  --on-image-soft: #e6d6ee;
+  --ok: #8ee06b;
+  --ok-wash: rgba(142, 224, 107, 0.14);
+  --bad: #ff6b81;
+  --bad-wash: rgba(255, 107, 129, 0.15);
+  --forced: #ff9db0;
+  --radius: 14px;
+  --radius-s: 8px;
+  --shadow: 0 0 0 1px rgba(155, 93, 229, 0.12), 0 8px 24px rgba(0, 0, 0, 0.55);
+  --btn-bg: linear-gradient(135deg, #ff9a3d, #ff6a00);
+  --btn-bg-hover: linear-gradient(135deg, #ffb25e, #ff7f1f);
+  --btn-radius: 999px;
+  --btn-shadow: 0 0 12px rgba(255, 122, 26, 0.4);
+  --bg-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22260%22 height=%22260%22 viewBox=%220 0 260 260%22%3E %3Cg fill=%22none%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E %3C%21-- moon --%3E %3Cpath d=%22M52 34a22 22 0 1 0 22 30a17 17 0 1 1 -22 -30z%22 fill=%22%23ffb347%22 fill-opacity=%22.10%22 stroke=%22%23ffb347%22 stroke-opacity=%22.16%22 stroke-width=%221.4%22/%3E %3C%21-- bat 1 --%3E %3Cpath d=%22M168 52c-8-10-18-9-26-3c3 1 6 3 7 6c3-2 6-2 9 1c1-3 4-4 7-2c3-2 6-1 8 2c1-3 4-5 7-6c-8-6-18-7-26 3z%22 fill=%22%239b5de5%22 fill-opacity=%22.16%22 stroke=%22%239b5de5%22 stroke-opacity=%22.22%22 stroke-width=%221.2%22 transform=%22translate%286 -4%29%22/%3E %3C%21-- bat 2 --%3E %3Cpath d=%22M64 168c-6-8-14-7-20-2c2 1 5 2 5 5c2-2 5-2 7 0c1-2 3-3 5-1c2-1 5 0 6 2c1-2 3-4 5-4c-5-4-12-5-18 2z%22 fill=%22%239b5de5%22 fill-opacity=%22.14%22 stroke=%22%239b5de5%22 stroke-opacity=%22.2%22 stroke-width=%221.1%22 transform=%22translate%284 0%29%22/%3E %3C%21-- pumpkin --%3E %3Cg transform=%22translate%28176 170%29%22%3E%3Cellipse cx=%220%22 cy=%220%22 rx=%2224%22 ry=%2219%22 fill=%22%23ff7a1a%22 fill-opacity=%22.10%22 stroke=%22%23ff7a1a%22 stroke-opacity=%22.22%22 stroke-width=%221.4%22/%3E %3Cpath d=%22M-9-18c-4 10-4 26 0 36M9-18c4 10 4 26 0 36M0-19v38%22 stroke=%22%23ff7a1a%22 stroke-opacity=%22.15%22 stroke-width=%221.1%22/%3E %3Cpath d=%22M-2-19c0-6 2-9 6-11%22 stroke=%22%237bd36b%22 stroke-opacity=%22.25%22 stroke-width=%222%22/%3E %3Cpath d=%22M-11-3l5 5l-9 0zM11-3l-5 5l9 0zM-9 8q9 7 18 0%22 fill=%22%23ffb347%22 fill-opacity=%22.14%22 stroke=%22%23ffb347%22 stroke-opacity=%22.2%22 stroke-width=%221%22/%3E%3C/g%3E %3C%21-- stars / webs --%3E %3Cpath d=%22M120 120l2 5l5 1l-4 4l1 5l-4-3l-5 2l2-5l-3-4l5 0z%22 fill=%22%23ffb347%22 fill-opacity=%22.12%22/%3E %3Cpath d=%22M0 0c20 4 36 18 42 40M0 0c8 14 12 30 10 48M0 0c-2 0 0 0 0 0%22 stroke=%22%23cdb8d9%22 stroke-opacity=%22.10%22 stroke-width=%221%22/%3E %3Cpath d=%22M10 20c10 4 18 12 22 22M20 8c4 8 6 18 5 28%22 stroke=%22%23cdb8d9%22 stroke-opacity=%22.08%22 stroke-width=%221%22/%3E %3Ccircle cx=%22230%22 cy=%2240%22 r=%221.6%22 fill=%22%23ffb347%22 fill-opacity=%22.25%22/%3E%3Ccircle cx=%2224%22 cy=%22226%22 r=%221.6%22 fill=%22%23ffb347%22 fill-opacity=%22.2%22/%3E%3Ccircle cx=%22120%22 cy=%22236%22 r=%221.3%22 fill=%22%23ff7a1a%22 fill-opacity=%22.2%22/%3E%3Ccircle cx=%22240%22 cy=%22120%22 r=%221.3%22 fill=%22%239b5de5%22 fill-opacity=%22.3%22/%3E %3C/g%3E%3C/svg%3E"), radial-gradient(ellipse 70% 40% at 50% 0%, rgba(155, 93, 229, 0.20), transparent 70%);
+  --hero-bg: radial-gradient(ellipse 65% 85% at 50% -10%, rgba(255, 122, 26, 0.50), rgba(110, 50, 170, 0.28) 55%, transparent 78%), linear-gradient(180deg, #1a0b26, #0c0610);
+  --topbar-bg: rgba(12, 6, 16, 0.94);
+  --font-display: 'Creepster', 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
+  --heading-weight: 400;
+  --heading-spacing: 0.05em;
+  --heading-transform: none;
+}
+:root[data-theme="halloween"] .btn:hover, :root[data-theme="halloween"] button.btn:focus-visible, :root[data-theme="halloween"] .gal-btn:hover { box-shadow: 0 0 22px rgba(255, 122, 26, 0.75), 0 0 6px rgba(255, 160, 68, 0.9); transform: translateY(-1px); }
+:root[data-theme="halloween"] h1, :root[data-theme="halloween"] .wordmark { text-shadow: 0 0 16px rgba(255, 122, 26, 0.55); }
+:root[data-theme="halloween"] .card { border-color: rgba(155, 93, 229, 0.3); }
+:root[data-theme="halloween"] .nav a[aria-current="page"] { box-shadow: 0 0 14px rgba(255, 122, 26, 0.45); }
+:root[data-theme="halloween"] .stat b, :root[data-theme="halloween"] .match .score, :root[data-theme="halloween"] .avatar { font-family: var(--font-body); font-weight: 800; }
+
+
+/* ===== v26s: Halloween (Scary Edition): dark red + black, bloody textures, skeletons ===== */
+[data-theme="halloween-scary"] {
+  color-scheme: dark;
+  --canvas: #070304;
+  --surface: #150709;
+  --surface-hi: #220a0d;
+  --line: rgba(190, 18, 24, 0.55);
+  --line-soft: rgba(201, 184, 160, 0.16);
+  --accent: #e0141c;
+  --accent-rgb: 224, 20, 28;
+  --glow: #ff3b3b;
+  --dim: #7d0a0f;
+  --wash: rgba(224, 20, 28, 0.16);
+  --secondary: #c9b8a0;
+  --secondary-rgb: 201, 184, 160;
+  --ivory: #f1e7d6;
+  --warm: #c9b8a0;
+  --muted: #8f7d70;
+  --on-accent: #fff4ea;
+  --on-image: #ffffff;
+  --on-image-soft: #e8d8c4;
+  --ok: #9ad46a;
+  --ok-wash: rgba(154, 212, 106, 0.14);
+  --bad: #ff5a5f;
+  --bad-wash: rgba(255, 90, 95, 0.16);
+  --forced: #ff9aa0;
+  --radius: 10px;
+  --radius-s: 6px;
+  --shadow: 0 0 0 1px rgba(190, 18, 24, 0.22), 0 10px 30px rgba(0, 0, 0, 0.75);
+  --btn-bg: radial-gradient(circle at 18% 112%, #3d0003 0 7px, transparent 8px), radial-gradient(circle at 74% 118%, #3d0003 0 9px, transparent 10px), linear-gradient(180deg, #d4161d, #7d070c);
+  --btn-bg-hover: radial-gradient(circle at 18% 112%, #3d0003 0 7px, transparent 8px), radial-gradient(circle at 74% 118%, #3d0003 0 9px, transparent 10px), linear-gradient(180deg, #f02a30, #98090f);
+  --btn-radius: 8px;
+  --btn-shadow: 0 0 14px rgba(224, 20, 28, 0.5), inset 0 -3px 0 rgba(0, 0, 0, 0.35);
+  --bg-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22340%22 height=%22340%22 viewBox=%220 0 340 340%22%3E %3Cg fill=%22none%22 stroke=%22%238a0f12%22 stroke-opacity=%220.28%22 stroke-width=%222.2%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E %3Cg transform=%22translate(60 70)%22%3E%3Cpath d=%22M-22 4c-8-6-10-26 0-36c10-10 34-10 44 0c10 10 8 30 0 36v12h-8v8h-28v-8h-8z%22/%3E%3Ccircle cx=%22-9%22 cy=%22-10%22 r=%226%22/%3E%3Ccircle cx=%229%22 cy=%22-10%22 r=%226%22/%3E%3Cpath d=%22M-3 2l3 6l3-6M-10 20v-6M-3 20v-6M3 20v-6M10 20v-6%22/%3E%3C/g%3E %3Cg transform=%22translate(250 220) rotate(-18)%22%3E%3Cpath d=%22M-26 -14l52 28M26 -14l-52 28%22/%3E%3Ccircle cx=%22-29%22 cy=%22-17%22 r=%224%22/%3E%3Ccircle cx=%22-24%22 cy=%22-20%22 r=%224%22/%3E%3Ccircle cx=%2229%22 cy=%22-17%22 r=%224%22/%3E%3Ccircle cx=%2224%22 cy=%22-20%22 r=%224%22/%3E%3Ccircle cx=%22-29%22 cy=%2217%22 r=%224%22/%3E%3Ccircle cx=%22-24%22 cy=%2220%22 r=%224%22/%3E%3Ccircle cx=%2229%22 cy=%2217%22 r=%224%22/%3E%3Ccircle cx=%2224%22 cy=%2220%22 r=%224%22/%3E%3C/g%3E %3Cg transform=%22translate(180 90)%22%3E%3Cpath d=%22M0 -26v52M-10 -16h20M-12 -6h24M-11 4h22M-9 14h18%22/%3E%3Cpath d=%22M0 26c-6 0-10 4-10 8%22/%3E%3C/g%3E %3C/g%3E %3Cg fill=%22%237a0b0e%22 fill-opacity=%220.35%22%3E%3Ccircle cx=%22120%22 cy=%22250%22 r=%227%22/%3E%3Ccircle cx=%22136%22 cy=%22262%22 r=%223.5%22/%3E%3Ccircle cx=%22108%22 cy=%22266%22 r=%222.5%22/%3E%3Cpath d=%22M300 40c4 10 12 12 10 22c-2 8-14 6-14-4c0-8 4-10 4-18z%22/%3E%3Ccircle cx=%2230%22 cy=%22300%22 r=%225%22/%3E%3Ccircle cx=%2244%22 cy=%22310%22 r=%222.5%22/%3E%3C/g%3E %3C/svg%3E");
+  --hero-bg: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22400%22 height=%2260%22 viewBox=%220 0 400 60%22 preserveAspectRatio=%22none%22%3E%3Cpath d=%22M0 0h400v12c-8 0-8 10-14 10s-6-6-12-6s-6 22-14 22s-8-24-14-24s-6 8-12 8s-6-14-14-14s-8 30-16 30s-8-34-14-34s-6 10-12 10s-6-16-14-16s-8 26-16 26s-8-18-14-18s-6 12-12 12s-6-20-14-20s-8 36-16 36s-8-30-14-30s-6 10-12 10s-6-12-14-12s-8 24-14 24s-6-22-12-22s-6 12-14 12z%22 fill=%22%23a1090f%22/%3E%3C/svg%3E") top center / 100% 46px no-repeat, radial-gradient(ellipse 70% 90% at 50% -12%, rgba(224, 20, 28, 0.55), rgba(70, 0, 6, 0.4) 55%, transparent 80%), linear-gradient(180deg, #1a0407, #070304);
+  --topbar-bg: rgba(9, 3, 4, 0.95);
+  --font-display: 'Creepster', 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
+  --heading-weight: 400;
+  --heading-spacing: 0.06em;
+  --heading-transform: none;
+}
+:root[data-theme="halloween-scary"] body { background-attachment: fixed; }
+/* a skeleton keeps watch in the corner, and the top bar bleeds */
+:root[data-theme="halloween-scary"] body::after { content: ""; position: fixed; right: 6px; bottom: 56px; width: 84px; height: 98px; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22120%22 height=%22140%22 viewBox=%22-30 -42 60 70%22 fill=%22none%22 stroke=%22%23c9b8a0%22 stroke-opacity=%220.5%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M-22 4c-8-6-10-26 0-36c10-10 34-10 44 0c10 10 8 30 0 36v12h-8v8h-28v-8h-8z%22/%3E%3Ccircle cx=%22-9%22 cy=%22-10%22 r=%226%22 fill=%22%23120405%22/%3E%3Ccircle cx=%229%22 cy=%22-10%22 r=%226%22 fill=%22%23120405%22/%3E%3Cpath d=%22M-3 2l3 6l3-6M-10 22v-8M-3 22v-8M3 22v-8M10 22v-8%22/%3E%3C/svg%3E") center / contain no-repeat; pointer-events: none; z-index: 0; opacity: 0.9; }
+:root[data-theme="halloween-scary"] .topbar { border-bottom: 2px solid #8a0a10; box-shadow: 0 6px 0 -3px #4a0509, 0 8px 18px rgba(224, 20, 28, 0.35); }
+:root[data-theme="halloween-scary"] .topbar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 22px; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22400%22 height=%2260%22 viewBox=%220 0 400 60%22 preserveAspectRatio=%22none%22%3E%3Cpath d=%22M0 0h400v12c-8 0-8 10-14 10s-6-6-12-6s-6 22-14 22s-8-24-14-24s-6 8-12 8s-6-14-14-14s-8 30-16 30s-8-34-14-34s-6 10-12 10s-6-16-14-16s-8 26-16 26s-8-18-14-18s-6 12-12 12s-6-20-14-20s-8 36-16 36s-8-30-14-30s-6 10-12 10s-6-12-14-12s-8 24-14 24s-6-22-12-22s-6 12-14 12z%22 fill=%22%23a1090f%22/%3E%3C/svg%3E") top center / 100% 100% no-repeat; pointer-events: none; opacity: 0.9; }
+:root[data-theme="halloween-scary"] h1, :root[data-theme="halloween-scary"] h2, :root[data-theme="halloween-scary"] .wordmark { color: #ff2a2f; text-shadow: 0 0 14px rgba(224, 20, 28, 0.7), 0 3px 0 #3d0003; }
+:root[data-theme="halloween-scary"] h3 { color: var(--ivory); }
+:root[data-theme="halloween-scary"] .card { border-color: rgba(190, 18, 24, 0.4); background-image: linear-gradient(180deg, rgba(224, 20, 28, 0.07), transparent 40px); }
+:root[data-theme="halloween-scary"] .btn { border: 1px solid #5c0509; text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6); letter-spacing: 0.03em; }
+:root[data-theme="halloween-scary"] .btn:hover, :root[data-theme="halloween-scary"] button.btn:focus-visible { box-shadow: 0 0 26px rgba(255, 40, 40, 0.8), 0 0 6px rgba(255, 90, 90, 0.9); transform: translateY(-1px); }
+:root[data-theme="halloween-scary"] .btn.ghost { background: transparent; color: #ff4a4f; border-color: rgba(224, 20, 28, 0.6); box-shadow: none; text-shadow: none; }
+:root[data-theme="halloween-scary"] .nav a[aria-current="page"] { box-shadow: 0 0 14px rgba(224, 20, 28, 0.6); }
+/* scoreboard */
+:root[data-theme="halloween-scary"] .match .score, :root[data-theme="halloween-scary"] .score-stack .ss-score, :root[data-theme="halloween-scary"] .stat b { font-family: var(--font-display); color: #ff2a2f; text-shadow: 0 0 10px rgba(224, 20, 28, 0.8), 0 2px 0 #2a0003; letter-spacing: 0.04em; font-weight: 400; }
+:root[data-theme="halloween-scary"] .score-stack .input, :root[data-theme="halloween-scary"] .editor .num { background: #0b0203; color: #ff4a4f; border: 2px solid #8a0a10; box-shadow: inset 0 0 12px rgba(224, 20, 28, 0.35); font-family: var(--font-display); }
+:root[data-theme="halloween-scary"] .match { border-color: rgba(190, 18, 24, 0.45); background: linear-gradient(180deg, #1a070a, #0d0405); }
+/* group tables */
+:root[data-theme="halloween-scary"] .summary-table, :root[data-theme="halloween-scary"] .lg-table, :root[data-theme="halloween-scary"] table { border-color: rgba(190, 18, 24, 0.4); }
+:root[data-theme="halloween-scary"] th { background: linear-gradient(180deg, #3a0409, #1d0407); color: #ffd6c9; border-bottom: 2px solid #b0121a; font-family: var(--font-display); letter-spacing: 0.06em; font-weight: 400; }
+:root[data-theme="halloween-scary"] td { border-bottom: 1px solid rgba(201, 184, 160, 0.12); }
+:root[data-theme="halloween-scary"] tbody tr:nth-child(odd) td { background: rgba(224, 20, 28, 0.05); }
+/* live match screens */
+:root[data-theme="halloween-scary"] .lg-tab { border-color: rgba(190, 18, 24, 0.45); background: #12060a; color: var(--warm); }
+:root[data-theme="halloween-scary"] .lg-tab.on { background: linear-gradient(180deg, #c7121a, #6e060b); color: #fff4ea; border-color: #ff3b3b; box-shadow: 0 0 14px rgba(224, 20, 28, 0.55); }
+:root[data-theme="halloween-scary"] .lg-tab.live { box-shadow: 0 0 12px rgba(255, 40, 40, 0.7); animation: scary-pulse 1.6s ease-in-out infinite; }
+:root[data-theme="halloween-scary"] .is-live, :root[data-theme="halloween-scary"] .match.live { border-color: #ff2a2f; box-shadow: 0 0 22px rgba(224, 20, 28, 0.55); }
+:root[data-theme="halloween-scary"] .blink { background: #ff2a2f; box-shadow: 0 0 10px #ff2a2f; }
+:root[data-theme="halloween-scary"] .round-card { border-color: rgba(190, 18, 24, 0.45); }
+:root[data-theme="halloween-scary"] .live-note { color: #ff7a7e; }
+@keyframes scary-pulse { 0%, 100% { box-shadow: 0 0 8px rgba(224, 20, 28, 0.5); } 50% { box-shadow: 0 0 20px rgba(255, 50, 50, 0.95); } }
+@media (prefers-reduced-motion: reduce) { :root[data-theme="halloween-scary"] .lg-tab.live { animation: none; } }
+@media (max-width: 640px) { :root[data-theme="halloween-scary"] body::after { width: 56px; height: 66px; bottom: 64px; opacity: 0.7; } }
+
+/* v26o: group stars (same in every theme) */
+:root { --star-green: #2ecc71; --star-yellow: #f2c230; }
+
+/* UAE:BEGIN (generated by tools/build-uae-theme.js) ===== UAE National Day v2: flag colours + gold, flag wave, falcon, skyline, sand gradient ===== */
+[data-theme="uae-national-day"] {
+  color-scheme: dark;
+  --canvas: #070908;
+  --surface: #0f1511;
+  --surface-hi: #18211b;
+  --line: rgba(212, 175, 55, 0.55);
+  --line-soft: rgba(212, 175, 55, 0.22);
+  --accent: #1fbf62;
+  --accent-rgb: 31, 191, 98;
+  --glow: #4be08c;
+  --dim: #00843d;
+  --wash: rgba(0, 132, 61, 0.2);
+  --secondary: #e4002b;
+  --secondary-rgb: 228, 0, 43;
+  --gold: #d4af37;
+  --gold-hi: #f1d77a;
+  --sand: #c9a25b;
+  --ivory: #ffffff;
+  --warm: #e3e8e4;
+  --muted: #9aa69e;
+  --on-accent: #ffffff;
+  --on-image: #ffffff;
+  --on-image-soft: #eef2ef;
+  --ok: #4be08c;
+  --ok-wash: rgba(75, 224, 140, 0.16);
+  --bad: #ff5a6e;
+  --bad-wash: rgba(228, 0, 43, 0.2);
+  --forced: #ff8b98;
+  --radius: 14px;
+  --radius-s: 9px;
+  --shadow: 0 0 0 1px rgba(212, 175, 55, 0.14), 0 12px 30px rgba(0, 0, 0, 0.6);
+  --btn-bg: linear-gradient(135deg, #17b25a 0%, #00843d 55%, #006b31 100%);
+  --btn-bg-hover: linear-gradient(135deg, #2dd073, #009447);
+  --btn-radius: 11px;
+  --btn-shadow: inset 5px 0 0 #e4002b, 0 0 0 1px rgba(212, 175, 55, 0.7), 0 6px 18px rgba(0, 132, 61, 0.4);
+  --bg-image: radial-gradient(circle at 1px 1px, rgba(212, 175, 55, 0.06) 1px, transparent 1.6px) 0 0 / 24px 24px;
+  --hero-bg: radial-gradient(ellipse 55% 90% at 88% -15%, rgba(228, 0, 43, 0.34), transparent 70%), radial-gradient(ellipse 65% 90% at 12% -15%, rgba(0, 132, 61, 0.44), transparent 72%), linear-gradient(180deg, #0e1511 0%, #070908 70%, rgba(201, 162, 91, 0.16) 100%);
+  --topbar-bg: rgba(7, 9, 8, 0.95);
+  --font-display: 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
+  --font-body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
+  --heading-weight: 800;
+  --heading-spacing: 0.02em;
+  --heading-transform: none;
+  --uae-flag: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%22-6%20-4%20252%20144%22%20width%3D%22252%22%20height%3D%22144%22%3E%3Cg%20transform%3D%22translate(6%200)%22%3E%3Cpolygon%20points%3D%220.0%2C14.0%204.6%2C15.3%204.6%2C127.3%200.0%2C126.0%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%220.0%2C14.0%204.6%2C15.3%204.6%2C127.3%200.0%2C126.0%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.28%22%2F%3E%3Cpolygon%20points%3D%224.0%2C15.1%208.6%2C16.4%208.6%2C128.4%204.0%2C127.1%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%224.0%2C15.1%208.6%2C16.4%208.6%2C128.4%204.0%2C127.1%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.28%22%2F%3E%3Cpolygon%20points%3D%228.0%2C16.2%2012.6%2C17.5%2012.6%2C129.5%208.0%2C128.2%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%228.0%2C16.2%2012.6%2C17.5%2012.6%2C129.5%208.0%2C128.2%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.27%22%2F%3E%3Cpolygon%20points%3D%2212.0%2C17.3%2016.6%2C18.5%2016.6%2C130.5%2012.0%2C129.3%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%2212.0%2C17.3%2016.6%2C18.5%2016.6%2C130.5%2012.0%2C129.3%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.26%22%2F%3E%3Cpolygon%20points%3D%2216.0%2C18.3%2020.6%2C19.4%2020.6%2C131.4%2016.0%2C130.3%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%2216.0%2C18.3%2020.6%2C19.4%2020.6%2C131.4%2016.0%2C130.3%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.25%22%2F%3E%3Cpolygon%20points%3D%2220.0%2C19.3%2024.6%2C20.3%2024.6%2C132.3%2020.0%2C131.3%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%2220.0%2C19.3%2024.6%2C20.3%2024.6%2C132.3%2020.0%2C131.3%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.23%22%2F%3E%3Cpolygon%20points%3D%2224.0%2C20.2%2028.6%2C21.0%2028.6%2C133.0%2024.0%2C132.2%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%2224.0%2C20.2%2028.6%2C21.0%2028.6%2C133.0%2024.0%2C132.2%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.20%22%2F%3E%3Cpolygon%20points%3D%2228.0%2C20.9%2032.6%2C21.7%2032.6%2C133.7%2028.0%2C132.9%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%2228.0%2C20.9%2032.6%2C21.7%2032.6%2C133.7%2028.0%2C132.9%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.18%22%2F%3E%3Cpolygon%20points%3D%2232.0%2C21.6%2036.6%2C22.2%2036.6%2C134.2%2032.0%2C133.6%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%2232.0%2C21.6%2036.6%2C22.2%2036.6%2C134.2%2032.0%2C133.6%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.15%22%2F%3E%3Cpolygon%20points%3D%2236.0%2C22.1%2040.6%2C22.6%2040.6%2C134.6%2036.0%2C134.1%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%2236.0%2C22.1%2040.6%2C22.6%2040.6%2C134.6%2036.0%2C134.1%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.12%22%2F%3E%3Cpolygon%20points%3D%2240.0%2C22.6%2044.6%2C22.9%2044.6%2C134.9%2040.0%2C134.6%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%2240.0%2C22.6%2044.6%2C22.9%2044.6%2C134.9%2040.0%2C134.6%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.09%22%2F%3E%3Cpolygon%20points%3D%2244.0%2C22.8%2048.6%2C23.0%2048.6%2C135.0%2044.0%2C134.8%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%2244.0%2C22.8%2048.6%2C23.0%2048.6%2C135.0%2044.0%2C134.8%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.05%22%2F%3E%3Cpolygon%20points%3D%2248.0%2C23.0%2052.6%2C23.0%2052.6%2C135.0%2048.0%2C135.0%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%2248.0%2C23.0%2052.6%2C23.0%2052.6%2C135.0%2048.0%2C135.0%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.02%22%2F%3E%3Cpolygon%20points%3D%2252.0%2C23.0%2056.6%2C22.8%2056.6%2C134.8%2052.0%2C135.0%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%2252.0%2C23.0%2056.6%2C22.8%2056.6%2C134.8%2052.0%2C135.0%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.02%22%2F%3E%3Cpolygon%20points%3D%2256.0%2C22.8%2060.6%2C22.5%2060.6%2C134.5%2056.0%2C134.8%22%20fill%3D%22%23E4002B%22%2F%3E%3Cpolygon%20points%3D%2256.0%2C22.8%2060.6%2C22.5%2060.6%2C134.5%2056.0%2C134.8%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.05%22%2F%3E%3Cpolygon%20points%3D%2260.0%2C22.6%2064.6%2C22.1%2064.6%2C59.4%2060.0%2C59.9%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%2260.0%2C59.9%2064.6%2C59.4%2064.6%2C96.7%2060.0%2C97.2%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%2260.0%2C97.2%2064.6%2C96.7%2064.6%2C134.1%2060.0%2C134.6%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%2260.0%2C22.6%2064.6%2C22.1%2064.6%2C134.1%2060.0%2C134.6%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.09%22%2F%3E%3Cpolygon%20points%3D%2264.0%2C22.1%2068.6%2C21.5%2068.6%2C58.8%2064.0%2C59.5%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%2264.0%2C59.5%2068.6%2C58.8%2068.6%2C96.2%2064.0%2C96.8%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%2264.0%2C96.8%2068.6%2C96.2%2068.6%2C133.5%2064.0%2C134.1%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%2264.0%2C22.1%2068.6%2C21.5%2068.6%2C133.5%2064.0%2C134.1%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.12%22%2F%3E%3Cpolygon%20points%3D%2268.0%2C21.6%2072.6%2C20.8%2072.6%2C58.2%2068.0%2C58.9%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%2268.0%2C58.9%2072.6%2C58.2%2072.6%2C95.5%2068.0%2C96.3%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%2268.0%2C96.3%2072.6%2C95.5%2072.6%2C132.8%2068.0%2C133.6%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%2268.0%2C21.6%2072.6%2C20.8%2072.6%2C132.8%2068.0%2C133.6%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.15%22%2F%3E%3Cpolygon%20points%3D%2272.0%2C20.9%2076.6%2C20.0%2076.6%2C57.4%2072.0%2C58.3%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%2272.0%2C58.3%2076.6%2C57.4%2076.6%2C94.7%2072.0%2C95.6%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%2272.0%2C95.6%2076.6%2C94.7%2076.6%2C132.0%2072.0%2C132.9%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%2272.0%2C20.9%2076.6%2C20.0%2076.6%2C132.0%2072.0%2C132.9%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.18%22%2F%3E%3Cpolygon%20points%3D%2276.0%2C20.2%2080.6%2C19.2%2080.6%2C56.5%2076.0%2C57.5%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%2276.0%2C57.5%2080.6%2C56.5%2080.6%2C93.8%2076.0%2C94.8%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%2276.0%2C94.8%2080.6%2C93.8%2080.6%2C131.2%2076.0%2C132.2%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%2276.0%2C20.2%2080.6%2C19.2%2080.6%2C131.2%2076.0%2C132.2%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.20%22%2F%3E%3Cpolygon%20points%3D%2280.0%2C19.3%2084.6%2C18.2%2084.6%2C55.5%2080.0%2C56.6%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%2280.0%2C56.6%2084.6%2C55.5%2084.6%2C92.9%2080.0%2C94.0%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%2280.0%2C94.0%2084.6%2C92.9%2084.6%2C130.2%2080.0%2C131.3%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%2280.0%2C19.3%2084.6%2C18.2%2084.6%2C130.2%2080.0%2C131.3%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.23%22%2F%3E%3Cpolygon%20points%3D%2284.0%2C18.3%2088.6%2C17.2%2088.6%2C54.5%2084.0%2C55.7%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%2284.0%2C55.7%2088.6%2C54.5%2088.6%2C91.8%2084.0%2C93.0%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%2284.0%2C93.0%2088.6%2C91.8%2088.6%2C129.2%2084.0%2C130.3%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%2284.0%2C18.3%2088.6%2C17.2%2088.6%2C129.2%2084.0%2C130.3%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.25%22%2F%3E%3Cpolygon%20points%3D%2288.0%2C17.3%2092.6%2C16.1%2092.6%2C53.4%2088.0%2C54.6%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%2288.0%2C54.6%2092.6%2C53.4%2092.6%2C90.7%2088.0%2C92.0%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%2288.0%2C92.0%2092.6%2C90.7%2092.6%2C128.1%2088.0%2C129.3%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%2288.0%2C17.3%2092.6%2C16.1%2092.6%2C128.1%2088.0%2C129.3%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.26%22%2F%3E%3Cpolygon%20points%3D%2292.0%2C16.2%2096.6%2C15.0%2096.6%2C52.3%2092.0%2C53.6%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%2292.0%2C53.6%2096.6%2C52.3%2096.6%2C89.6%2092.0%2C90.9%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%2292.0%2C90.9%2096.6%2C89.6%2096.6%2C127.0%2092.0%2C128.2%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%2292.0%2C16.2%2096.6%2C15.0%2096.6%2C127.0%2092.0%2C128.2%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.27%22%2F%3E%3Cpolygon%20points%3D%2296.0%2C15.1%20100.6%2C13.8%20100.6%2C51.2%2096.0%2C52.5%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%2296.0%2C52.5%20100.6%2C51.2%20100.6%2C88.5%2096.0%2C89.8%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%2296.0%2C89.8%20100.6%2C88.5%20100.6%2C125.8%2096.0%2C127.1%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%2296.0%2C15.1%20100.6%2C13.8%20100.6%2C125.8%2096.0%2C127.1%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.28%22%2F%3E%3Cpolygon%20points%3D%22100.0%2C14.0%20104.6%2C12.7%20104.6%2C50.0%20100.0%2C51.3%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22100.0%2C51.3%20104.6%2C50.0%20104.6%2C87.4%20100.0%2C88.7%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22100.0%2C88.7%20104.6%2C87.4%20104.6%2C124.7%20100.0%2C126.0%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22100.0%2C14.0%20104.6%2C12.7%20104.6%2C124.7%20100.0%2C126.0%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.28%22%2F%3E%3Cpolygon%20points%3D%22104.0%2C12.9%20108.6%2C11.6%20108.6%2C48.9%20104.0%2C50.2%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22104.0%2C50.2%20108.6%2C48.9%20108.6%2C86.3%20104.0%2C87.5%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22104.0%2C87.5%20108.6%2C86.3%20108.6%2C123.6%20104.0%2C124.9%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22104.0%2C12.9%20108.6%2C11.6%20108.6%2C123.6%20104.0%2C124.9%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.28%22%2F%3E%3Cpolygon%20points%3D%22108.0%2C11.8%20112.6%2C10.5%20112.6%2C47.9%20108.0%2C49.1%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22108.0%2C49.1%20112.6%2C47.9%20112.6%2C85.2%20108.0%2C86.4%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22108.0%2C86.4%20112.6%2C85.2%20112.6%2C122.5%20108.0%2C123.8%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22108.0%2C11.8%20112.6%2C10.5%20112.6%2C122.5%20108.0%2C123.8%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.27%22%2F%3E%3Cpolygon%20points%3D%22112.0%2C10.7%20116.6%2C9.5%20116.6%2C46.8%20112.0%2C48.0%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22112.0%2C48.0%20116.6%2C46.8%20116.6%2C84.2%20112.0%2C85.4%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22112.0%2C85.4%20116.6%2C84.2%20116.6%2C121.5%20112.0%2C122.7%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22112.0%2C10.7%20116.6%2C9.5%20116.6%2C121.5%20112.0%2C122.7%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.26%22%2F%3E%3Cpolygon%20points%3D%22116.0%2C9.7%20120.6%2C8.6%20120.6%2C45.9%20116.0%2C47.0%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22116.0%2C47.0%20120.6%2C45.9%20120.6%2C83.2%20116.0%2C84.3%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22116.0%2C84.3%20120.6%2C83.2%20120.6%2C120.6%20116.0%2C121.7%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22116.0%2C9.7%20120.6%2C8.6%20120.6%2C120.6%20116.0%2C121.7%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.25%22%2F%3E%3Cpolygon%20points%3D%22120.0%2C8.7%20124.6%2C7.7%20124.6%2C45.0%20120.0%2C46.0%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22120.0%2C46.0%20124.6%2C45.0%20124.6%2C82.4%20120.0%2C83.4%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22120.0%2C83.4%20124.6%2C82.4%20124.6%2C119.7%20120.0%2C120.7%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22120.0%2C8.7%20124.6%2C7.7%20124.6%2C119.7%20120.0%2C120.7%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.23%22%2F%3E%3Cpolygon%20points%3D%22124.0%2C7.8%20128.6%2C7.0%20128.6%2C44.3%20124.0%2C45.2%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22124.0%2C45.2%20128.6%2C44.3%20128.6%2C81.6%20124.0%2C82.5%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22124.0%2C82.5%20128.6%2C81.6%20128.6%2C119.0%20124.0%2C119.8%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22124.0%2C7.8%20128.6%2C7.0%20128.6%2C119.0%20124.0%2C119.8%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.20%22%2F%3E%3Cpolygon%20points%3D%22128.0%2C7.1%20132.6%2C6.3%20132.6%2C43.6%20128.0%2C44.4%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22128.0%2C44.4%20132.6%2C43.6%20132.6%2C81.0%20128.0%2C81.7%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22128.0%2C81.7%20132.6%2C81.0%20132.6%2C118.3%20128.0%2C119.1%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22128.0%2C7.1%20132.6%2C6.3%20132.6%2C118.3%20128.0%2C119.1%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.18%22%2F%3E%3Cpolygon%20points%3D%22132.0%2C6.4%20136.6%2C5.8%20136.6%2C43.1%20132.0%2C43.7%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22132.0%2C43.7%20136.6%2C43.1%20136.6%2C80.5%20132.0%2C81.1%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22132.0%2C81.1%20136.6%2C80.5%20136.6%2C117.8%20132.0%2C118.4%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22132.0%2C6.4%20136.6%2C5.8%20136.6%2C117.8%20132.0%2C118.4%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.15%22%2F%3E%3Cpolygon%20points%3D%22136.0%2C5.9%20140.6%2C5.4%20140.6%2C42.7%20136.0%2C43.2%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22136.0%2C43.2%20140.6%2C42.7%20140.6%2C80.1%20136.0%2C80.5%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22136.0%2C80.5%20140.6%2C80.1%20140.6%2C117.4%20136.0%2C117.9%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22136.0%2C5.9%20140.6%2C5.4%20140.6%2C117.4%20136.0%2C117.9%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.12%22%2F%3E%3Cpolygon%20points%3D%22140.0%2C5.4%20144.6%2C5.1%20144.6%2C42.5%20140.0%2C42.8%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22140.0%2C42.8%20144.6%2C42.5%20144.6%2C79.8%20140.0%2C80.1%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22140.0%2C80.1%20144.6%2C79.8%20144.6%2C117.1%20140.0%2C117.4%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22140.0%2C5.4%20144.6%2C5.1%20144.6%2C117.1%20140.0%2C117.4%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.09%22%2F%3E%3Cpolygon%20points%3D%22144.0%2C5.2%20148.6%2C5.0%20148.6%2C42.3%20144.0%2C42.5%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22144.0%2C42.5%20148.6%2C42.3%20148.6%2C79.7%20144.0%2C79.8%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22144.0%2C79.8%20148.6%2C79.7%20148.6%2C117.0%20144.0%2C117.2%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22144.0%2C5.2%20148.6%2C5.0%20148.6%2C117.0%20144.0%2C117.2%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.05%22%2F%3E%3Cpolygon%20points%3D%22148.0%2C5.0%20152.6%2C5.0%20152.6%2C42.4%20148.0%2C42.4%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22148.0%2C42.4%20152.6%2C42.4%20152.6%2C79.7%20148.0%2C79.7%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22148.0%2C79.7%20152.6%2C79.7%20152.6%2C117.0%20148.0%2C117.0%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22148.0%2C5.0%20152.6%2C5.0%20152.6%2C117.0%20148.0%2C117.0%22%20fill%3D%22%23fff%22%20fill-opacity%3D%220.02%22%2F%3E%3Cpolygon%20points%3D%22152.0%2C5.0%20156.6%2C5.2%20156.6%2C42.5%20152.0%2C42.4%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22152.0%2C42.4%20156.6%2C42.5%20156.6%2C79.9%20152.0%2C79.7%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22152.0%2C79.7%20156.6%2C79.9%20156.6%2C117.2%20152.0%2C117.0%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22152.0%2C5.0%20156.6%2C5.2%20156.6%2C117.2%20152.0%2C117.0%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.02%22%2F%3E%3Cpolygon%20points%3D%22156.0%2C5.2%20160.6%2C5.5%20160.6%2C42.8%20156.0%2C42.5%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22156.0%2C42.5%20160.6%2C42.8%20160.6%2C80.2%20156.0%2C79.8%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22156.0%2C79.8%20160.6%2C80.2%20160.6%2C117.5%20156.0%2C117.2%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22156.0%2C5.2%20160.6%2C5.5%20160.6%2C117.5%20156.0%2C117.2%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.05%22%2F%3E%3Cpolygon%20points%3D%22160.0%2C5.4%20164.6%2C5.9%20164.6%2C43.3%20160.0%2C42.8%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22160.0%2C42.8%20164.6%2C43.3%20164.6%2C80.6%20160.0%2C80.1%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22160.0%2C80.1%20164.6%2C80.6%20164.6%2C117.9%20160.0%2C117.4%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22160.0%2C5.4%20164.6%2C5.9%20164.6%2C117.9%20160.0%2C117.4%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.09%22%2F%3E%3Cpolygon%20points%3D%22164.0%2C5.9%20168.6%2C6.5%20168.6%2C43.8%20164.0%2C43.2%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22164.0%2C43.2%20168.6%2C43.8%20168.6%2C81.2%20164.0%2C80.5%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22164.0%2C80.5%20168.6%2C81.2%20168.6%2C118.5%20164.0%2C117.9%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22164.0%2C5.9%20168.6%2C6.5%20168.6%2C118.5%20164.0%2C117.9%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.12%22%2F%3E%3Cpolygon%20points%3D%22168.0%2C6.4%20172.6%2C7.2%20172.6%2C44.5%20168.0%2C43.7%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22168.0%2C43.7%20172.6%2C44.5%20172.6%2C81.8%20168.0%2C81.1%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22168.0%2C81.1%20172.6%2C81.8%20172.6%2C119.2%20168.0%2C118.4%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22168.0%2C6.4%20172.6%2C7.2%20172.6%2C119.2%20168.0%2C118.4%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.15%22%2F%3E%3Cpolygon%20points%3D%22172.0%2C7.1%20176.6%2C8.0%20176.6%2C45.3%20172.0%2C44.4%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22172.0%2C44.4%20176.6%2C45.3%20176.6%2C82.6%20172.0%2C81.7%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22172.0%2C81.7%20176.6%2C82.6%20176.6%2C120.0%20172.0%2C119.1%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22172.0%2C7.1%20176.6%2C8.0%20176.6%2C120.0%20172.0%2C119.1%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.18%22%2F%3E%3Cpolygon%20points%3D%22176.0%2C7.8%20180.6%2C8.8%20180.6%2C46.2%20176.0%2C45.2%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22176.0%2C45.2%20180.6%2C46.2%20180.6%2C83.5%20176.0%2C82.5%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22176.0%2C82.5%20180.6%2C83.5%20180.6%2C120.8%20176.0%2C119.8%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22176.0%2C7.8%20180.6%2C8.8%20180.6%2C120.8%20176.0%2C119.8%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.20%22%2F%3E%3Cpolygon%20points%3D%22180.0%2C8.7%20184.6%2C9.8%20184.6%2C47.1%20180.0%2C46.0%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22180.0%2C46.0%20184.6%2C47.1%20184.6%2C84.5%20180.0%2C83.4%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22180.0%2C83.4%20184.6%2C84.5%20184.6%2C121.8%20180.0%2C120.7%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22180.0%2C8.7%20184.6%2C9.8%20184.6%2C121.8%20180.0%2C120.7%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.23%22%2F%3E%3Cpolygon%20points%3D%22184.0%2C9.7%20188.6%2C10.8%20188.6%2C48.2%20184.0%2C47.0%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22184.0%2C47.0%20188.6%2C48.2%20188.6%2C85.5%20184.0%2C84.3%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22184.0%2C84.3%20188.6%2C85.5%20188.6%2C122.8%20184.0%2C121.7%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22184.0%2C9.7%20188.6%2C10.8%20188.6%2C122.8%20184.0%2C121.7%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.25%22%2F%3E%3Cpolygon%20points%3D%22188.0%2C10.7%20192.6%2C11.9%20192.6%2C49.3%20188.0%2C48.0%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22188.0%2C48.0%20192.6%2C49.3%20192.6%2C86.6%20188.0%2C85.4%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22188.0%2C85.4%20192.6%2C86.6%20192.6%2C123.9%20188.0%2C122.7%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22188.0%2C10.7%20192.6%2C11.9%20192.6%2C123.9%20188.0%2C122.7%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.26%22%2F%3E%3Cpolygon%20points%3D%22192.0%2C11.8%20196.6%2C13.0%20196.6%2C50.4%20192.0%2C49.1%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22192.0%2C49.1%20196.6%2C50.4%20196.6%2C87.7%20192.0%2C86.4%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22192.0%2C86.4%20196.6%2C87.7%20196.6%2C125.0%20192.0%2C123.8%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22192.0%2C11.8%20196.6%2C13.0%20196.6%2C125.0%20192.0%2C123.8%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.27%22%2F%3E%3Cpolygon%20points%3D%22196.0%2C12.9%20200.6%2C14.2%20200.6%2C51.5%20196.0%2C50.2%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22196.0%2C50.2%20200.6%2C51.5%20200.6%2C88.8%20196.0%2C87.5%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22196.0%2C87.5%20200.6%2C88.8%20200.6%2C126.2%20196.0%2C124.9%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22196.0%2C12.9%20200.6%2C14.2%20200.6%2C126.2%20196.0%2C124.9%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.28%22%2F%3E%3Cpolygon%20points%3D%22200.0%2C14.0%20204.6%2C15.3%20204.6%2C52.6%20200.0%2C51.3%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22200.0%2C51.3%20204.6%2C52.6%20204.6%2C90.0%20200.0%2C88.7%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22200.0%2C88.7%20204.6%2C90.0%20204.6%2C127.3%20200.0%2C126.0%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22200.0%2C14.0%20204.6%2C15.3%20204.6%2C127.3%20200.0%2C126.0%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.28%22%2F%3E%3Cpolygon%20points%3D%22204.0%2C15.1%20208.6%2C16.4%20208.6%2C53.7%20204.0%2C52.5%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22204.0%2C52.5%20208.6%2C53.7%20208.6%2C91.1%20204.0%2C89.8%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22204.0%2C89.8%20208.6%2C91.1%20208.6%2C128.4%20204.0%2C127.1%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22204.0%2C15.1%20208.6%2C16.4%20208.6%2C128.4%20204.0%2C127.1%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.28%22%2F%3E%3Cpolygon%20points%3D%22208.0%2C16.2%20212.6%2C17.5%20212.6%2C54.8%20208.0%2C53.6%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22208.0%2C53.6%20212.6%2C54.8%20212.6%2C92.1%20208.0%2C90.9%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22208.0%2C90.9%20212.6%2C92.1%20212.6%2C129.5%20208.0%2C128.2%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22208.0%2C16.2%20212.6%2C17.5%20212.6%2C129.5%20208.0%2C128.2%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.27%22%2F%3E%3Cpolygon%20points%3D%22212.0%2C17.3%20216.6%2C18.5%20216.6%2C55.8%20212.0%2C54.6%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22212.0%2C54.6%20216.6%2C55.8%20216.6%2C93.2%20212.0%2C92.0%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22212.0%2C92.0%20216.6%2C93.2%20216.6%2C130.5%20212.0%2C129.3%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22212.0%2C17.3%20216.6%2C18.5%20216.6%2C130.5%20212.0%2C129.3%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.26%22%2F%3E%3Cpolygon%20points%3D%22216.0%2C18.3%20220.6%2C19.4%20220.6%2C56.8%20216.0%2C55.7%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22216.0%2C55.7%20220.6%2C56.8%20220.6%2C94.1%20216.0%2C93.0%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22216.0%2C93.0%20220.6%2C94.1%20220.6%2C131.4%20216.0%2C130.3%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22216.0%2C18.3%20220.6%2C19.4%20220.6%2C131.4%20216.0%2C130.3%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.25%22%2F%3E%3Cpolygon%20points%3D%22220.0%2C19.3%20224.6%2C20.3%20224.6%2C57.6%20220.0%2C56.6%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22220.0%2C56.6%20224.6%2C57.6%20224.6%2C95.0%20220.0%2C94.0%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22220.0%2C94.0%20224.6%2C95.0%20224.6%2C132.3%20220.0%2C131.3%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22220.0%2C19.3%20224.6%2C20.3%20224.6%2C132.3%20220.0%2C131.3%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.23%22%2F%3E%3Cpolygon%20points%3D%22224.0%2C20.2%20228.6%2C21.0%20228.6%2C58.4%20224.0%2C57.5%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22224.0%2C57.5%20228.6%2C58.4%20228.6%2C95.7%20224.0%2C94.8%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22224.0%2C94.8%20228.6%2C95.7%20228.6%2C133.0%20224.0%2C132.2%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22224.0%2C20.2%20228.6%2C21.0%20228.6%2C133.0%20224.0%2C132.2%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.20%22%2F%3E%3Cpolygon%20points%3D%22228.0%2C20.9%20232.6%2C21.7%20232.6%2C59.0%20228.0%2C58.3%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22228.0%2C58.3%20232.6%2C59.0%20232.6%2C96.4%20228.0%2C95.6%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22228.0%2C95.6%20232.6%2C96.4%20232.6%2C133.7%20228.0%2C132.9%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22228.0%2C20.9%20232.6%2C21.7%20232.6%2C133.7%20228.0%2C132.9%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.18%22%2F%3E%3Cpolygon%20points%3D%22232.0%2C21.6%20236.6%2C22.2%20236.6%2C59.5%20232.0%2C58.9%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22232.0%2C58.9%20236.6%2C59.5%20236.6%2C96.9%20232.0%2C96.3%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22232.0%2C96.3%20236.6%2C96.9%20236.6%2C134.2%20232.0%2C133.6%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22232.0%2C21.6%20236.6%2C22.2%20236.6%2C134.2%20232.0%2C133.6%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.15%22%2F%3E%3Cpolygon%20points%3D%22236.0%2C22.1%20240.6%2C22.6%20240.6%2C59.9%20236.0%2C59.5%22%20fill%3D%22%2300843D%22%2F%3E%3Cpolygon%20points%3D%22236.0%2C59.5%20240.6%2C59.9%20240.6%2C97.3%20236.0%2C96.8%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpolygon%20points%3D%22236.0%2C96.8%20240.6%2C97.3%20240.6%2C134.6%20236.0%2C134.1%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpolygon%20points%3D%22236.0%2C22.1%20240.6%2C22.6%20240.6%2C134.6%20236.0%2C134.1%22%20fill%3D%22%23000%22%20fill-opacity%3D%220.12%22%2F%3E%3C%2Fg%3E%3Crect%20x%3D%220%22%20y%3D%224%22%20width%3D%225%22%20height%3D%22136%22%20rx%3D%222.5%22%20fill%3D%22%23D4AF37%22%2F%3E%3Ccircle%20cx%3D%222.5%22%20cy%3D%224%22%20r%3D%225%22%20fill%3D%22%23D4AF37%22%2F%3E%3C%2Fsvg%3E");
+  --uae-falcon: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20240%20120%22%20width%3D%22240%22%20height%3D%22120%22%3E%3Cpath%20fill%3D%22%23D4AF37%22%20d%3D%22M120%2014C127%2014%20131%2022%20131%2031L133%2043C151%2035%20182%2028%20236%2040C204%2045%20187%2053%20175%2066C190%2064%20205%2068%20220%2079C196%2078%20180%2081%20166%2091C153%2099%20143%20105%20137%20114L130%2098L127%20110L120%20118L113%20110L110%2098L103%20114C97%20105%2087%2099%2074%2091C60%2081%2044%2078%2020%2079C35%2068%2050%2064%2065%2066C53%2053%2036%2045%204%2040C58%2028%2089%2035%20107%2043L109%2031C109%2022%20113%2014%20120%2014Z%22%2F%3E%3Ccircle%20cx%3D%22116%22%20cy%3D%2228%22%20r%3D%222%22%20fill%3D%22%230B0B0B%22%2F%3E%3Cpath%20fill%3D%22%230B0B0B%22%20fill-opacity%3D%22.35%22%20d%3D%22M120%2014C113%2014%20109%2022%20109%2031L111%2043L120%2040L129%2043L131%2031C131%2022%20127%2014%20120%2014Z%22%2F%3E%3C%2Fsvg%3E");
+  --uae-skyline: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%201200%20220%22%20width%3D%221200%22%20height%3D%22220%22%20fill%3D%22none%22%20stroke%3D%22%23D4AF37%22%20stroke-width%3D%222%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M0%20219H1200%22%2F%3E%3Cpath%20d%3D%22M60%20219V150H100V219M104%20219V120H132V219M136%20219V160H170V219%22%2F%3E%3Cpath%20d%3D%22M190%20219V96H206V219M190%2096H206M184%20219V84H190M206%2084H212V219M184%2084H212%22%2F%3E%3Cpath%20d%3D%22M188%2090H208%22%20%2F%3E%3Cpath%20d%3D%22M262%20219C262%20160%20280%20110%20330%2052C336%20110%20342%20170%20342%20219M330%2052V26M262%20219H342%22%2F%3E%3Cpath%20d%3D%22M262%20150C290%20140%20320%20140%20342%20150%22%20stroke-opacity%3D%22.5%22%2F%3E%3Cpath%20d%3D%22M370%20219V140H410V219M414%20219V170H452V219%22%2F%3E%3Cpath%20d%3D%22M486%20219V160L500%20130V219M500%20130L520%20110V219%22%2F%3E%3Cpath%20d%3D%22M560%20219V176H592V219%22%2F%3E%3Cpath%20d%3D%22M606%20219V190H622V150H630V120H636V92H641V60H645V28H648V0H651V28H655V60H659V92H664V120H670V150H678V190H694V219Z%22%2F%3E%3Cpath%20d%3D%22M726%20219V174H760V219M764%20219V150H790V219%22%2F%3E%3Cpath%20d%3D%22M820%20219V92L836%2052L852%2092V219M820%2092H852M872%20219V118L886%2084L900%20118V219M872%20118H900%22%2F%3E%3Cpath%20d%3D%22M946%20219V120L952%2060L958%20120V219M946%20120H958%22%2F%3E%3Cpath%20d%3D%22M1000%20219V170L1012%20150V219M1016%20219V90H1048L1044%20120L1052%20160L1044%20200V219M1016%2090L1030%2040L1048%2090%22%2F%3E%3Cpath%20d%3D%22M1100%20219V140H1140V219M1144%20219V176H1180V219%22%2F%3E%3C%2Fsvg%3E");
+  --uae-stripe: linear-gradient(90deg, #e4002b 0 14%, #00843d 14% 47%, #ffffff 47% 80%, #0b0b0b 80%);
+}
+/* background: black to desert sand, gold skyline outline along the bottom, falcon soaring in the corner */
+:root[data-theme="uae-national-day"] body { background-image: linear-gradient(180deg, rgba(7, 9, 8, 0) 55%, rgba(201, 162, 91, 0.13) 88%, rgba(212, 175, 55, 0.2) 100%), var(--bg-image); background-attachment: fixed; }
+:root[data-theme="uae-national-day"] body::before { content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: 150px; background: var(--uae-skyline) bottom center / auto 100% repeat-x; opacity: 0.2; pointer-events: none; z-index: 0; }
+:root[data-theme="uae-national-day"] body::after { content: ""; position: fixed; right: 12px; bottom: 150px; width: 130px; height: 65px; background: var(--uae-falcon) center / contain no-repeat; opacity: 0.2; pointer-events: none; z-index: 0; animation: uae-soar 9s ease-in-out infinite; }
+@keyframes uae-soar { 0%, 100% { transform: translate(0, 0) rotate(-3deg); } 50% { transform: translate(-26px, -12px) rotate(3deg); } }
+@keyframes uae-wave { 0% { transform: skewY(0deg) translateY(0); } 25% { transform: skewY(-3deg) translateY(-1px); } 50% { transform: skewY(0deg) translateY(1px); } 75% { transform: skewY(3deg) translateY(-1px); } 100% { transform: skewY(0deg) translateY(0); } }
+@keyframes uae-sheen { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+/* headers: flag bar, wave flag, flag stripe with a gold line and a moving sheen */
+:root[data-theme="uae-national-day"] .topbar { border-bottom: 0; box-shadow: inset 8px 0 0 #e4002b; }
+:root[data-theme="uae-national-day"] .topbar::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 6px; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent) 0 0 / 40% 100% no-repeat, linear-gradient(180deg, #00843d 0 33.3%, #ffffff 33.3% 66.6%, #0b0b0b 66.6%); animation: uae-sheen 5s linear infinite; box-shadow: 0 1px 0 #d4af37; pointer-events: none; }
+:root[data-theme="uae-national-day"] .topbar-in { position: relative; }
+:root[data-theme="uae-national-day"] .topbar-in::before { content: ""; position: absolute; right: 70px; top: 50%; width: 42px; height: 25px; margin-top: -13px; background: var(--uae-flag) center / contain no-repeat; transform-origin: left center; animation: uae-wave 3.2s ease-in-out infinite; pointer-events: none; }
+:root[data-theme="uae-national-day"] .wordmark { color: #fff; }
+:root[data-theme="uae-national-day"] h1, :root[data-theme="uae-national-day"] h2 { text-shadow: 0 0 20px rgba(0, 132, 61, 0.5); }
+:root[data-theme="uae-national-day"] h1::before { content: ""; display: inline-block; width: 7px; height: 0.9em; margin-right: 10px; vertical-align: -0.1em; border-radius: 2px; background: linear-gradient(180deg, #e4002b, #d4af37); }
+:root[data-theme="uae-national-day"] .hero { border-bottom: 6px solid transparent; border-image: var(--uae-stripe) 1; }
+:root[data-theme="uae-national-day"] .hero::after { content: ""; position: absolute; right: 8px; top: 14px; width: 120px; height: 72px; background: var(--uae-flag) center / contain no-repeat; transform-origin: left center; animation: uae-wave 3.2s ease-in-out infinite; opacity: 0.95; pointer-events: none; }
+/* tournament cards: red flag bar + gold hairline */
+:root[data-theme="uae-national-day"] .card { border-color: rgba(212, 175, 55, 0.28); border-top: 2px solid #d4af37; box-shadow: inset 5px 0 0 #e4002b, var(--shadow); background-image: linear-gradient(180deg, rgba(201, 162, 91, 0.06), transparent 70px); }
+:root[data-theme="uae-national-day"] .card.flat { border-top-width: 1px; box-shadow: var(--shadow); }
+:root[data-theme="uae-national-day"] .pill.gold { background: rgba(212, 175, 55, 0.18); color: #f1d77a; border-color: rgba(212, 175, 55, 0.5); }
+/* buttons */
+:root[data-theme="uae-national-day"] .btn { border: 1px solid rgba(212, 175, 55, 0.7); letter-spacing: 0.03em; font-weight: 700; }
+:root[data-theme="uae-national-day"] .btn:hover, :root[data-theme="uae-national-day"] button.btn:focus-visible { box-shadow: inset 5px 0 0 #e4002b, 0 0 0 1px #f1d77a, 0 0 24px rgba(75, 224, 140, 0.55); transform: translateY(-1px); }
+:root[data-theme="uae-national-day"] .btn.ghost { background: rgba(0, 0, 0, 0.25); color: #fff; border-color: rgba(212, 175, 55, 0.55); box-shadow: none; }
+:root[data-theme="uae-national-day"] .nav a[aria-current="page"] { box-shadow: 0 -3px 0 #d4af37 inset, 0 0 12px rgba(75, 224, 140, 0.4); }
+/* winner announcement: champion cards (gold frame, flag stripe, falcon and flag) and the crowned bracket slot */
+:root[data-theme="uae-national-day"] .card.gold { position: relative; overflow: hidden; border: 2px solid #d4af37; border-top-width: 2px; background-image: linear-gradient(90deg, rgba(228, 0, 43, 0.18), transparent 38%), linear-gradient(180deg, rgba(0, 132, 61, 0.26), transparent 90px), linear-gradient(0deg, rgba(201, 162, 91, 0.18), transparent 55%); box-shadow: inset 5px 0 0 #e4002b, 0 0 30px rgba(212, 175, 55, 0.3), var(--shadow); }
+:root[data-theme="uae-national-day"] .card.gold::before { content: ""; position: absolute; right: 8px; top: 8px; width: 74px; height: 44px; background: var(--uae-flag) center / contain no-repeat; transform-origin: left center; animation: uae-wave 3.2s ease-in-out infinite; pointer-events: none; }
+:root[data-theme="uae-national-day"] .card.gold h3 { color: #f1d77a; text-transform: uppercase; letter-spacing: 0.08em; }
+:root[data-theme="uae-national-day"] .card.gold::after { content: ""; display: block; height: 6px; margin-top: 12px; border-radius: 3px; background: var(--uae-stripe); }
+:root[data-theme="uae-national-day"] .tie.champion.crowned { border-color: #d4af37; box-shadow: 0 0 0 1px #e4002b inset, 0 0 26px rgba(212, 175, 55, 0.55); }
+/* league dashboard */
+:root[data-theme="uae-national-day"] .lg-tab { border-color: rgba(212, 175, 55, 0.4); background: #0d120f; color: var(--warm); }
+:root[data-theme="uae-national-day"] .lg-tab.on { background: linear-gradient(135deg, #17b25a, #00692f); color: #fff; border-color: #d4af37; box-shadow: inset 5px 0 0 #e4002b; }
+:root[data-theme="uae-national-day"] .lg-tab .badge { margin-left: 6px; background: #e4002b; color: #fff; }
+:root[data-theme="uae-national-day"] .lg-table th, :root[data-theme="uae-national-day"] th { background: #101a14; color: #f1d77a; border-bottom: 2px solid #d4af37; }
+:root[data-theme="uae-national-day"] .lg-table tr.mine td { background: rgba(228, 0, 43, 0.15); }
+:root[data-theme="uae-national-day"] .stat b, :root[data-theme="uae-national-day"] .match .score { color: #fff; text-shadow: 0 2px 0 #00843d; }
+:root[data-theme="uae-national-day"] .match, :root[data-theme="uae-national-day"] .round-card { border-color: rgba(212, 175, 55, 0.3); }
+/* partner selection screens: waiting list, search, requests and the auto-enroll confirmation */
+:root[data-theme="uae-national-day"] .partner-card { border-top: 2px solid #d4af37; background-image: var(--uae-stripe), linear-gradient(180deg, rgba(201, 162, 91, 0.08), transparent 80px); background-size: 100% 4px, 100% 100%; background-repeat: no-repeat; padding-top: 18px; }
+:root[data-theme="uae-national-day"] .pick { border-bottom: 1px solid rgba(212, 175, 55, 0.2); border-left: 3px solid #00843d; }
+:root[data-theme="uae-national-day"] .pick:hover { border-left-color: #e4002b; background: rgba(0, 132, 61, 0.12); }
+:root[data-theme="uae-national-day"] .req-row { border-bottom: 1px dashed rgba(212, 175, 55, 0.25); padding-bottom: 8px; }
+:root[data-theme="uae-national-day"] .banner { border-left: 4px solid #d4af37; background: rgba(212, 175, 55, 0.1); }
+:root[data-theme="uae-national-day"] .banner.bad { border-left-color: #e4002b; background: rgba(228, 0, 43, 0.16); }
+:root[data-theme="uae-national-day"] input.input, :root[data-theme="uae-national-day"] .input { border-color: rgba(212, 175, 55, 0.4); }
+:root[data-theme="uae-national-day"] input.input:focus, :root[data-theme="uae-national-day"] .input:focus { border-color: #d4af37; box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.25); }
+@media (max-width: 640px) { :root[data-theme="uae-national-day"] body::after { width: 80px; height: 40px; bottom: 100px; } :root[data-theme="uae-national-day"] body::before { height: 90px; } :root[data-theme="uae-national-day"] .hero::after { width: 84px; height: 50px; } :root[data-theme="uae-national-day"] .topbar-in::before { right: 64px; width: 34px; height: 20px; } }
+@media (prefers-reduced-motion: reduce) { :root[data-theme="uae-national-day"] body::after, :root[data-theme="uae-national-day"] .topbar::after, :root[data-theme="uae-national-day"] .topbar-in::before, :root[data-theme="uae-national-day"] .hero::after, :root[data-theme="uae-national-day"] .card.gold::before { animation: none; } :root[data-theme="uae-national-day"] .btn:hover { transform: none; } }
+/* UAE:END */

@@ -1,0 +1,38 @@
+# 3. API Documentation
+
+Endpoint: Supabase Edge Function `api` (`supabase/functions/api/index.ts` -> `core.js makeApi`). Single POST endpoint; body `{ action, token, ...args }`. Responses `{ ok:true, ... }` or `{ ok:false, error }`. Apps Script (`Code.gs`) exposes the same action names.
+
+## Authentication
+`login` -> verifies credentials (Supabase Auth; legacy sha256(salt|password) accounts migrate at first login) and returns a token; `refresh` renews it; `register` creates a player (status PENDING, awaits organizer approval since v26av); `whoIs(token)` resolves `{userId, role}` for every call. Gates, in order: user exists -> approved (`APPROVAL_MSG` / `REJECTED_MSG`) -> not blocked (`BLOCKED_MSG`). Password: `resetPassword`, `forgotPassword`, `sendPasswordEmail` (Resend).
+
+## Roles
+`player`, `organizer`, `admin`. Engine ACTIONS declare `roles`: `P` (any signed-in player), `O` (organizer or admin), `ADMIN` (only `removeOrganizer`). Per-resource extras: group organizer (scores of one group, until finish + 20 min), knockout recorder (first-round qualification matches of one draw, locked after a result).
+
+## Generic routes
+| Action | Purpose |
+|---|---|
+| `ping` | health + seeded flag |
+| `snapshot` | role-filtered state (public state strips hidden data) |
+| `act` `{name, args}` | **all writes**: runs `engine.runAction`; see action catalogue below |
+| `live`, `dashboard` / `matches/active` | live matches, dashboard |
+| `history`, `players/history`, `history/detail`, `tournaments/{active,history,byStatus}`, `leagues/{active,history}` | listings |
+| `games`, `games/matches`, `pmatches/{list,get,stats,dashboard,players,history,invite}` | My Games and player-created matches |
+| `searchPlayers` / `players/search` (`source` REAL/TEST/ALL, organizers only for TEST/ALL), `playerProfile` / `players/profile`, `players/export` (Excel) | players |
+| `user/edit`, `user/delete`, `uploadImage` | profile/media |
+| `ai/plan` | organizer-only AI planning (see below) |
+| `seed` | demo data |
+
+## Convenience routes (thin wrappers over `act`)
+`ranking/type`, `ranking/fetch`, `enrollment/{type,partners,assignPartner,generateTeams}`, `plate/{partners,mode,assignPartner,clear,generateTeams,generateBracket,generate}`, `draw/{top8,assignPartner,autoPartners,generateMain,generatePlate}`, `tournament/{matchCounts,close,finish,withdrawPlayer}`, `league/*` (create, setup, update, delete, division/update, member add/remove/move, replacement add/remove, week/open, attendance, generate, regenerate, week/courts, court, score, dashboard).
+
+## Action catalogue (`act`, from `ACTIONS` in `js/engine.js`)
+**Player (P):** enroll, withdraw, setMyEmail, withdrawPartnerRequest, selectPartner, respondPartnerRequest, markAlertsRead, createPlayerMatch, joinPlayerMatch, assignMatchPlayer, leavePlayerMatch, updatePlayerMatch, submitMatchResult, deletePlayerMatch, setPreferredTheme, setProfilePhoto, saveMatch, updateScore, saveAmericanoRound, unlockAmericanoRound, setLeagueAttendance, saveLeagueRound, saveLeagueMatch (the last group are further limited inside the action to group organizer / recorder / organizer).
+**Organizer (O):** tournaments (createTournament, updateTournament, setActive, deleteTournament, closeTournament, finishTournament, cancelTournament), registration (addPlayerEntry, addPair, pairEntries, splitTeam, assignPartner, generateTeams, setEnrollmentType, withdrawPlayer, replaceTeamMember, approveRegistration, rejectRegistration), groups (createGroups, createEmptyGroups, moveTeamToGroup, removeTeamFromGroup, createAmericanoGroups, assignPlayerToGroup, unassignPlayer, setGroupOrganizer, setGroupSchedule, expireGroupOrganizers), matches (generateMatches, reassignMatch), ranking (setRankingType, setRankOverride, regenerateOverallRanking), draws (generateDraw, generateKnockout, generatePlateDraw, regenerateBracket, regenerateRound, swapBracketMatches, setDrawMethod, repairDraw, swapDrawPlayers, saveBracketMap, confirmBracket, unlockBracket, prepareDraftTeams, editDraftTeams, swapDraftPlayers, discardDraftTeams, setPartnerPick, autoPartnerPicks, setPlateMode, setPlatePartner, clearPlatePartners), recorders (setKnockoutRecorder), special pools (savePoolConfig, generatePool), mini tournament (miniPlaceTeam, miniAutoPlace, miniClear), AI (applyAiSchedule, applyAiDraw), users (editUser, deleteUser, setPlayerBlocked, addOrganizer, setResidency, setAllowPlayersCreateMatch, registerAsPlayer, assignPair), media/themes/alerts (addMedia, updateMedia, deleteMedia, setDefaultTheme, setTournamentTheme, markAdminAlertsRead), leagues (createLeague, setupLeagues, updateLeague, setLeagueImage, updateLeagueDivision, deleteLeague, closeLeague, deleteLeaguePlayer, fillDivisionVacancy, add/remove/move LeagueMember, Replacement, Waiting, fillDivisionFromWaiting, rebuildLeagueDay, setLeagueMovement, openLeagueWeek, generate/regenerateLeagueMatches, correctLeagueAttendance, rebuildLeagueRankings, setLeagueWeekCourts, assignLeagueCourt, setDivOrganizer, unlockLeagueRound). `ADMIN`: removeOrganizer.
+
+Action-level guards in `runAction`: unknown action; blocked/unapproved user; role; closed tournament (`EDIT_TARGET`/`viaTid` resolve the tournament id, closed = read-only with `CLOSED_MSG`). After success: `syncPairs`, `expireGroupOrganizers`.
+
+## `ai/plan`
+Organizer-only, 8 s minimum gap per user, calls Anthropic Messages API (secrets `ANTHROPIC_API_KEY`, `AI_MODEL`, default `claude-sonnet-5-5`). The model only returns a JSON plan; the engine validates names/courts, previews on a cloned state, and only `applyAiSchedule` / `applyAiDraw` (organizer approval) change data, re-validating on the server. Errors surface Anthropic's message (e.g. 400 can mean no API credit).
+
+## Conventions
+Snapshot/reads are role-filtered; writes go through `act`; the client never writes tables directly (RLS allows client reads only). New action = add to `ACTIONS` (+ `viaTid` if it targets a tournament), rebuild generated copies, add tests.

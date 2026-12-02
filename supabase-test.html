@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Supabase connection test</title>
+<style>body{font:15px system-ui;background:#0b0b0b;color:#eee;max-width:720px;margin:24px auto;padding:0 16px}
+pre{background:#161616;border:1px solid #333;padding:12px;border-radius:8px;white-space:pre-wrap}.ok{color:#6fdc8c}.bad{color:#ff7b7b}h1{color:#d4af37}</style></head>
+<body>
+<h1>Supabase connection test</h1>
+<p>Open this page from your website (Netlify, or a local server). Results appear below; press F12 to see the console too.</p>
+<pre id="out">Running…</pre>
+<script src="js/config.js"></script>
+<script type="module">
+  import { getPlayers, getTournaments, getCourts } from './services/supabase.js';
+  const out = document.getElementById('out');
+  const log = (cls, msg) => { out.innerHTML += '\n<span class="' + cls + '">' + msg + '</span>'; };
+  out.textContent = '';
+  const cfg = window.PADEL_CONFIG || {};
+  const url = (cfg.supabaseUrl || '').trim(), key = (cfg.supabaseAnonKey || '').trim();
+  log('', 'URL in js/config.js: ' + (url || '(EMPTY)'));
+  log('', 'Key in js/config.js: ' + (key ? key.slice(0, 12) + '… (' + key.length + ' characters)' : '(EMPTY)'));
+  if (!url || !key) log('bad', 'STOP: supabaseUrl and/or supabaseAnonKey are empty in js/config.js. Fill them in, save, and reload (Ctrl+F5).');
+  else if (!/^https:\/\/[a-z0-9]+\.supabase\.co\/?$/.test(url)) log('bad', 'The URL should look like https://abcdxyz.supabase.co (no /rest/v1, no spaces, no dashboard link).');
+  else {
+    try { const r = await fetch(url + '/rest/v1/', { headers: { apikey: key } }); log(r.ok || r.status === 401 || r.status === 200 ? 'ok' : 'bad', 'Direct reach of Supabase: HTTP ' + r.status); }
+    catch (e) { log('bad', 'Cannot reach ' + url + ' at all (' + e.message + '). Check the project is not paused, the spelling, and ad-blockers/VPN.'); }
+  }
+  async function step(name, fn) {
+    try { const r = await fn(); log('ok', 'OK   ' + name + ' -> ' + r); }
+    catch (e) { log('bad', 'FAIL ' + name + ' -> ' + e.message); }
+  }
+  await step('tournaments (public)', async () => (await getTournaments()).length + ' rows');
+  await step('courts (public)', async () => (await getCourts()).length + ' rows');
+  // Players need a signed-in user, so "permission denied" here is the CORRECT answer while signed out.
+  await step('players (needs login)', async () => (await getPlayers()).length + ' rows');
+</script>
+</body></html>

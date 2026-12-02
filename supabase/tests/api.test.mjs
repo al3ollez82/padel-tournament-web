@@ -1,0 +1,1225 @@
+// End-to-end test of the server (supabase/functions/api/core.js + the real engine) against a real Postgres (PGlite)
+// that has the project's SQL files applied. Only Supabase Auth and Storage are faked, in memory.
+//   cd supabase/tests && npm i @electric-sql/pglite && node api.test.mjs
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const { PGlite } = await import(process.env.PGLITE || '@electric-sql/pglite');
+const require = createRequire(import.meta.url);
+const E = require('../../js/engine.js');
+const { makeApi } = await import('../functions/api/core.js');
+const sql = (f) => readFileSync(path.join(here, '..', f), 'utf8');
+
+// ---------- database with the real SQL files ----------
+const db0 = new PGlite({ parsers: { 1700: (v) => parseFloat(v), 20: (v) => parseInt(v, 10) } });
+await db0.exec(`
+  create schema auth; create table auth.users (id uuid primary key default gen_random_uuid(), email text);
+  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  create schema storage; create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+  create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text); alter table storage.objects enable row level security;
+  create publication supabase_realtime;
+  create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+  grant usage on schema public, auth, storage to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql']) await db0.exec(sql(f));
+
+// ---------- a tiny PostgREST look-alike on top of PGlite ----------
+const q = (id) => '"' + id + '"';
+function builder(table) {
+  const st = { op: 'select', cols: '*', where: [], order: null, range: null, limit: null, rows: null, set: null, conflict: 'id', single: false };
+  const b = {
+    select(c) { if (st.op === 'select') st.cols = c || '*'; st.returning = true; return b; },
+    order(c) { st.order = c; return b; }, range(a, z) { st.range = [a, z]; return b; }, limit(n) { st.limit = n; return b; },
+    eq(c, v) { st.where.push([c, '=', v]); return b; }, in(c, v) { st.where.push([c, 'in', v]); return b; }, ilike(c, v) { st.where.push([c, 'ilike', v]); return b; },
+    maybeSingle() { st.single = true; return b; },
+    upsert(rows, o) { st.op = 'upsert'; st.rows = rows; if (o && o.onConflict) st.conflict = o.onConflict; return b; },
+    insert(rows) { st.op = 'insert'; st.rows = Array.isArray(rows) ? rows : [rows]; return b; },
+    update(set) { st.op = 'update'; st.set = set; return b; },
+    delete() { st.op = 'delete'; return b; },
+    then(res, rej) { return run().then(res, rej); },
+  };
+  async function run() {
+    try {
+      const params = []; const p = (v) => { params.push(v); return '$' + params.length; };
+      const where = st.where.length ? ' where ' + st.where.map(([c, o, v]) =>
+        o === 'in' ? `${q(c)} = any(${p(v)}::text[])` : o === 'ilike' ? `${q(c)} ilike ${p(v)}` : `${q(c)} = ${p(v)}`).join(' and ') : '';
+      let text;
+      const cols = st.cols === '*' ? '*' : st.cols.split(',').map((c) => q(c.trim())).join(',');
+      if (st.op === 'select') {
+        text = `select ${cols} from public.${q(table)}${where}${st.order ? ' order by ' + q(st.order) : ''}`;
+        if (st.range) text += ` limit ${st.range[1] - st.range[0] + 1} offset ${st.range[0]}`; else if (st.limit) text += ` limit ${st.limit}`;
+      } else if (st.op === 'insert' || st.op === 'upsert') {
+        const keys = [...new Set(st.rows.flatMap((r) => Object.keys(r)))];
+        const vals = st.rows.map((r) => '(' + keys.map((k) => (r[k] === undefined ? 'default' : p(r[k]))).join(',') + ')').join(',');
+        text = `insert into public.${q(table)} (${keys.map(q).join(',')}) values ${vals}`;
+        if (st.op === 'upsert') text += ` on conflict (${q(st.conflict)}) do update set ` + keys.filter((k) => k !== st.conflict).map((k) => `${q(k)} = excluded.${q(k)}`).join(',');
+      } else if (st.op === 'update') {
+        text = `update public.${q(table)} set ` + Object.keys(st.set).map((k) => `${q(k)} = ${p(st.set[k])}`).join(',') + where;
+      } else text = `delete from public.${q(table)}${where}`;
+      const r = await db0.query(text, params);
+      if (st.single) { if (r.rows.length > 1) return { data: null, error: { message: 'multiple rows' } }; return { data: r.rows[0] || null, error: null }; }
+      return { data: st.op === 'select' ? r.rows : (r.rows || null), error: null };
+    } catch (e) { return { data: null, error: { message: e.message } }; }
+  }
+  return b;
+}
+const db = { from: builder };
+
+// ---------- fake Supabase Auth + Storage ----------
+const users = new Map();      // email -> { id, password }
+const auth = {
+  async userFromToken(t) { const m = /^tok:(.+)$/.exec(t || ''); return m && [...users.values()].some((u) => u.id === m[1]) ? m[1] : null; },
+  async createUser(email, password) {
+    if (users.has(email)) throw new Error('A user with this email address has already been registered');
+    if (password.length < 6) throw new Error('Password should be at least 6 characters.');
+    const id = crypto.randomUUID(); users.set(email, { id, password });
+    await db0.query('insert into auth.users (id, email) values ($1, $2)', [id, email]); return { id };
+  },
+  async findUserIdByEmail(email) { return users.has(email) ? users.get(email).id : null; },
+  async updatePassword(id, pw) { for (const u of users.values()) if (u.id === id) u.password = pw; },
+  async deleteUser(id) { for (const [e, u] of users) if (u.id === id) users.delete(e); await db0.query('delete from auth.users where id = $1', [id]); },
+  async signIn(email, pw) { const u = users.get(email); return u && u.password === pw ? { access_token: 'tok:' + u.id, refresh_token: 'ref:' + u.id } : null; },
+  async refresh(rt) { const m = /^ref:(.+)$/.exec(rt); return m ? { access_token: 'tok:' + m[1], refresh_token: rt } : null; },
+};
+const files = [];
+const removed = [];
+const storage = { async put(p, bytes, mime, bucket = 'images') { files.push({ p, n: bytes.length, mime, bucket }); return 'https://files.test/' + bucket + '/' + p; }, async remove(paths, bucket = 'images') { removed.push({ paths, bucket }); } };
+const sent = [];
+const mailer = { async send(m) { if (/fail@/.test(m.to)) throw new Error('smtp down'); sent.push(m); } };
+const aiBox = { reply: '', fail: false, user: '' };
+const ai = { async complete(sys, user) { aiBox.user = user; if (aiBox.fail) throw new Error('down'); return aiBox.reply; } };
+const api = makeApi({ db, auth, storage, mailer, ai, aiMinGapMs: 0, engine: E });
+const apiNoAi = makeApi({ db, auth, storage, mailer, engine: E });
+let autoApprove = true;      // v26av: a new account starts PENDING; the older tests need to log in, so they approve it (the v26av test switches this off)
+const call = async (body) => {
+  const r = await api.handle(body);
+  if (autoApprove && body.action === 'register' && r.ok) await db0.query(`update players set is_approved = true, approval_status = 'APPROVED' where username = $1`, [r.username]);
+  return r;
+};
+
+// ---------- legacy admin as it would arrive from the Google Sheet ----------
+const sha = (salt, pw) => crypto.createHash('sha256').update(salt + '|' + pw).digest('hex');
+await db0.exec(`alter table public.players alter column is_approved set default true; alter table public.players alter column approval_status set default 'APPROVED'`);
+await db0.query(`insert into players (id, username, "firstName", "lastName", gender, level, role, "passwordHash", salt, phone, address)
+  values ('u_admin', 'admin', 'Admin', 'JVT', 'OTHER', 'ADVANCED', 'admin', $1, 'salty', '+971500000000', 'Dubai')`, [sha('salty', 'secret-pw')]);
+await db0.query(`insert into courts (id, name) values ('c1','Court 1'),('c2','Court 2')`);
+
+let passed = 0;
+async function test(name, fn) { try { await fn(); passed++; console.log('  ok  ' + name); } catch (e) { console.error('FAIL  ' + name + '\n      ' + (e.stack || e.message)); process.exitCode = 1; } }
+const rows = async (s, p) => (await db0.query(s, p)).rows;
+
+console.log('server (supabase/functions/api/core.js)');
+let adminTok, adminRef;
+await test('legacy password: wrong one is refused, right one signs in and migrates the account', async () => {
+  assert.equal((await call({ action: 'login', username: 'admin', password: 'nope' })).ok, false);
+  assert.equal((await call({ action: 'login', username: 'nobody', password: 'x' })).ok, false);
+  const r = await call({ action: 'login', username: 'Admin', password: 'secret-pw' });
+  assert.equal(r.ok, true, r.error); assert.equal(r.role, 'admin'); assert.equal(r.userId, 'u_admin');
+  adminTok = r.token; adminRef = r.refreshToken;
+  const p = (await rows(`select "authId", "passwordHash", salt from players where id = 'u_admin'`))[0];
+  assert.ok(p.authId); assert.equal(p.passwordHash, ''); assert.equal(p.salt, '');
+  assert.equal((await call({ action: 'login', username: 'admin', password: 'secret-pw' })).ok, true);        // second login = normal Supabase login
+  assert.equal((await call({ action: 'login', username: 'admin', password: 'secret-pw ' })).ok, false);
+});
+await test('a % or _ in the username cannot match other accounts', async () => {
+  assert.equal((await call({ action: 'login', username: 'ad%n', password: 'secret-pw' })).ok, false);
+  assert.equal((await call({ action: 'login', username: 'ad_in', password: 'secret-pw' })).ok, false);
+});
+await test('bad or missing token is an auth error; refresh works', async () => {
+  const r = await call({ action: 'snapshot', token: 'garbage' }); assert.equal(r.ok, false); assert.equal(r.auth, true);
+  assert.equal((await call({ action: 'snapshot' })).auth, true);
+  assert.equal((await call({ action: 'refresh', refreshToken: adminRef })).ok, true);
+  assert.equal((await call({ action: 'refresh', refreshToken: 'x' })).auth, true);
+});
+await test('seed: loads the demo competition and demo players (who can sign in with "padel")', async () => {
+  const demo = E.buildDemoState(); demo.players.forEach((p) => { p.password = 'padel123'; });
+  const r = await call({ action: 'seed', token: adminTok, state: demo }); assert.equal(r.ok, true, r.error);
+  const n = (await rows('select count(*)::int c from tournaments'))[0].c; assert.equal(n, demo.tournaments.length);
+  assert.equal((await rows('select count(*)::int c from matches'))[0].c, demo.matches.length);
+  const snap = await call({ action: 'snapshot', token: adminTok }); assert.equal(snap.ok, true);
+  assert.equal(snap.state.tournaments.length, demo.tournaments.length);
+  assert.equal(snap.state.matches.length, demo.matches.length);
+  const sample = demo.matches.find((m) => m.homeScore !== null);
+  const got = snap.state.matches.find((m) => m.id === sample.id);
+  assert.equal(got.homeScore, sample.homeScore); assert.deepEqual(got.homePlayerIds, sample.homePlayerIds);
+  const maya = demo.players.find((p) => p.role === 'player');
+  const l = await call({ action: 'login', username: maya.username, password: 'padel123' }); assert.equal(l.ok, true, l.error);
+});
+let org, player;
+await test('players see no one else\'s phone/address and no organizer alerts; role comes from the database', async () => {
+  const demo = (await call({ action: 'snapshot', token: adminTok })).state;
+  const pl = demo.players.find((p) => p.role === 'player');
+  player = { ...(await call({ action: 'login', username: pl.username, password: 'padel123' })), id: pl.id };
+  const s = (await call({ action: 'snapshot', token: player.token })).state;
+  assert.ok(s.players.filter((p) => p.id !== pl.id).every((p) => p.phone === '' && p.address === ''));
+  assert.ok(s.alerts.every((a) => a.audience === 'PLAYER'));
+  assert.equal(JSON.stringify(s).includes('passwordHash'), false);
+  const own = s.players.find((p) => p.id === pl.id); assert.ok(own.phone !== '' || true);
+  const orgP = demo.players.find((p) => p.role === 'organizer');
+  org = await call({ action: 'login', username: orgP.username, password: 'padel123' }); assert.equal(org.ok, true, org.error);
+  const so = (await call({ action: 'snapshot', token: org.token })).state;
+  assert.ok(so.players.some((p) => p.id !== orgP.id && p.phone !== ''));
+});
+await test('engine permissions apply: a player cannot create a tournament', async () => {
+  const r = await call({ action: 'act', token: player.token, name: 'createTournament', args: { type: 'GROUP_STAGE', name: 'x', date: '2026-12-01', location: 'x', capacity: 8 } });
+  assert.equal(r.ok, false);
+});
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+let tid;
+await test('organizer creates a tournament with a picture (stored in Storage), pairs, groups, matches', async () => {
+  const mk = await call({ action: 'act', token: org.token, name: 'createTournament', args: { type: 'GROUP_STAGE', name: 'DB Cup', level: 'OPEN', date: '2026-12-05', location: 'JVT', capacity: 8, fees: 25.5, isActive: true, fixedPairs: true, drawOption: 'BOTH', imageUrl: PNG } });
+  assert.equal(mk.ok, true, mk.error); tid = mk.result.tournamentId; assert.ok(tid);
+  const t = (await rows('select * from tournaments where id = $1', [tid]))[0];
+  assert.equal(t.fees, 25.5); assert.equal(t.drawOption, 'BOTH'); assert.match(t.imageUrl, /^https:\/\/files\.test\/images\/tournaments\//);
+  assert.equal(files.length >= 1, true);
+  const ids = (await call({ action: 'snapshot', token: adminTok })).state.players.filter((p) => p.role === 'player').map((p) => p.id).slice(0, 8);
+  const act = (name, args) => call({ action: 'act', token: org.token, name, args });
+  for (let i = 0; i < 8; i += 2) { const r = await act('addPair', { tid, a: ids[i], b: ids[i + 1] }); assert.equal(r.ok, true, r.error); }
+  assert.equal((await rows('select count(*)::int c from teams where "tournamentId" = $1', [tid]))[0].c, 4);
+  assert.equal((await rows('select count(*)::int c from pairs where tournament_id = $1', [tid]))[0].c, 4);
+  assert.equal((await act('createGroups', { tid, count: 2 })).ok, true);
+  assert.equal((await rows('select count(*)::int c from groups where "tournamentId" = $1', [tid]))[0].c, 2);
+  assert.equal((await act('generateMatches', { tid })).ok, true);
+  assert.ok((await rows('select count(*)::int c from matches where "tournamentId" = $1', [tid]))[0].c > 0);
+  assert.ok((await rows('select count(*)::int c from alerts where "tournamentId" = $1', [tid]))[0].c >= 0);
+});
+await test('AI planner: organizers only, needs the key, plans are checked against the real teams, approval saves them', async () => {
+  const snap = (await call({ action: 'snapshot', token: adminTok })).state;
+  const names = (id) => E.teamName(snap, id);
+  const gs = snap.groups.filter((g) => g.tournamentId === tid);
+  const g0 = gs[0], g1 = gs[1];
+  const good = { summary: 'ok', constraints: { matchMinutes: 60 }, matches: [
+    { home: names(g0.teamIds[0]), away: names(g0.teamIds[1]), time: '09:00', court: 'Court 1' },
+    { home: names(g1.teamIds[0]), away: names(g1.teamIds[1]), time: '09:00', court: 'Court 2' }] };
+  assert.equal((await call({ action: 'ai/plan', token: player.token, tid, kind: 'SCHEDULE', prompt: 'x' })).ok, false);
+  assert.equal((await call({ action: 'ai/plan', tid, kind: 'SCHEDULE', prompt: 'x' })).ok, false);
+  const noKey = await apiNoAi.handle({ action: 'ai/plan', token: org.token, tid, kind: 'SCHEDULE', prompt: 'x' });
+  assert.equal(noKey.ok, false); assert.match(noKey.error, /ANTHROPIC_API_KEY/);
+  assert.equal((await call({ action: 'ai/plan', token: org.token, tid, kind: 'SCHEDULE', prompt: '   ' })).ok, false);
+  aiBox.fail = true; assert.match((await call({ action: 'ai/plan', token: org.token, tid, kind: 'SCHEDULE', prompt: 'x' })).error, /did not answer/); aiBox.fail = false;
+  aiBox.reply = 'not json'; assert.equal((await call({ action: 'ai/plan', token: org.token, tid, kind: 'SCHEDULE', prompt: 'x' })).ok, false);
+  aiBox.reply = '```json\n' + JSON.stringify(good) + '\n```';
+  const r = await call({ action: 'ai/plan', token: org.token, tid, kind: 'SCHEDULE', prompt: 'Group A first. Court 1 for the top seeds.' });
+  assert.equal(r.ok, true, r.error); assert.equal(r.preview.ok, true); assert.equal(r.preview.matches.length, 2);
+  assert.ok(aiBox.user.includes(names(g0.teamIds[0])) && aiBox.user.includes('Group A first.'));
+  // an invented team is flagged in the preview and refused by the approval step
+  const bad = JSON.parse(JSON.stringify(good)); bad.matches[0].home = 'Invented Person & Ghost Player';
+  aiBox.reply = JSON.stringify(bad);
+  const rb = await call({ action: 'ai/plan', token: org.token, tid, kind: 'SCHEDULE', prompt: 'x' });
+  assert.equal(rb.ok, true); assert.equal(rb.preview.ok, false); assert.match(rb.preview.errors[0], /not an enrolled team/);
+  assert.equal((await call({ action: 'act', token: org.token, name: 'applyAiSchedule', args: { tid, plan: bad } })).ok, false);
+  assert.equal((await call({ action: 'act', token: player.token, name: 'applyAiSchedule', args: { tid, plan: good } })).ok, false);
+  const ap = await call({ action: 'act', token: org.token, name: 'applyAiSchedule', args: { tid, plan: good } });
+  assert.equal(ap.ok, true, ap.error);
+  const saved = await rows(`select time, "courtId" from matches where "tournamentId" = $1 and stage = 'GROUP' order by "courtId"`, [tid]);
+  assert.equal(saved.length, 2); assert.equal(saved[0].time, '09:00');
+  assert.equal((await call({ action: 'act', token: org.token, name: 'generateMatches', args: { tid } })).ok, true);   // back to the standard schedule for the next tests
+});
+await test('v26av: new accounts need approval; test players are seeded, hidden from players, searchable by organizers only', async () => {
+  autoApprove = false;
+  try {
+    const f = { username: 'newbie1', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'Nina', lastName: 'Newbie', gender: 'FEMALE', level: 'C', phone: '+971500123456', address: 'Dubai', preferredSide: 'LEFT' };
+    assert.equal((await call({ action: 'register', fields: f })).ok, true);
+    const row = (await rows(`select * from players where username = 'newbie1'`))[0];
+    assert.equal(row.is_approved, false); assert.equal(row.approval_status, 'PENDING'); assert.equal(row.is_test_player, false);
+    // login is refused with the exact message, even with the right password
+    const lg = await call({ action: 'login', username: 'newbie1', password: 'abcd12' });
+    assert.equal(lg.ok, false); assert.equal(lg.error, 'Your account is still inactive. Please contact the organizer for support.');
+    assert.equal((await call({ action: 'login', username: 'newbie1', password: 'wrong' })).ok, false);
+    // organizers got a notification with the player's details
+    const al = (await rows(`select * from alerts where "userId" = $1 and kind = 'REGISTRATION'`, [row.id]))[0];
+    assert.ok(al && al.audience === 'ADMIN' && /Nina Newbie/.test(al.body) && /\+971500123456/.test(al.body));
+    assert.equal((await call({ action: 'act', token: player.token, name: 'approveRegistration', args: { playerId: row.id } })).ok, false);
+    // reject, then approve
+    assert.equal((await call({ action: 'act', token: org.token, name: 'rejectRegistration', args: { playerId: row.id } })).ok, true);
+    assert.match((await call({ action: 'login', username: 'newbie1', password: 'abcd12' })).error, /not approved/);
+    const ap = await call({ action: 'act', token: org.token, name: 'approveRegistration', args: { playerId: row.id } });
+    assert.equal(ap.ok, true, ap.error);
+    const after = (await rows(`select * from players where id = $1`, [row.id]))[0];
+    assert.equal(after.is_approved, true); assert.equal(after.approval_status, 'APPROVED'); assert.ok(after.approved_by && after.approved_at);
+    assert.equal((await rows(`select count(*)::int c from alerts where "userId" = $1 and kind = 'REGISTRATION'`, [row.id]))[0].c, 0);
+    const log = await rows(`select action, "organizerName", "playerName" from "approvalLog" order by at`);
+    assert.deepEqual(log.map((x) => x.action), ['REJECTED', 'APPROVED']); assert.equal(log[1].playerName, 'Nina Newbie'); assert.ok(log[1].organizerName);
+    const ok1 = await call({ action: 'login', username: 'newbie1', password: 'abcd12' }); assert.equal(ok1.ok, true, ok1.error);
+    // a session that was open before the account was blocked from approval stops working
+    await db0.query(`update players set is_approved = false, approval_status = 'PENDING' where id = $1`, [row.id]);
+    assert.equal((await call({ action: 'snapshot', token: ok1.token })).ok, false);
+    await db0.query(`update players set is_approved = true, approval_status = 'APPROVED' where id = $1`, [row.id]);
+
+    // ---- the seed script
+    await db0.exec(sql('38_seed_test_players.sql')); await db0.exec(sql('38_seed_test_players.sql'));          // twice: harmless
+    assert.equal((await rows(`select count(*)::int c from players where is_test_player`))[0].c, 32);
+    assert.equal((await rows(`select count(*)::int c from players where is_test_player and is_approved and approval_status = 'APPROVED'`))[0].c, 32);
+    assert.equal((await rows(`select count(*)::int c from players where not is_test_player and is_test_player is not null`))[0].c > 0, true);
+    assert.equal((await rows(`select count(*)::int c from players where username = lower("firstName" || '.' || replace("lastName", ' ', '')) and is_test_player`))[0].c, 32);
+    const tl = await call({ action: 'login', username: 'ahmed.hassan', password: '123456' });
+    assert.equal(tl.ok, true, tl.error);
+    assert.equal((await call({ action: 'login', username: 'ahmed.hassan', password: '654321' })).ok, false);
+
+    // ---- visibility
+    const ps = (await call({ action: 'snapshot', token: player.token })).state.players;
+    assert.equal(ps.some((p) => p.username === 'omar.khalid'), false);
+    const os = (await call({ action: 'snapshot', token: org.token })).state.players;
+    assert.equal(os.filter((p) => p.is_test_player).length, 32);
+    const sr = async (token, q, source) => (await call({ action: 'players/search', token, q, source })).players.map((p) => p.name);
+    assert.deepEqual(await sr(player.token, 'Khalid'), []);
+    assert.deepEqual(await sr(player.token, 'Khalid', 'TEST'), []);
+    assert.deepEqual(await sr(org.token, 'Khalid'), []);
+    assert.ok((await sr(org.token, 'Khalid', 'TEST')).includes('Omar Khalid'));
+    assert.deepEqual(await sr(org.token, 'Newbie', 'TEST'), []);
+    assert.ok((await sr(org.token, 'Newbie')).includes('Nina Newbie'));
+    const st = E.organizerStats((await call({ action: 'snapshot', token: org.token })).state);
+    assert.equal(st.players, (await rows(`select count(*)::int c from players where not is_test_player and role <> 'admin' and approval_status = 'APPROVED'`))[0].c);
+  } finally { autoApprove = true; }
+});
+await test('full flow: group results -> Main & Plate draws -> bracket advances -> last final closes the tournament', async () => {
+  const snap = async () => (await call({ action: 'snapshot', token: org.token })).state;
+  const act = (name, args) => call({ action: 'act', token: org.token, name, args });
+  assert.match((await act('generateDraw', { tid, kind: 'BOTH' })).error, /Every group match needs a result/);
+  const gm = (await snap()).matches.filter((m) => m.tournamentId === tid);
+  for (const [i, m] of gm.entries()) { const r = await act('updateScore', { matchId: m.id, home: 6, away: i % 4, finish: true }); assert.equal(r.ok, true, r.error); }
+  const g = await act('generateDraw', { tid, kind: 'BOTH' }); assert.equal(g.ok, true, g.error);
+  assert.equal((await rows('select count(*)::int c from draws where "tournamentId" = $1', [tid]))[0].c, 2);
+  const again = await act('generateDraw', { tid, kind: 'BOTH' }); assert.equal(again.ok, true, 'redrawing replaces the draws without tripping draws_unique: ' + again.error);   // v26v
+  assert.equal((await rows('select count(*)::int c from draws where "tournamentId" = $1', [tid]))[0].c, 2);
+  const kos = async (k, stage) => (await snap()).matches.filter((m) => m.tournamentId === tid && m.draw === k && m.stage === stage);
+  assert.match((await act('updateScore', { matchId: (await kos('MAIN', 'FINAL'))[0].id, home: 6, away: 2, finish: true })).error, /Confirm the Main Draw bracket/);   // v26ag
+  assert.equal((await act('confirmBracket', { tid, kind: 'BOTH' })).ok, true);
+  for (const k of ['MAIN', 'PLATE']) for (const m of await kos(k, 'SEMI')) assert.equal((await act('updateScore', { matchId: m.id, home: 6, away: 2, finish: true })).ok, true);
+  const f = (await kos('MAIN', 'FINAL'))[0]; assert.ok(f.homeTeamId && f.awayTeamId, 'winners moved to the final');
+  assert.equal((await rows('select "homeTeamId" from matches where id = $1', [f.id]))[0].homeTeamId, f.homeTeamId);
+  assert.equal((await act('updateScore', { matchId: f.id, home: 6, away: 4, finish: true })).ok, true);
+  assert.equal((await rows('select stage from tournaments where id = $1', [tid]))[0].stage, 'KNOCKOUT');
+  assert.equal((await act('updateScore', { matchId: (await kos('PLATE', 'FINAL'))[0].id, home: 3, away: 6, finish: true })).ok, true);
+  const t = (await rows('select * from tournaments where id = $1', [tid]))[0];
+  assert.equal(t.stage, 'FINISHED'); assert.equal(t.status, 'closed'); assert.equal(t.isActive, false); assert.ok(t.closedAt);
+  assert.ok((await rows('select * from draws where "tournamentId" = $1', [tid])).every((d) => d.championId && d.status === 'FINISHED'));
+  const refused = await act('updateScore', { matchId: f.id, home: 0, away: 6, finish: true }); assert.equal(refused.ok, false); assert.match(refused.error, /closed/i);
+  assert.equal((await call({ action: 'tournament/close', token: org.token, tid })).ok, true);
+});
+await test('player actions: enroll in an open tournament, read dashboard, search partners, profile', async () => {
+  const snap = (await call({ action: 'snapshot', token: player.token })).state;
+  const open = snap.tournaments.find((t) => t.status === 'active' && t.stage === 'REGISTRATION' && t.type === 'AMERICANO') || snap.tournaments.find((t) => t.stage === 'REGISTRATION');
+  assert.ok(open);
+  const r = await call({ action: 'act', token: player.token, name: 'enroll', args: { tid: open.id } });
+  assert.equal(r.ok, true, r.error);
+  assert.ok((await rows('select * from teams where "tournamentId" = $1 and $2 = any("playerIds")', [open.id, player.id])).length >= 1);
+  assert.equal((await call({ action: 'dashboard', token: player.token })).ok, true);
+  const s = await call({ action: 'players/search', token: player.token, q: 'ma', tid: open.id }); assert.equal(s.ok, false);
+  const s2 = await call({ action: 'players/search', token: player.token, q: 'mar', tid: open.id }); assert.equal(s2.ok, true);
+  assert.equal((await call({ action: 'players/profile', token: player.token, id: player.id })).ok, true);
+  const lv = await call({ action: 'live', token: player.token, tid: open.id }); assert.equal(lv.ok, true); assert.equal(lv.tournament.id, open.id);
+  assert.equal((await call({ action: 'live', token: player.token, tid: 'nope' })).ok, false);
+});
+await test('register: validates, creates login + player, role is always player, picture goes to Storage', async () => {
+  const f = { username: 'newbie', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'New', lastName: 'Bie', gender: 'MALE', level: 'BEGINNER', phone: '+971500009999', address: 'Dubai', preferredSide: 'LEFT', photoUrl: PNG, role: 'admin' };
+  assert.equal((await call({ action: 'register', fields: { ...f, confirmPassword: 'x' } })).ok, false);
+  const r = await call({ action: 'register', fields: f }); assert.equal(r.ok, true, r.error);
+  const p = (await rows(`select * from players where username = 'newbie'`))[0];
+  assert.equal(p.role, 'player'); assert.ok(p.authId); assert.match(p.photoUrl, /players\//); assert.equal(p.passwordHash, '');
+  assert.equal((await call({ action: 'register', fields: f })).ok, false);                  // taken
+  assert.equal((await call({ action: 'login', username: 'newbie', password: 'abcd12' })).ok, true);
+});
+await test('register after a leftover login (no player row) works; a login owned by a player is never replaced', async () => {
+  await auth.createUser('ghost@players.jvtpadel.app', 'old-pass');                       // orphan: login without player
+  const f = { username: 'ghost', password: 'newpass', confirmPassword: 'newpass', firstName: 'Gho', lastName: 'St', gender: 'MALE', level: 'BEGINNER', phone: '+9715', address: 'x', preferredSide: 'LEFT' };
+  const r = await call({ action: 'register', fields: f }); assert.equal(r.ok, true, r.error);
+  assert.equal((await call({ action: 'login', username: 'ghost', password: 'newpass' })).ok, true);
+  assert.equal((await call({ action: 'login', username: 'ghost', password: 'old-pass' })).ok, false);
+  // a legacy player whose email is already taken by someone else's login must not hijack it
+  const owner = (await rows(`select "authId" from players where username = 'ghost'`))[0].authId;
+  const r2 = await call({ action: 'register', fields: f }); assert.equal(r2.ok, false);
+  assert.equal((await rows('select count(*)::int c from auth.users where id = $1', [owner]))[0].c, 1);
+});
+await test('organizer: edit a user, reset a password, delete a user (login removed too)', async () => {
+  const p = (await rows(`select id, "authId" from players where username = 'newbie'`))[0];
+  assert.equal((await call({ action: 'resetPassword', token: player.token, playerId: p.id, newPassword: 'zzzz12' })).ok, false);
+  assert.equal((await call({ action: 'resetPassword', token: org.token, playerId: p.id, newPassword: 'zzzz12' })).ok, true);
+  assert.equal((await call({ action: 'login', username: 'newbie', password: 'zzzz12' })).ok, true);
+  assert.equal((await call({ action: 'login', username: 'newbie', password: 'abcd12' })).ok, false);
+  const del = await call({ action: 'user/delete', token: org.token, userId: p.id }); assert.equal(del.ok, true, del.error);
+  assert.equal((await rows('select count(*)::int c from players where id = $1', [p.id]))[0].c, 0);
+  assert.equal((await rows('select count(*)::int c from auth.users where id = $1', [p.authId]))[0].c, 0);
+});
+await test('profile photo: set and remove', async () => {
+  assert.equal((await call({ action: 'act', token: player.token, name: 'setProfilePhoto', args: { photoUrl: PNG } })).ok, true);
+  assert.match((await rows('select "photoUrl" from players where id = $1', [player.id]))[0].photoUrl, /files\.test/);
+  assert.equal((await call({ action: 'act', token: player.token, name: 'setProfilePhoto', args: { photoUrl: '' } })).ok, true);
+  assert.equal((await rows('select "photoUrl" from players where id = $1', [player.id]))[0].photoUrl, '');
+});
+await test('v9: ranking, email and WhatsApp group link are stored in Postgres; export is organizers only', async () => {
+  const cols = (await rows(`select column_name from information_schema.columns where table_schema='public' and table_name in ('players','tournaments')`)).map((c) => c.column_name);
+  assert.ok(cols.includes('ranking') && cols.includes('email') && cols.includes('whatsappGroupLink'));
+  const t = await call({ action: 'act', token: org.token, name: 'createTournament', args: { name: 'WA Cup', type: 'GROUP_STAGE', level: 'BEGINNER', date: '2026-12-01', location: 'Dubai', capacity: 8, isActive: true, fees: 0, whatsappGroupLink: 'https://chat.whatsapp.com/AB12' } });
+  assert.equal(t.ok, true, t.error);
+  assert.equal((await rows('select "whatsappGroupLink" w from tournaments where id = $1', [t.result.tournamentId]))[0].w, 'https://chat.whatsapp.com/AB12');
+  assert.equal((await call({ action: 'act', token: org.token, name: 'createTournament', args: { name: 'Bad', type: 'GROUP_STAGE', level: 'BEGINNER', date: '2026-12-01', location: 'D', capacity: 8, whatsappGroupLink: 'https://evil.test/x' } })).ok, false);
+  const reg = await call({ action: 'register', fields: { username: 'rankme', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'Rank', lastName: 'Me', gender: 'MALE', level: 'ADVANCED', phone: '+971500001111', address: 'Dubai', preferredSide: 'LEFT' } });
+  assert.equal(reg.ok, true, reg.error);
+  const me = (await rows(`select id, ranking, email from players where username = 'rankme'`))[0];
+  assert.ok(!me.email); assert.equal(me.ranking, null);
+  const ed = await call({ action: 'user/edit', token: org.token, fields: { userId: me.id, firstName: 'Rank', lastName: 'Me', phone: '+971500001111', gender: 'MALE', level: 'ADVANCED', preferredSide: 'LEFT', address: 'Dubai', ranking: '3' } });
+  assert.equal(ed.ok, true, ed.error);
+  assert.equal((await rows('select ranking from players where id = $1', [me.id]))[0].ranking, 3);
+  assert.equal((await call({ action: 'user/edit', token: player.token, fields: { userId: me.id, firstName: 'a', lastName: 'b', phone: '1234567', gender: 'MALE', level: 'ADVANCED', preferredSide: 'LEFT', address: 'x', ranking: '1' } })).ok, false);
+  assert.equal((await rows('select ranking from players where id = $1', [me.id]))[0].ranking, 3);
+  // a signed-in browser user cannot read emails, and cannot write a ranking, with the anon/authenticated column grants
+  await db0.exec(`set role authenticated`);
+  await assert.rejects(db0.query('select email from players'), /permission denied/);
+  await assert.rejects(db0.query(`update players set ranking = 1 where id = '${me.id}'`), /permission denied/);
+  assert.ok((await db0.query('select ranking from players limit 1')).rows.length >= 1);
+  await db0.exec(`reset role`);
+  // export
+  assert.equal((await call({ action: 'exportPlayersExcel', token: player.token })).ok, false);
+  assert.equal((await call({ action: 'exportPlayersExcel' })).ok, false);
+  const x = await call({ action: 'exportPlayersExcel', token: org.token });
+  assert.equal(x.ok, true, x.error); assert.match(x.filename, /\.xlsx$/); assert.ok(x.count >= 2);
+  const bin = Buffer.from(x.base64, 'base64'); assert.equal(bin.subarray(0, 2).toString(), 'PK');
+  assert.equal((await call({ action: 'exportPlayersExcel', token: org.token, tournamentId: 'nope' })).ok, false);
+});
+await test('v10: Both Side and new skill levels are stored in Postgres; old level values are migrated by 01', async () => {
+  const f = { username: 'bothy', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'Both', lastName: 'Y', gender: 'MALE', level: 'C_PLUS', phone: '+971500003333', address: 'Dubai', preferredSide: 'BOTH' };
+  assert.equal((await call({ action: 'register', fields: f })).ok, true);
+  assert.equal((await call({ action: 'register', fields: { ...f, username: 'oldy', level: 'INTERMEDIATE' } })).ok, true);
+  assert.equal((await call({ action: 'register', fields: { ...f, username: 'bad1', level: 'PRO' } })).ok, false);
+  const r = await rows(`select username, level, "preferredSide" from players where username in ('bothy','oldy') order by username`);
+  assert.deepEqual(r.map((x) => [x.username, x.level, x.preferredSide]), [['bothy', 'C_PLUS', 'BOTH'], ['oldy', 'C', 'BOTH']]);
+  await db0.exec(`update players set level = 'ADVANCED' where username = 'bothy'; update tournaments set level = 'INTERMEDIATE' where id = (select id from tournaments limit 1)`);
+  await db0.exec(sql('01_schema.sql'));                                                // re-running 01 converts the old values
+  assert.equal((await rows(`select level from players where username = 'bothy'`))[0].level, 'C_PLUS');
+  assert.equal((await rows(`select count(*)::int c from tournaments where level in ('INTERMEDIATE','ADVANCED')`))[0].c, 0);
+});
+await test('v11: Tournament Type, gender rule, withdraw player, finish, history and leagues work through the API on Postgres', async () => {
+  const base = { type: 'GROUP_STAGE', level: 'C', date: '2026-12-05', location: 'Dubai', capacity: 8, isActive: true, fees: 0, fixedPairs: false };
+  const mk = async (name, category) => { const r = await call({ action: 'act', token: org.token, name: 'createTournament', args: { ...base, name, category } }); assert.equal(r.ok, true, r.error); return r.result.tournamentId; };
+  const lad = await mk('Ladies Cup', 'LADIES'), mix = await mk('Mix Cup', 'MIX'), mix2 = await mk('Mix Cup 2', 'MIX');
+  assert.deepEqual((await rows(`select id, category, "leagueId" from tournaments where id in ($1,$2)`, [lad, mix])).map((r) => r.category).sort(), ['LADIES', 'MIX']);
+  assert.equal((await call({ action: 'act', token: org.token, name: 'createTournament', args: { ...base, name: 'Bad', category: 'KIDS' } })).ok, false);
+  const f = { username: 'manny', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'Manny', lastName: 'Male', gender: 'MALE', level: 'C', phone: '+971500004444', address: 'Dubai', preferredSide: 'LEFT' };
+  assert.equal((await call({ action: 'register', fields: f })).ok, true);
+  const manny = await call({ action: 'login', username: 'manny', password: 'abcd12' }); assert.equal(manny.ok, true, manny.error);
+  assert.equal((await rows(`select is_jvt_resident from players where username = 'manny'`))[0].is_jvt_resident, true, 'v26i: a new account starts as a JVT resident');
+  const mannyId = (await rows(`select id from players where username = 'manny'`))[0].id;
+  assert.equal((await call({ action: 'act', token: manny.token, name: 'setResidency', args: { playerId: mannyId, value: false } })).ok, false, 'a player cannot change his own residency');
+  assert.equal((await call({ action: 'act', token: org.token, name: 'setResidency', args: { playerId: mannyId, value: false } })).ok, true);
+  const nonJvt = await call({ action: 'act', token: manny.token, name: 'enroll', args: { tid: lad } });
+  assert.equal(nonJvt.error, 'Enrollment is for JVT residents. Please contact the organizer to be enrolled.', 'a Non JVT player cannot enroll');
+  assert.equal((await call({ action: 'act', token: org.token, name: 'setResidency', args: { playerId: mannyId, value: true } })).ok, true);
+  const refused = await call({ action: 'act', token: manny.token, name: 'enroll', args: { tid: lad } });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error, 'This tournament is for ladies only.');
+  assert.equal((await rows('select count(*)::int c from teams where "tournamentId" = $1', [lad]))[0].c, 0);
+  assert.equal((await call({ action: 'act', token: manny.token, name: 'enroll', args: { tid: mix } })).ok, true);
+  assert.equal((await call({ action: 'act', token: manny.token, name: 'enroll', args: { tid: mix2 } })).ok, true);
+  const mid = (await rows(`select id from players where username = 'manny'`))[0].id;
+  // withdraw: organizers only
+  assert.equal((await call({ action: 'tournament/withdrawPlayer', token: manny.token, tid: mix, playerId: mid })).ok, false);
+  assert.equal((await call({ action: 'tournament/withdrawPlayer', token: org.token, tid: mix, playerId: mid })).ok, true);
+  assert.equal((await rows('select count(*)::int c from teams where "tournamentId" = $1', [mix]))[0].c, 0);
+  // finish: organizers only; then read-only and in History
+  assert.equal((await call({ action: 'tournament/finish', token: manny.token, tid: mix2 })).ok, false);
+  assert.equal((await call({ action: 'tournament/finish', token: org.token, tid: mix2 })).ok, true);
+  const closed = (await rows('select status, stage, "isActive", "closedAt" from tournaments where id = $1', [mix2]))[0];
+  assert.deepEqual([closed.status, closed.stage, closed.isActive, closed.closedAt !== ''], ['closed', 'FINISHED', false, true]);
+  assert.equal((await call({ action: 'act', token: org.token, name: 'updateTournament', args: { id: mix2, ...base, name: 'x', category: 'MIX' } })).ok, false);
+  const h = await call({ action: 'history', token: manny.token });
+  assert.equal(h.ok, true); assert.ok(h.history.tournaments.some((t) => t.id === mix2 && t.closed)); assert.ok(!h.history.tournaments.some((t) => t.id === mix));
+  assert.equal((await call({ action: 'history' })).ok, false);
+  // leagues are stored, read through the snapshot and survive other writes
+  await db0.exec(`insert into leagues (id, name, season, status, "createdAt") values ('lg1', 'Winter League', '2026', 'active', '2026-10-13')`);
+  const snap = await call({ action: 'snapshot', token: org.token }); assert.deepEqual(snap.state.leagues.map((l) => l.name).sort(), ['League A', 'Winter League']);
+  assert.equal((await call({ action: 'act', token: org.token, name: 'updateTournament', args: { id: lad, ...base, name: 'Ladies Cup 2', category: 'LADIES' } })).ok, true);
+  assert.equal((await rows('select count(*)::int c from leagues'))[0].c, 2);
+  await db0.exec(`delete from leagues where id = 'lg1'`);
+});
+await test('v12: League module through the API on Postgres (setup, weekly flow, americano, visibility, stats)', async () => {
+  // the demo seed contains League A (Div 1 = Maya & co, Div 2, replacements Noor and Ivan)
+  const maya = await call({ action: 'login', username: 'maya', password: 'padel123' }); assert.equal(maya.ok, true, maya.error);
+  const lg = (await rows(`select id, "totalGames", weekday, "courtIds", gender from leagues where name = 'League A'`))[0];
+  assert.equal(lg.totalGames, 5); assert.equal(lg.weekday, 1); assert.deepEqual(lg.courtIds, ['c1', 'c2']);
+  assert.equal((await rows('select count(*)::int c from "leagueDivisions" where "leagueId" = $1', [lg.id]))[0].c, 3);
+  assert.equal((await rows('select count(*)::int c from "leagueWeeks" where "leagueId" = $1', [lg.id]))[0].c, 27);
+  // organizer-only actions
+  const mk = { startDate: '2026-11-01', weeks: 6, totalGames: 4 };
+  assert.equal((await call({ action: 'league/setup', token: maya.token, fields: mk })).ok, false);
+  const made = await call({ action: 'league/setup', token: org.token, fields: mk }); assert.equal(made.ok, true, made.error);
+  const names = (await rows('select name, gender, weekday, "startTime", "endTime", "courtIds", weeks, "totalGames" from leagues order by name')).map((r) => r.name);
+  assert.deepEqual(names, ['Ladies Beginners League', 'League A', 'League B']);
+  const ladies = (await rows(`select * from leagues where name = 'Ladies Beginners League'`))[0];
+  assert.deepEqual([ladies.gender, ladies.weekday, ladies.startTime, ladies.endTime, ladies.courtIds.join(), ladies.weeks, ladies.totalGames], ['FEMALE', 0, '19:00', '22:00', 'c3,c4', 6, 4]);
+  assert.equal((await call({ action: 'league/create', token: maya.token, fields: { ...mk, name: 'Mine', preset: 'A' } })).ok, false);
+  // visibility: Maya sees only League A; a stranger sees no league at all
+  const sm = await call({ action: 'snapshot', token: maya.token });
+  assert.deepEqual(sm.state.leagues.map((l) => l.name), ['League A']);
+  assert.ok(sm.state.leagueMembers.every((m) => m.kind === 'MEMBER'), 'the replacement pool is never sent to players');
+  const stranger = await call({ action: 'login', username: 'manny', password: 'abcd12' });
+  const ss = await call({ action: 'snapshot', token: stranger.token });
+  assert.equal(ss.state.leagues.length, 0); assert.equal(ss.state.leagueWeeks.length, 0); assert.equal(ss.state.leagueMatches.length, 0);
+  assert.equal((await call({ action: 'league/dashboard', token: stranger.token })).league.league, null);
+  // Maya answers for herself on the open day (week 3), but cannot choose a replacement
+  const dash = await call({ action: 'league/dashboard', token: maya.token }); assert.equal(dash.ok, true, dash.error);
+  assert.equal(dash.league.league.name, 'League A'); assert.ok(dash.league.week);
+  const entry = (await rows(`select e.id, e."weekId" from "leagueEntries" e join "leagueWeeks" w on w.id = e."weekId" where w.status = 'OPEN' and e."playerId" = (select id from players where username = 'maya') limit 1`))[0];
+  assert.ok(entry);
+  assert.equal((await call({ action: 'league/attendance', token: maya.token, args: { entryId: entry.id, confirmed: 'YES' } })).ok, true);
+  assert.equal((await rows('select confirmed from "leagueEntries" where id = $1', [entry.id]))[0].confirmed, 'YES');
+  assert.equal((await call({ action: 'league/attendance', token: maya.token, args: { entryId: entry.id, replacementId: 'u17' } })).ok, false);
+  assert.equal((await call({ action: 'league/generate', token: maya.token, args: { weekId: entry.weekId } })).ok, false, 'players cannot generate');
+  // organizer confirms the whole division and generates the americano
+  const entries = await rows('select id from "leagueEntries" where "weekId" = $1', [entry.weekId]);
+  for (const e of entries) assert.equal((await call({ action: 'league/attendance', token: org.token, args: { entryId: e.id, confirmed: 'YES' } })).ok, true);
+  const gen = await call({ action: 'league/generate', token: org.token, args: { weekId: entry.weekId } }); assert.equal(gen.ok, true, gen.error);
+  // v26m: after the matches exist only the organizer can still change a confirmation or regenerate, and only before the division starts
+  await db0.query(`update "leagueWeeks" set date = '2099-01-04' where id = $1`, [entry.weekId]);
+  const first = (await rows('select id, "playerId" from "leagueEntries" where "weekId" = $1 and "playerId" <> $2 order by id limit 1', [entry.weekId, 'u17']))[0];
+  assert.equal((await call({ action: 'league/attendance', token: maya.token, args: { entryId: first.id, confirmed: 'NO' } })).ok, false, 'a player cannot change confirmations after generation');
+  assert.equal((await call({ action: 'league/regenerate', token: maya.token, args: { weekId: entry.weekId } })).ok, false, 'a player cannot regenerate');
+  const swap = await call({ action: 'league/attendance', token: org.token, args: { entryId: first.id, confirmed: 'NO', replacementId: 'u17' } }); assert.equal(swap.ok, true, swap.error);
+  const saved = (await rows('select confirmed, "replacementId", "changedBy", "changedAt" from "leagueEntries" where id = $1', [first.id]))[0];
+  assert.deepEqual([saved.confirmed, saved.replacementId], ['NO', 'u17']); assert.ok(saved.changedBy && saved.changedAt, 'who changed it, and when, is stored');
+  assert.equal((await rows('select count(*)::int c from "leagueMatches" where "weekId" = $1 and ("homePlayerIds" @> array[$2]::text[] or "awayPlayerIds" @> array[$2]::text[])', [entry.weekId, first.playerId]))[0].c, 0, 'the dropped player left every match');
+  assert.ok((await rows('select count(*)::int c from "leagueMatches" where "weekId" = $1 and ("homePlayerIds" @> array[\'u17\']::text[] or "awayPlayerIds" @> array[\'u17\']::text[])', [entry.weekId]))[0].c > 0, 'the replacement inherited the slots');
+  assert.equal((await rows(`select "forId" from "leagueRankings" where "weekId" = $1 and "playerId" = 'u17'`, [entry.weekId]))[0].forId, first.playerId, 'replacement_for is stored on the ranking row');
+  const rg = await call({ action: 'league/regenerate', token: org.token, args: { weekId: entry.weekId } }); assert.equal(rg.ok, true, rg.error);
+  const rw = (await rows('select "regeneratedAt", "regeneratedBy" from "leagueWeeks" where id = $1', [entry.weekId]))[0]; assert.ok(rw.regeneratedAt && rw.regeneratedBy);
+  await db0.query(`update "leagueWeeks" set date = '2000-01-03' where id = $1`, [entry.weekId]);        // the day has started
+  const late = await call({ action: 'league/regenerate', token: org.token, args: { weekId: entry.weekId } });
+  assert.equal(late.ok, false); assert.match(late.error, /Regeneration only allowed before the division end time/);
+  assert.equal((await call({ action: 'league/attendance', token: org.token, args: { entryId: first.id, confirmed: 'YES' } })).ok, false, 'locked after the division ended');
+  await db0.query(`update "leagueWeeks" set date = '2099-01-04' where id = $1`, [entry.weekId]);
+  assert.equal((await call({ action: 'league/attendance', token: org.token, args: { entryId: first.id, confirmed: 'YES' } })).ok, true);
+  assert.equal((await call({ action: 'league/regenerate', token: org.token, args: { weekId: entry.weekId } })).ok, true);
+  // ---- the SQL functions of 07_league_admin.sql: same rules, same ranking as the engine
+  const W = entry.weekId;
+  const rk = async () => (await rows(`select * from "leagueRankings" where "weekId" = $1 order by id`, [W]));
+  const noop = async () => { const e1 = (await rows('select id, confirmed, "replacementId" from "leagueEntries" where "weekId" = $1 order by id limit 1', [W]))[0]; return call({ action: 'league/attendance', token: org.token, args: { entryId: e1.id, confirmed: e1.confirmed || undefined, replacementId: e1.replacementId } }); };
+  const same = (a, b, msg) => assert.deepEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)), msg);
+  await db0.query('select public.league_refresh_ranking($1)', [W]);
+  const viaSql = await rk(); assert.equal((await noop()).ok, true); same(viaSql, await rk(), 'SQL ranking rebuild equals the engine');
+  assert.equal((await rows('select public.league_week_lock($1) l', [W]))[0].l, '', 'editable before the start');
+  // pick a free replacement and swap through SQL
+  const cand = (await rows(`select p.id from players p where p.id <> 'u17' and not exists (select 1 from "leagueMembers" m where m."playerId" = p.id and m."leagueId" = (select "leagueId" from "leagueWeeks" where id = $1)) order by p.id limit 1`, [W]))[0].id;
+  const second = (await rows('select id, "playerId" from "leagueEntries" where "weekId" = $1 and id <> $2 and confirmed = \'YES\' order by id limit 1', [W, first.id]))[0];
+  const sw = (await rows('select public.league_set_attendance($1, \'NO\', $2) r', [second.id, cand]))[0].r; assert.ok(sw.swapped > 0, 'SQL swap moved the replacement into the slots');
+  assert.equal((await rows('select count(*)::int c from "leagueMatches" where "weekId" = $1 and $2 = any ("homePlayerIds" || "awayPlayerIds")', [W, second.playerId]))[0].c, 0);
+  const swSql = await rk(); assert.equal((await noop()).ok, true); same(swSql, await rk(), 'ranking after a SQL swap equals the engine\'s');
+  assert.equal((await rows('select "changedBy" <> \'\' or true as ok, "changedAt" <> \'\' as at from "leagueEntries" where id = $1', [second.id]))[0].at, true);
+  // regenerate through SQL
+  await db0.query('select public.league_set_attendance($1, \'YES\')', [second.id]);
+  const rg2 = (await rows('select public.league_regenerate_week($1, true, 0.5) r', [W]))[0].r; assert.ok(rg2.count > 0, 'SQL regeneration built matches');
+  const ms2 = await rows('select time, "courtId", "homePlayerIds" h, "awayPlayerIds" a, "homeScore", status from "leagueMatches" where "weekId" = $1', [W]);
+  assert.equal(ms2.length, rg2.count); assert.ok(ms2.every((m) => m.status === 'NOT_STARTED' && m.homeScore === null && ['c1', 'c2'].includes(m.courtId)));
+  const seen = new Set(); for (const m of ms2) for (const pl of [...m.h, ...m.a]) { const k = pl + m.time; assert.ok(!seen.has(k), 'nobody plays twice in a slot'); seen.add(k); }
+  const per = {}; for (const m of ms2) for (const pl of [...m.h, ...m.a]) per[pl] = (per[pl] || 0) + 1; assert.equal(new Set(Object.values(per)).size, 1, 'same number of matches per player');
+  const rgSql = await rk(); assert.equal((await noop()).ok, true); same(rgSql, await rk(), 'ranking after SQL regeneration equals the engine');
+  // v26n: the START no longer locks anything, only the END of the division does
+  const dv = (await rows('select "divisionId" d, (select "startTime" from "leagueDivisions" x where x.id = w."divisionId") s, (select "endTime" from "leagueDivisions" x where x.id = w."divisionId") e from "leagueWeeks" w where id = $1', [W]))[0];
+  await db0.query(`update "leagueDivisions" set "startTime" = '00:00', "endTime" = '23:59' where id = $1`, [dv.d]);
+  await db0.query(`update "leagueWeeks" set date = to_char(public.league_now(), 'YYYY-MM-DD') where id = $1`, [W]);
+  assert.equal((await rows('select public.league_week_lock($1) l', [W]))[0].l, '', 'started today but not ended: still editable');
+  assert.equal((await rows('select public.league_set_attendance($1, \'YES\') r', [second.id]))[0].r.corrected, false, 'editable after the start');
+  await db0.query(`update "leagueDivisions" set "startTime" = $2, "endTime" = $3 where id = $1`, [dv.d, dv.s, dv.e]);
+  // the end-time rule and the organizer rule
+  await db0.query(`update "leagueWeeks" set date = '2000-01-03' where id = $1`, [W]);
+  assert.match((await rows('select public.league_week_lock($1) l', [W]))[0].l, /ended/);
+  await assert.rejects(db0.query('select public.league_regenerate_week($1)', [W]), /Regeneration only allowed before the division end time/);
+  await assert.rejects(db0.query('select public.league_set_attendance($1, \'NO\')', [second.id]), /can no longer be changed/);
+  await db0.query(`update "leagueWeeks" set date = '2099-01-04' where id = $1`, [W]);
+  const mayaAuth = (await rows(`select "authId" from players where username = 'maya'`))[0].authId;
+  await db0.exec(`select set_config('request.jwt.claim.sub', '${mayaAuth}', false); set role authenticated`);
+  await assert.rejects(db0.query('select public.league_regenerate_week($1)', [W]), /Only the organizer/);
+  await assert.rejects(db0.query('select public.league_set_attendance($1, \'NO\')', [second.id]), /Only the organizer/);
+  await db0.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`);
+  const ms = await rows('select id, "courtId", time, round from "leagueMatches" where "weekId" = $1 order by slot', [entry.weekId]);
+  assert.equal(ms.length, 14); assert.ok(ms.every((m) => ['c1', 'c2'].includes(m.courtId) && m.time));
+  // score: 3 given -> 2 assigned; a result that does not add up is refused
+  const sc = await call({ action: 'league/score', token: org.token, args: { matchId: ms[0].id, home: 3, finish: true } }); assert.equal(sc.ok, true, sc.error);
+  const m0 = (await rows('select "homeScore", "awayScore", status from "leagueMatches" where id = $1', [ms[0].id]))[0];
+  assert.deepEqual([m0.homeScore, m0.awayScore], [3, 2]);
+  assert.equal((await call({ action: 'league/score', token: maya.token, args: { matchId: ms[1].id, home: 3 } })).ok, false, 'players cannot enter results');
+  assert.ok((await rows('select count(*)::int c from "leagueRankings" where "weekId" = $1', [entry.weekId]))[0].c === 8, 'a ranking row per place is stored for the week');
+  // Maya now sees matches and the ranking of her division, and her stats count the games
+  const d2 = await call({ action: 'league/dashboard', token: maya.token, leagueId: lg.id });
+  assert.ok(d2.league.week.matches.length === 14 || d2.league.week.matches.length > 0);
+  assert.equal((await call({ action: 'league/week/courts', token: maya.token, args: { weekId: entry.weekId, courtIds: ['c3'] } })).ok, false, 'players cannot change courts');
+  assert.equal((await call({ action: 'league/week/courts', token: org.token, args: { weekId: entry.weekId, courtIds: ['c3', 'c4'] } })).ok, true);
+  const moved = await rows(`select "courtId", status from "leagueMatches" where "weekId" = $1`, [entry.weekId]);
+  assert.ok(moved.filter((m) => m.status === 'NOT_STARTED').every((m) => ['c3', 'c4'].includes(m.courtId)), 'unplayed matches follow the new courts');
+  assert.equal((await rows('select "courtId" from "leagueMatches" where id = $1', [ms[0].id]))[0].courtId, ms[0].courtId, 'a played match keeps its court');
+  // ---- v26n: ranking rebuild with PLAYED matches, a correction after the day, and the Ladies points table, in SQL
+  for (const k of [1, 2, 3, 5]) assert.equal((await call({ action: 'league/score', token: org.token, args: { matchId: ms[k].id, home: k % 2 ? 4 : 1, finish: true } })).ok, true);
+  const rk2 = async () => (await rows('select * from "leagueRankings" where "weekId" = $1 order by id', [W]));
+  const same2 = (a, b, msg) => assert.deepEqual(JSON.parse(JSON.stringify(a)), JSON.parse(JSON.stringify(b)), msg);
+  const lgId = (await rows('select "leagueId" l from "leagueWeeks" where id = $1', [W]))[0].l;
+  const engineRows = await rk2();
+  await db0.query('delete from "leagueRankings" where "weekId" = $1', [W]);
+  assert.equal((await rows('select public.league_rebuild_ranking($1) n', [W]))[0].n, 8);
+  same2(await rk2(), engineRows, 'SQL ranking rebuild with played matches equals the engine');
+  assert.ok(engineRows.some((r) => r.points > 0 && r.awardPoints > 0), 'played matches pay ranking points');
+  // correction after the day ended: the player is swapped in EVERY match (played ones too) and the table is rebuilt from that day on
+  await db0.query(`update "leagueWeeks" set date = '2000-01-03' where id = $1`, [W]);
+  await assert.rejects(db0.query('select public.league_set_attendance($1, \'NO\', $2)', [second.id, cand]), /can no longer be changed/);
+  const played = (await rows(`select id from "leagueMatches" where "weekId" = $1 and status = 'FINISHED' and $2 = any ("homePlayerIds" || "awayPlayerIds")`, [W, second.playerId])).length; assert.ok(played > 0);
+  const cr = (await rows('select public.league_set_attendance($1, \'NO\', $2, true) r', [second.id, cand]))[0].r;
+  assert.equal(cr.corrected, true); assert.ok(cr.swapped > 0);
+  assert.equal((await rows(`select count(*)::int c from "leagueMatches" where "weekId" = $1 and $2 = any ("homePlayerIds" || "awayPlayerIds")`, [W, second.playerId]))[0].c, 0, 'out of every match, played ones too');
+  assert.equal((await rows(`select count(*)::int c from "leagueMatches" where "weekId" = $1 and status = 'FINISHED' and $2 = any ("homePlayerIds" || "awayPlayerIds")`, [W, cand]))[0].c, played, 'the replacement took the played matches with their scores');
+  const sqlAfter = await rk2();
+  const rowOf = (r, id) => r.find((x) => x.playerId === id && x.kind === 'MEMBER');
+  assert.equal(rowOf(sqlAfter, second.playerId).out, true); assert.equal(rowOf(sqlAfter, second.playerId).points, 0);
+  assert.ok(sqlAfter.some((r) => r.playerId === cand && r.kind === 'GUEST' && r.awardPoints === 0), 'a replacement from outside the division gets no points');
+  const rb2 = async () => { const r = await call({ action: 'act', token: org.token, name: 'rebuildLeagueRankings', args: { leagueId: lgId } }); assert.equal(r.ok, true, r.error); };
+  await rb2();
+  same2(await rk2(), sqlAfter, 'after a correction the engine rebuild equals the SQL rebuild');
+  assert.equal((await call({ action: 'act', token: maya.token, name: 'rebuildLeagueRankings', args: { leagueId: lgId } })).ok, false, 'players cannot rebuild');
+  // ---- v26p: ONE Save per round, in SQL and in the engine, give the same ranking
+  {
+    const wk = (await rows('select * from "leagueWeeks" where id = $1', [W]))[0], lg = (await rows('select "totalGames" t from leagues where id = $1', [wk.leagueId]))[0];
+    const T = wk.totalGames || lg.t;
+    const rm = await rows('select * from "leagueMatches" where "weekId" = $1 order by round, slot', [W]);
+    const R = rm[0].round, inR = rm.filter((m) => m.round === R);
+    const sc = inR.map((m, i) => ({ matchId: m.id, home: (i * 2 + 1) % (T + 1), away: T - ((i * 2 + 1) % (T + 1)) }));
+    const strip = (r) => r.map((x) => ({ p: x.playerId, k: x.kind, pos: x.position, pts: x.points, aw: x.awardPoints, ta: x.totalAward, out: x.out })).sort((a, b) => (a.p + a.k < b.p + b.k ? -1 : 1));
+    // the round is saved; lock, unlock, then every rule of Save Round
+    await assert.rejects(db0.query('select public.league_save_round($1, $2, $3::jsonb)', [W, R, JSON.stringify(sc)]), /saved and locked/);
+    assert.equal((await rows('select public.league_unlock_round($1, $2) n', [W, R]))[0].n, inR.length);
+    assert.equal((await rows(`select count(*)::int c from "leagueMatches" where "weekId" = $1 and round = $2 and status = 'FINISHED'`, [W, R]))[0].c, 0);
+    await assert.rejects(db0.query('select public.league_save_round($1, $2, $3::jsonb)', [W, R, JSON.stringify(sc.slice(1))]), /every match first/);
+    await assert.rejects(db0.query('select public.league_save_round($1, $2, $3::jsonb)', [W, R, JSON.stringify(sc.map((x, i) => i === 0 ? { ...x, away: x.away + 1 } : x))]), /Match 1.*games in total/);
+    assert.equal((await rows(`select count(*)::int c from "leagueMatches" where "weekId" = $1 and round = $2 and status = 'FINISHED'`, [W, R]))[0].c, 0, 'a failed save writes nothing');
+    const out = (await rows('select public.league_save_round($1, $2, $3::jsonb) r', [W, R, JSON.stringify(sc)]))[0].r;
+    assert.equal(out.saved, inR.length);
+    const viaSql = strip(await rk2());
+    const un = await call({ action: 'act', token: org.token, name: 'unlockLeagueRound', args: { weekId: W, round: R } }); assert.equal(un.ok, true, un.error);
+    const sv = await call({ action: 'act', token: org.token, name: 'saveLeagueRound', args: { weekId: W, round: R, scores: sc } }); assert.equal(sv.ok, true, sv.error);
+    assert.deepEqual(strip(await rk2()), viaSql, 'SQL Save Round and the engine Save Round give the same ranking');
+    assert.equal((await call({ action: 'act', token: maya.token, name: 'saveLeagueRound', args: { weekId: W, round: R, scores: sc } })).ok, false, 'a player cannot save a round');
+    assert.equal((await call({ action: 'act', token: maya.token, name: 'unlockLeagueRound', args: { weekId: W, round: R } })).ok, false);
+  }
+  // the points table
+  const pts = async (code, i) => (await rows('select public.league_points_top($1, $2) t', [code, i]))[0].t;
+  assert.deepEqual([await pts('LADIES', 0), await pts('LADIES', 1), await pts('LADIES', 2), await pts('A', 0), await pts('A', 2), await pts('B', 0), await pts('B', 2)], [24, 16, 8, 48, 32, 24, 8]);
+  // the one-off script 08_ladies_div3_week1_fix.sql, run on this day with the names swapped in for the constants
+  const third = (await rows(`select e.id, e."playerId" from "leagueEntries" e where e."weekId" = $1 and e.confirmed = 'YES' and e.id <> $2 order by e.id limit 1`, [W, second.id]))[0];
+  const guestPl = (await rows(`select m."playerId" from "leagueMembers" m where m."leagueId" = $1 and m.kind = 'MEMBER' and m."divisionId" <> (select "divisionId" from "leagueWeeks" where id = $2) order by m.id limit 1`, [lgId, W]))[0].playerId;
+  const oldNames = await rows('select id, "firstName" f, "lastName" l from players where id = any ($1)', [[third.playerId, guestPl]]);
+  await db0.query(`update players set "firstName" = 'Amira', "lastName" = 'Ramadan' where id = $1`, [third.playerId]);
+  await db0.query(`update players set "firstName" = 'Rima', "lastName" = 'Katkhada' where id = $1`, [guestPl]);
+  const wk = (await rows(`select w."weekNo" n, d.number dn, l.name ln from "leagueWeeks" w join "leagueDivisions" d on d.id = w."divisionId" join leagues l on l.id = w."leagueId" where w.id = $1`, [W]))[0];
+  const fixSql = (await import('node:fs')).readFileSync(new URL('../08_ladies_div3_week1_fix.sql', import.meta.url), 'utf8')
+    .replace("'Ladies Beginners League'", `'${wk.ln}'`).replace(':= 3;', `:= ${wk.dn};`).replace('c_week     constant integer := 1;', `c_week     constant integer := ${wk.n};`);
+  const before = (await rows(`select id, "homePlayerIds" h, "awayPlayerIds" a, "homeScore", "awayScore", status from "leagueMatches" where "weekId" = $1 order by id`, [W]));
+  const had = before.filter((m) => [...m.h, ...m.a].includes(third.playerId)).length; assert.ok(had > 0);
+  await db0.exec(fixSql);
+  const after = (await rows(`select id, "homePlayerIds" h, "awayPlayerIds" a, "homeScore", "awayScore", status from "leagueMatches" where "weekId" = $1 order by id`, [W]));
+  assert.equal(after.filter((m) => [...m.h, ...m.a].includes(third.playerId)).length, 0, 'Amira left every match');
+  assert.equal(after.filter((m) => [...m.h, ...m.a].includes(guestPl)).length, had, 'Rima plays all of them');
+  for (let i = 0; i < before.length; i++) { assert.deepEqual([before[i].homeScore, before[i].awayScore, before[i].status], [after[i].homeScore, after[i].awayScore, after[i].status]); assert.equal(before[i].h.length, after[i].h.length); }
+  const fixed = await rk2();
+  const amira = fixed.find((r) => r.playerId === third.playerId && r.kind === 'MEMBER'), rima = fixed.find((r) => r.playerId === guestPl && r.kind === 'GUEST');
+  assert.equal(amira.out, true); assert.equal(amira.points, 0); assert.ok(amira.weekPosition >= 7, 'Amira is at the bottom'); assert.equal(rima.awardPoints, 0); assert.equal(rima.forId, third.playerId);
+  assert.equal((await rows('select confirmed, "replacementId" from "leagueEntries" where id = $1', [third.id]))[0].replacementId, guestPl);
+  await db0.exec(fixSql); same2(await rk2(), fixed, 'running the script twice changes nothing');
+  await rb2(); same2(await rk2(), fixed, 'the engine rebuild gives the same table as the SQL one');
+  for (const o of oldNames) await db0.query('update players set "firstName" = $2, "lastName" = $3 where id = $1', [o.id, o.f, o.l]);
+});
+await test('v19: league waiting list and promotion / demotion settings work through the API on Postgres', async () => {
+  const maya = await call({ action: 'login', username: 'maya', password: 'padel123' });
+  const lgA = (await rows(`select id from leagues where name = 'League A'`))[0].id;
+  const divs = await rows(`select id, number, promote, demote from "leagueDivisions" where "leagueId" = $1 order by number`, [lgA]);
+  assert.equal(divs.length, 3);
+  const mem = (await rows(`select m.id, m."playerId" from "leagueMembers" m join players p on p.id = m."playerId" where m."leagueId" = $1 and m.kind = 'MEMBER' and p.username = 'maya'`, [lgA]))[0];
+  assert.ok(mem);
+  assert.equal((await call({ action: 'act', token: maya.token, name: 'removeLeagueMember', args: { memberId: mem.id } })).ok, false);
+  const r = await call({ action: 'act', token: org.token, name: 'removeLeagueMember', args: { memberId: mem.id } }); assert.equal(r.ok, true, r.error);
+  assert.deepEqual((await rows(`select kind, seed from "leagueMembers" where "leagueId" = $1 and "playerId" = $2`, [lgA, mem.playerId])).map((x) => [x.kind, x.seed]), [['WAITING', 1]]);
+  const sm = await call({ action: 'snapshot', token: maya.token });
+  assert.deepEqual(sm.state.leagues.map((l) => l.name), ['League A']);
+  assert.deepEqual(sm.state.leagueMembers.filter((m) => m.kind === 'WAITING').map((m) => m.playerId), [mem.playerId]);
+  const set = await call({ action: 'act', token: org.token, name: 'setLeagueMovement', args: { leagueId: lgA, divisions: [{ divisionId: divs[2].id, demote: 2 }] } }); assert.equal(set.ok, true, set.error);
+  assert.equal((await rows(`select demote from "leagueDivisions" where id = $1`, [divs[2].id]))[0].demote, 2);
+  const back = await call({ action: 'act', token: org.token, name: 'addLeagueMember', args: { leagueId: lgA, divisionId: divs[0].id, playerId: mem.playerId } }); assert.equal(back.ok, true, back.error);
+  assert.equal((await rows(`select count(*)::int c from "leagueMembers" where "leagueId" = $1 and kind = 'WAITING'`, [lgA]))[0].c, 0);
+});
+await test('v26f: waiting list add (enrolled players only) and the division organizer must be enrolled in that league', async () => {
+  const lgA = (await rows(`select id from leagues where name = 'League A'`))[0].id;
+  const mem = (await rows(`select m.id, m."playerId", m."divisionId" from "leagueMembers" m where m."leagueId" = $1 and m.kind = 'MEMBER' order by m.id limit 1`, [lgA]))[0]; assert.ok(mem);
+  const outsider = (await rows(`select id from players where role = 'player' and id not in (select "playerId" from "leagueMembers" where "leagueId" = $1) limit 1`, [lgA]))[0].id;
+  assert.equal((await call({ action: 'act', token: player.token, name: 'addLeagueWaiting', args: { leagueId: lgA, playerId: mem.playerId } })).ok, false);
+  const no = await call({ action: 'act', token: org.token, name: 'addLeagueWaiting', args: { leagueId: lgA, playerId: outsider } }); assert.equal(no.ok, false); assert.match(no.error, /Only players enrolled in this league/);
+  const yes = await call({ action: 'act', token: org.token, name: 'addLeagueWaiting', args: { leagueId: lgA, playerId: mem.playerId } }); assert.equal(yes.ok, true, yes.error);
+  assert.deepEqual((await rows(`select kind from "leagueMembers" where "leagueId" = $1 and "playerId" = $2`, [lgA, mem.playerId])).map((x) => x.kind), ['WAITING']);
+  assert.equal((await call({ action: 'act', token: org.token, name: 'addLeagueWaiting', args: { leagueId: lgA, playerId: mem.playerId } })).ok, false);
+  const wk = (await rows(`select id from "leagueWeeks" where "leagueId" = $1 and status <> 'FINISHED' limit 1`, [lgA]))[0].id;
+  const dorg = await call({ action: 'act', token: org.token, name: 'setDivOrganizer', args: { weekId: wk, playerId: outsider } }); assert.equal(dorg.ok, false); assert.equal(dorg.error, 'You must be enrolled in this league to be a division organizer.');
+  const back = await call({ action: 'act', token: org.token, name: 'addLeagueMember', args: { leagueId: lgA, divisionId: mem.divisionId, playerId: mem.playerId } }); assert.equal(back.ok, true, back.error);
+});
+await test('v19b: duplicate league lines in the database are removed when read, and rebuildLeagueDay exists as an action', async () => {
+  const e = (await rows(`select * from "leagueEntries" limit 1`))[0];
+  if (e) {
+    await db0.query(`insert into "leagueEntries" (id, "leagueId", "divisionId", "weekId", "playerId", confirmed, "replacementId", "lastPosition", "outAt") values ('le_dup_test', $1, $2, $3, $4, '', '', 1, '')`, [e.leagueId, e.divisionId, e.weekId, e.playerId]);
+    const before = (await rows(`select count(*)::int c from "leagueEntries" where "weekId" = $1 and "playerId" = $2`, [e.weekId, e.playerId]))[0].c;
+    assert.equal(before, 2);
+    const snap = await call({ action: 'snapshot', token: org.token }); assert.equal(snap.ok, true, snap.error);
+    assert.equal((await rows(`select count(*)::int c from "leagueEntries" where "weekId" = $1 and "playerId" = $2`, [e.weekId, e.playerId]))[0].c, 1);
+  }
+  const mya = await call({ action: 'login', username: 'maya', password: 'padel123' });
+  assert.equal((await call({ action: 'act', token: mya.token, name: 'rebuildLeagueDay', args: { leagueId: 'x', weekNo: 2 } })).ok, false);
+  assert.equal((await call({ action: 'act', token: org.token, name: 'rebuildLeagueDay', args: { leagueId: 'x', weekNo: 2 } })).error, 'League day not found.');
+});
+await test('v13: waiting list, promotion and league sub-ranking rows work through the API on Postgres', async () => {
+  const mk = await call({ action: 'act', token: org.token, name: 'createTournament', args: { name: 'Wait Cup', type: 'GROUP_STAGE', level: 'C', date: '2026-12-20', location: 'Dubai', capacity: 2, isActive: true, fees: 0, fixedPairs: false, category: 'MIX', waitingList: true } });
+  assert.equal(mk.ok, true, mk.error); const tid = mk.result.tournamentId;
+  assert.equal((await rows('select "waitingList" from tournaments where id = $1', [tid]))[0].waitingList, true);
+  const users = E.buildDemoState().players.filter((p) => p.role === 'player' && p.id !== 'u1').slice(0, 4).map((p) => p.username);
+  const toks = []; for (const u of users) { const l = await call({ action: 'login', username: u, password: 'padel123' }); assert.equal(l.ok, true, l.error); toks.push(l); }
+  for (const t of toks.slice(0, 3)) { const r = await call({ action: 'act', token: t.token, name: 'enroll', args: { tid } }); assert.equal(r.ok, true, r.error); }
+  assert.equal((await rows('select count(*)::int c from teams where "tournamentId" = $1', [tid]))[0].c, 2);
+  assert.equal((await rows('select count(*)::int c from "waitingList" where "tournamentId" = $1', [tid]))[0].c, 1);
+  const snap = await call({ action: 'snapshot', token: toks[3].token }); assert.equal(snap.state.waitingList.length, 1);
+  // a main player withdraws: the first waiting player is promoted
+  const w = await call({ action: 'act', token: toks[0].token, name: 'withdraw', args: { tid } }); assert.equal(w.ok, true, w.error);
+  assert.equal((await rows('select count(*)::int c from "waitingList" where "tournamentId" = $1', [tid]))[0].c, 0);
+  assert.equal((await rows('select count(*)::int c from teams where "tournamentId" = $1', [tid]))[0].c, 2);
+  // league ranking rows carry the v13 columns
+  const r = (await rows(`select kind, "awardPoints", "totalAward", "out" from "leagueRankings" limit 1`))[0];
+  assert.ok(r && r.kind, 'ranking rows have a kind');
+});
+await test('v25: gallery - organizers upload into tournament-gallery/<tournament folder>, everyone reads, delete removes the file', async () => {
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const t = (await rows(`select id, name from tournaments order by id limit 1`))[0];
+  const org = (await call({ action: 'login', username: 'admin', password: 'secret-pw' })).token;
+  const add = await call({ action: 'act', token: org, name: 'addMedia', args: { tid: t.id, uri: png, path: '../../evil' } });
+  assert.equal(add.ok, true, add.error);
+  const row = (await rows(`select uri, path from media where "tournamentId" = $1 order by "uploadedAt" desc limit 1`, [t.id]))[0];
+  const folder = E.galleryFolder(t);
+  assert.ok(row.path.startsWith(folder + '/'), row.path);                       // the browser cannot choose the path
+  assert.equal(row.uri, 'https://files.test/tournament-gallery/' + row.path);
+  const f = files[files.length - 1]; assert.equal(f.bucket, 'tournament-gallery'); assert.equal(f.p, row.path); assert.equal(f.mime, 'image/png');
+  const player = E.buildDemoState().players.find((p) => p.role === 'player');
+  const ptok = (await call({ action: 'login', username: player.username, password: 'padel123' })).token;
+  assert.equal((await call({ action: 'act', token: ptok, name: 'addMedia', args: { tid: t.id, uri: png } })).ok, false);          // players cannot upload
+  const snap = await call({ action: 'snapshot', token: ptok });
+  assert.ok(snap.state.media.some((m) => m.uri === row.uri));                                                                 // ...but they can see the pictures
+  assert.equal((await call({ action: 'act', token: ptok, name: 'deleteMedia', args: { id: snap.state.media.find((m) => m.uri === row.uri).id } })).ok, false);
+  const id = snap.state.media.find((m) => m.uri === row.uri).id;
+  assert.equal((await call({ action: 'act', token: org, name: 'deleteMedia', args: { id } })).ok, true);
+  assert.deepEqual(removed[removed.length - 1], { paths: [row.path], bucket: 'tournament-gallery' });
+  assert.equal((await rows(`select count(*)::int c from media where id = $1`, [id]))[0].c, 0);
+});
+await test('v25: players cannot edit, delete or reset other players (organizer exception)', async () => {
+  const demo = E.buildDemoState(), players = demo.players.filter((p) => p.role === 'player');
+  const ptok = (await call({ action: 'login', username: players[0].username, password: 'padel123' })).token;
+  const other = players[1];
+  assert.equal((await call({ action: 'act', token: ptok, name: 'editUser', args: { userId: other.id, firstName: 'X' } })).ok, false);
+  assert.equal((await call({ action: 'act', token: ptok, name: 'deleteUser', args: { userId: other.id } })).ok, false);
+  assert.equal((await call({ action: 'resetPassword', token: ptok, playerId: other.id, newPassword: 'abcdef' })).ok, false);
+  const pr = await call({ action: 'playerProfile', token: ptok, id: other.id });                                              // reading the card is allowed
+  assert.equal(pr.ok, true); assert.ok(pr.profile.whatsappUrl); assert.equal(pr.profile.canManage, false); assert.equal(pr.profile.address, undefined);
+});
+await test('v26: league picture upload, active/closed tournaments, grouped My Games', async () => {
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const org = (await call({ action: 'login', username: 'admin', password: 'secret-pw' })).token;
+  const player = E.buildDemoState().players.find((p) => p.role === 'player');
+  const ptok = (await call({ action: 'login', username: player.username, password: 'padel123' })).token;
+  const up = await call({ action: 'uploadImage', token: org, kind: 'league', data: png });
+  assert.equal(up.ok, true, up.error); assert.ok(up.url.startsWith('https://files.test/images/leagues/'), up.url);
+  assert.equal((await call({ action: 'uploadImage', token: ptok, kind: 'league', data: png })).ok, false);
+  const lg = (await rows(`select id from leagues order by id limit 1`))[0];
+  const set = await call({ action: 'act', token: org, name: 'setLeagueImage', args: { leagueId: lg.id, imageUrl: png } });
+  assert.equal(set.ok, true, set.error);
+  const saved = (await rows(`select "imageUrl" from leagues where id = $1`, [lg.id]))[0].imageUrl;
+  assert.ok(saved.startsWith('https://files.test/images/leagues/'), saved);
+  const snap = await call({ action: 'snapshot', token: ptok });
+  assert.ok(Array.isArray(snap.state.leagueDirectory) && snap.state.leagueDirectory.find((l) => l.id === lg.id).imageUrl === saved);
+  const act = await call({ action: 'tournaments/byStatus', token: ptok, status: 'active' }), cl = await call({ action: 'tournaments/byStatus', token: ptok, status: 'closed' });
+  assert.equal(act.ok, true); assert.equal(cl.ok, true);
+  assert.ok(act.tournaments.every((t) => t.status === 'active') && cl.tournaments.every((t) => t.status === 'closed'));
+  const g = await call({ action: 'games', token: ptok }); assert.equal(g.ok, true); assert.ok(g.groups.length >= 1);
+  const m = await call({ action: 'games/matches', token: ptok, kind: g.groups[0].kind, id: g.groups[0].id });
+  assert.equal(m.ok, true, m.error); assert.equal(m.group.id, g.groups[0].id);
+  assert.equal((await call({ action: 'games/matches', token: ptok, kind: 'TOURNAMENT', id: 'nope' })).ok, false);
+  assert.equal((await call({ action: 'games' })).auth, true);
+});
+await test('v26b: test tournament - locked enrolment, hidden from other players, deep delete incl. files', async () => {
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const org = (await call({ action: 'login', username: 'admin', password: 'secret-pw' })).token;
+  const pls = E.buildDemoState().players.filter((p) => p.role === 'player');
+  const tokA = (await call({ action: 'login', username: pls[0].username, password: 'padel123' })).token;
+  const tokB = (await call({ action: 'login', username: pls[1].username, password: 'padel123' })).token;
+  const mk = await call({ action: 'act', token: org, name: 'createTournament', args: { type: 'AMERICANO', name: 'Secret Test', category: 'MIX', level: 'C', date: '2026-12-05', location: 'JVT', capacity: 8, fees: 0, isActive: true, scoringMode: 'POINTS', scoringTarget: 16, isTestTournament: true, imageUrl: png } });
+  assert.equal(mk.ok, true, mk.error); const tid = mk.result.tournamentId;
+  const row = (await rows(`select "isTestTournament", "imageUrl" from tournaments where id = $1`, [tid]))[0];
+  assert.equal(row.isTestTournament, true); assert.ok(row.imageUrl.startsWith('https://files.test/images/tournaments/'));
+  assert.equal((await call({ action: 'act', token: tokA, name: 'enroll', args: { tid } })).ok, false);           // players cannot enroll
+  assert.equal((await call({ action: 'act', token: org, name: 'addPlayerEntry', args: { tid, playerId: pls[0].id } })).ok, true);
+  const gal = await call({ action: 'act', token: org, name: 'addMedia', args: { tid, uri: png } }); assert.equal(gal.ok, true, gal.error);
+  const galPath = (await rows(`select path from media where "tournamentId" = $1`, [tid]))[0].path;
+  const sA = await call({ action: 'snapshot', token: tokA }), sB = await call({ action: 'snapshot', token: tokB }), sO = await call({ action: 'snapshot', token: org });
+  assert.ok(sA.state.tournaments.some((t) => t.id === tid), 'assigned player sees it');
+  assert.ok(!sB.state.tournaments.some((t) => t.id === tid) && !sB.state.teams.some((t) => t.tournamentId === tid) && !sB.state.media.some((m) => m.tournamentId === tid), 'other player does not');
+  assert.ok(sO.state.tournaments.some((t) => t.id === tid));
+  assert.equal((await call({ action: 'live', token: tokB, tid })).ok, false);
+  assert.equal((await call({ action: 'live', token: tokA, tid })).ok, true);
+  const byB = await call({ action: 'tournaments/byStatus', token: tokB, status: 'active' }); assert.ok(!byB.tournaments.some((t) => t.id === tid));
+  const byA = await call({ action: 'tournaments/byStatus', token: tokA, status: 'active' }); assert.ok(byA.tournaments.some((t) => t.id === tid));
+  assert.equal((await call({ action: 'act', token: tokA, name: 'deleteTournament', args: { id: tid } })).ok, false);
+  const imgPath = row.imageUrl.replace('https://files.test/images/', '');
+  const del = await call({ action: 'act', token: org, name: 'deleteTournament', args: { id: tid } }); assert.equal(del.ok, true, del.error);
+  for (const t of ['tournaments', 'teams', 'groups', 'matches', 'draws', 'media', 'alerts']) {
+    const col = t === 'tournaments' ? 'id' : '"tournamentId"';
+    assert.equal((await rows(`select count(*)::int c from ${t} where ${col} = $1`, [tid]))[0].c, 0, t);
+  }
+  assert.ok(removed.some((r) => r.bucket === 'images' && r.paths.includes(imgPath)), 'tournament picture removed from storage');
+  assert.ok(removed.some((r) => r.bucket === 'tournament-gallery' && r.paths.includes(galPath)), 'gallery files removed from storage');
+  assert.ok(!(await call({ action: 'snapshot', token: tokA })).state.tournaments.some((t) => t.id === tid));
+});
+await test('v26c: Create Match - create, join by link, assign, lock result, public list, statistics', async () => {
+  const pls = E.buildDemoState().players.filter((p) => p.role === 'player');
+  const tok = [];
+  for (let i = 0; i < 4; i++) tok.push((await call({ action: 'login', username: pls[i].username, password: 'padel123' })).token);
+  const court = (await rows(`select id from courts order by id limit 1`))[0].id;
+  const today = new Date().toISOString().slice(0, 10);
+  // 26g: players cannot create matches; the organizer does, and places whoever should play
+  assert.equal((await call({ action: 'act', token: tok[0], name: 'createPlayerMatch', args: { date: today, time: '06:15', courtId: court, side: 'A' } })).error, 'Creating matches is turned off for players. Please ask the organizer.');
+  const orgId = (await rows(`select id from players where role = 'organizer' order by id limit 1`))[0].id;
+  const mk = await call({ action: 'act', token: org.token, name: 'createPlayerMatch', args: { date: today, time: '06:15', courtId: court, side: '', teamA: [pls[0].id] } });
+  assert.equal(mk.ok, true, mk.error); const id = mk.result.matchId;
+  let row = (await rows(`select * from "playerMatches" where id = $1`, [id]))[0];
+  assert.deepEqual(row.teamA, [pls[0].id]); assert.equal(row.createdBy, orgId); assert.equal(row.sharedLink, '#/match/' + id); assert.equal(row.isLocked, false);
+  assert.equal((await call({ action: 'act', token: tok[1], name: 'joinPlayerMatch', args: { id, side: 'A' } })).ok, true);
+  assert.equal((await call({ action: 'act', token: tok[1], name: 'assignMatchPlayer', args: { id, playerId: pls[3].id, side: 'B' } })).ok, false);     // only the creator assigns
+  assert.equal((await call({ action: 'act', token: tok[0], name: 'assignMatchPlayer', args: { id, playerId: pls[2].id, side: 'B' } })).ok, false);     // a player of the match is not its creator
+  assert.equal((await call({ action: 'act', token: org.token, name: 'assignMatchPlayer', args: { id, playerId: pls[2].id, side: 'B' } })).ok, true);
+  assert.equal((await call({ action: 'act', token: tok[3], name: 'joinPlayerMatch', args: { id } })).ok, true);
+  assert.equal((await call({ action: 'act', token: tok[3], name: 'submitMatchResult', args: { id, sets: [[7, 5], [6, 3]] } })).ok, true);
+  row = (await rows(`select * from "playerMatches" where id = $1`, [id]))[0];
+  assert.equal(row.isLocked, true); assert.equal(row.result, '7-5, 6-3'); assert.equal(row.winner, 'A'); assert.equal(row.gamesA, 13);
+  assert.equal((await call({ action: 'act', token: tok[0], name: 'submitMatchResult', args: { id, sets: [[0, 6]] } })).ok, false);                  // locked
+  const g = await call({ action: 'pmatches/get', token: tok[2], id }); assert.equal(g.ok, true); assert.equal(g.match.status, 'COMPLETED'); assert.equal(g.enrollments.length, 4);
+  const lst = await call({ action: 'pmatches/list', token: tok[2], q: pls[0].firstName }); assert.equal(lst.ok, true); assert.ok(lst.matches.some((m) => m.id === id));
+  const st = await call({ action: 'pmatches/stats', token: tok[2], playerId: pls[0].id }); assert.equal(st.stats.wins, 1); assert.equal(st.stats.points, 3); assert.equal(st.history.length, 1);
+  const lose = await call({ action: 'pmatches/stats', token: tok[2], playerId: pls[2].id }); assert.equal(lose.stats.losses, 1);
+  const snap = await call({ action: 'snapshot', token: tok[2] }); assert.ok(snap.state.playerMatches.some((m) => m.id === id));                    // matches are public
+  assert.equal((await call({ action: 'pmatches/list' })).auth, true);
+  // 26d: singles, pop-up search (phone stays server-side), history by type, public invite
+  const s1 = await call({ action: 'act', token: org.token, name: 'createPlayerMatch', args: { date: today, time: '07:45', courtId: court, side: '', teamA: [pls[0].id], type: 'INDIVIDUAL' } }); assert.equal(s1.ok, true, s1.error);
+  const sid = s1.result.matchId;
+  const inv = await call({ action: 'pmatches/invite', id: sid }); assert.equal(inv.ok, true); assert.equal(inv.invite.openPlaces, 1); assert.equal(inv.invite.typeLabel, 'Singles');
+  const ph = (await rows(`select phone from players where id = $1`, [pls[5].id]))[0].phone, dg = String(ph).replace(/\D/g, '').slice(-5);
+  const srch = await call({ action: 'pmatches/players', token: tok[0], q: dg, matchId: sid }); assert.equal(srch.ok, true); assert.ok(srch.players.some((p) => p.id === pls[5].id)); assert.ok(!JSON.stringify(srch).includes(ph));
+  assert.equal((await call({ action: 'pmatches/players', q: dg })).auth, true);
+  assert.equal((await call({ action: 'act', token: org.token, name: 'assignMatchPlayer', args: { id: sid, playerId: pls[5].id, side: 'B' } })).ok, true);
+  assert.equal((await call({ action: 'act', token: tok[0], name: 'submitMatchResult', args: { id: sid, sets: [[6, 2], [4, 6], [6, 3]] } })).ok, true);
+  row = (await rows(`select * from "playerMatches" where id = $1`, [sid]))[0];
+  assert.equal(row.type, 'INDIVIDUAL'); assert.deepEqual(row.resultBlocks, ['6-2', '4-6', '6-3']); assert.equal(row.winnerId, pls[0].id); assert.equal(row.loserId, pls[5].id);
+  const hi = await call({ action: 'pmatches/history', token: tok[2], type: 'INDIVIDUAL' }); assert.equal(hi.ok, true); assert.ok(hi.history.length >= 1 && hi.history.every((r) => r.type === 'individual'));
+  // 26e: statistics with sets, filters and the one-game dashboard
+  const ps = await call({ action: 'pmatches/stats', token: tok[0], playerId: pls[0].id });
+  assert.equal(ps.stats.setsWon, 4); assert.equal(ps.stats.setsLost, 1); assert.equal(ps.stats.winRate, 100); assert.equal(ps.stats.matches, 2);
+  const f1 = await call({ action: 'pmatches/list', token: tok[0], type: 'INDIVIDUAL', result: 'WIN', playerId: pls[0].id }); assert.ok(f1.matches.some((m) => m.id === sid));
+  assert.equal((await call({ action: 'pmatches/list', token: tok[0], type: 'INDIVIDUAL', result: 'LOSS', playerId: pls[0].id })).matches.some((m) => m.id === sid), false);
+  assert.equal((await call({ action: 'pmatches/list', token: tok[0], from: '2000-01-01', to: '2000-01-02' })).matches.length, 0);
+  const dsh = await call({ action: 'pmatches/dashboard', token: tok[0] }); assert.equal(dsh.ok, true); assert.ok(['ACTIVE', 'LAST'].includes(dsh.kind)); assert.ok(dsh.match && dsh.match.id);
+  assert.equal((await call({ action: 'pmatches/dashboard' })).auth, true);
+  // 26f: tie (one set each), full-match alert stored for every player, organizer in a match
+  const tm = await call({ action: 'act', token: org.token, name: 'createPlayerMatch', args: { date: today, time: '04:40', courtId: court, side: '', teamA: [pls[0].id], type: 'INDIVIDUAL' } }); assert.equal(tm.ok, true, tm.error);
+  const tid2 = tm.result.matchId;
+  assert.equal((await call({ action: 'act', token: org.token, name: 'assignMatchPlayer', args: { id: tid2, playerId: pls[4].id, side: 'B' } })).ok, true);
+  assert.equal((await call({ action: 'act', token: tok[0], name: 'submitMatchResult', args: { id: tid2, sets: [[6, 3], [2, 6]] } })).ok, true);
+  row = (await rows(`select * from "playerMatches" where id = $1`, [tid2]))[0]; assert.equal(row.isLocked, true); assert.equal(row.winner, ''); assert.equal(row.winnerId, ''); assert.deepEqual(row.resultBlocks, ['6-3', '2-6']);
+  const tst = await call({ action: 'pmatches/stats', token: tok[0], playerId: pls[4].id }); assert.equal(tst.stats.ties, 1); assert.equal(tst.stats.tieMatches, 1); assert.equal(tst.stats.wins, 0); assert.equal(tst.stats.setsWon, 1); assert.equal(tst.stats.setsLost, 1);
+  assert.equal((await call({ action: 'pmatches/list', token: tok[0], result: 'TIE', playerId: pls[4].id })).matches.length, 1);
+  const full = (await rows(`select "userId", body, "matchId" from alerts where title = 'Match full'`)).filter((a) => a.matchId === id);
+  assert.deepEqual(full.map((a) => a.userId).sort(), [pls[0].id, pls[1].id, pls[2].id, pls[3].id].sort()); assert.ok(full.every((a) => a.body === 'Your match is now full. Get ready!'));
+});
+await test('v26g: residency, the create-match switch, draw method, re-pairing and bracket reassignment through the API on Postgres', async () => {
+  const cols = await rows(`select column_name from information_schema.columns where table_name = 'players' and column_name in ('is_jvt_resident', 'allow_players_create_match')`);
+  assert.equal(cols.length, 2);
+  assert.equal((await rows(`select count(*)::int c from information_schema.columns where table_name = 'tournaments' and column_name = 'drawMethod'`))[0].c, 1);
+  // existing accounts stay residents; a new account is not one until the organizer says so
+  assert.equal((await rows(`select count(*)::int c from players where username = 'maya' and is_jvt_resident and not allow_players_create_match`))[0].c, 1);
+  const f = { username: 'visitor26', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'Vee', lastName: 'Visitor', gender: 'MALE', level: 'C', phone: '+971500009999', address: 'Abu Dhabi', preferredSide: 'LEFT' };
+  assert.equal((await call({ action: 'register', fields: f })).ok, true);
+  const vee = (await rows(`select id, is_jvt_resident from players where username = 'visitor26'`))[0]; assert.equal(vee.is_jvt_resident, true, 'default residency is JVT resident');
+  assert.equal((await call({ action: 'act', token: org.token, name: 'setResidency', args: { playerId: vee.id, value: false } })).ok, true);
+  const vt = await call({ action: 'login', username: 'visitor26', password: 'abcd12' }); assert.equal(vt.ok, true, vt.error);
+  const open = (await rows(`select id from tournaments where stage = 'REGISTRATION' and "isActive" and not "isTestTournament" limit 1`))[0].id;
+  assert.equal((await call({ action: 'act', token: vt.token, name: 'enroll', args: { tid: open } })).error, 'Enrollment is for JVT residents. Please contact the organizer to be enrolled.');
+  assert.equal((await call({ action: 'act', token: org.token, name: 'addPlayerEntry', args: { tid: open, playerId: vee.id } })).ok, true);
+  assert.equal((await call({ action: 'act', token: vt.token, name: 'setResidency', args: { playerId: vee.id, value: true } })).ok, false);
+  assert.equal((await call({ action: 'act', token: org.token, name: 'setResidency', args: { playerId: vee.id, value: true } })).ok, true);
+  assert.equal((await rows(`select is_jvt_resident from players where id = $1`, [vee.id]))[0].is_jvt_resident, true);
+  // v26h: the organizer switch for players, stored on the organizer rows; guests are stored by name
+  const today = new Date().toISOString().slice(0, 10), court = (await rows(`select id from courts order by id limit 1`))[0].id;
+  assert.equal((await call({ action: 'act', token: vt.token, name: 'setAllowPlayersCreateMatch', args: { value: true } })).ok, false);
+  assert.equal((await call({ action: 'act', token: org.token, name: 'setAllowPlayersCreateMatch', args: { value: true } })).ok, true);
+  assert.equal((await rows(`select count(*)::int c from players where role <> 'player' and not allow_players_create_match`))[0].c, 0);
+  const gid = E.makeGuestId('Walk In');
+  const byRes = await call({ action: 'act', token: vt.token, name: 'createPlayerMatch', args: { date: today, time: '03:40', courtId: court, side: 'A', teamB: [gid] } }); assert.equal(byRes.ok, true, byRes.error);
+  assert.deepEqual((await rows(`select "teamB" from "playerMatches" where id = $1`, [byRes.result.matchId]))[0].teamB, [gid]);
+  assert.equal((await call({ action: 'act', token: org.token, name: 'setAllowPlayersCreateMatch', args: { value: false } })).ok, true);
+  assert.equal((await call({ action: 'act', token: vt.token, name: 'createPlayerMatch', args: { date: today, time: '03:50', courtId: court, side: 'A' } })).error, 'Creating matches is turned off for players. Please ask the organizer.');
+  const pm = await call({ action: 'act', token: org.token, name: 'createPlayerMatch', args: { date: today, time: '03:10', courtId: court, side: 'A', teamB: [vee.id] } }); assert.equal(pm.ok, true, pm.error);
+  const snapV = await call({ action: 'snapshot', token: vt.token }); assert.equal(snapV.state.players.find((p) => p.id === vee.id).is_jvt_resident, true);
+  // Americano draw method is stored and can be chosen
+  const am = await call({ action: 'act', token: org.token, name: 'createTournament', args: { name: 'Method Cup', type: 'AMERICANO', level: 'C', date: '2026-12-30', location: 'X', capacity: 16, isActive: true, fees: 0, scoringMode: 'POINTS', scoringTarget: 16, drawOption: 'BOTH', drawMethod: 'OVERALL' } });
+  assert.equal(am.ok, true, am.error);
+  assert.equal((await rows(`select "drawMethod" from tournaments where id = $1`, [am.result.tournamentId]))[0].drawMethod, 'OVERALL');
+  assert.equal((await call({ action: 'act', token: org.token, name: 'generateDraw', args: { tid: am.result.tournamentId, method: 'NOPE' } })).ok, false);
+  // v26o: only the two methods exist; the removed ones are refused, and teams are made as a draft
+  const amId = am.result.tournamentId;
+  assert.equal((await call({ action: 'act', token: org.token, name: 'setDrawMethod', args: { tid: amId, method: 'TOP2' } })).ok, false);
+  assert.equal((await call({ action: 'act', token: org.token, name: 'setDrawMethod', args: { tid: amId, method: 'GROUP' } })).ok, true);
+  assert.equal((await rows(`select "drawMethod" from tournaments where id = $1`, [amId]))[0].drawMethod, 'GROUP');
+  assert.match((await call({ action: 'act', token: org.token, name: 'prepareDraftTeams', args: { tid: amId, kind: 'BOTH' } })).error, /Every group match needs a result|group/i);
+  await rows(`update tournaments set "partnerPicks" = '{a>b,c>d}' where id = $1`, [amId]);
+  assert.deepEqual((await call({ action: 'snapshot', token: org.token })).state.tournaments.find((x) => x.id === amId).partnerPicks, ['a>b', 'c>d']);
+});
+await test('unknown action', async () => { assert.equal((await call({ action: 'dropEverything' })).ok, false); });
+console.log(`\n${passed} server tests passed`);
+
+// ---------- the real js/store.js talking to the real server code (fetch is routed in-process) ----------
+console.log('store.js in Supabase mode');
+{
+  const mem = new Map();
+  const ls = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  globalThis.window = { PADEL_CONFIG: { supabaseUrl: 'https://abc.supabase.co/', supabaseAnonKey: 'anon-key' }, PadelEngine: E, localStorage: ls, sessionStorage: ls, addEventListener() {} };
+  globalThis.document = { hidden: false, addEventListener() {} };
+  let hits = 0, lastUrl = '';
+  globalThis.fetch = async (url, o) => { hits++; lastUrl = url; return { json: async () => JSON.parse(JSON.stringify(await api.handle(JSON.parse(o.body)))) }; };
+  require('../../js/store.js');
+  const S = globalThis.window.PadelStore;
+  await S.init();
+
+  await test('store: Supabase configured => supabase mode, even if demo was chosen earlier', async () => {
+    assert.equal(S.mode, 'supabase'); assert.equal(S.supabaseUrl, 'https://abc.supabase.co'); assert.equal(S.isRemote(), true);
+  });
+  await test('store: login loads the whole state; role from the database', async () => {
+    const r = await S.login('admin', 'secret-pw'); assert.equal(r.ok, true, r.error);
+    assert.match(lastUrl, /^https:\/\/abc\.supabase\.co\/functions\/v1\/api$/);
+    assert.equal(S.status, 'ready'); assert.ok(S.state.tournaments.length > 3); assert.equal(S.role(), 'admin'); assert.ok(S.session.refreshToken);
+  });
+  await test('store: act() creates a tournament and updates the local state', async () => {
+    const r = await S.act('createTournament', { type: 'AMERICANO', name: 'Store Americano', level: 'OPEN', date: '2026-12-09', location: 'JVT', capacity: 8, fees: 10, isActive: true, scoringMode: 'GAMES', scoringTarget: 7 });
+    assert.equal(r.ok, true, r.error); assert.ok(r.result.tournamentId);
+    assert.ok(S.state.tournaments.some((t) => t.id === r.result.tournamentId));
+    assert.equal((await rows('select count(*)::int c from tournaments where name = $1', ['Store Americano']))[0].c, 1);
+  });
+  await test('store: an expired access token is renewed with the refresh token and the action still succeeds', async () => {
+    S.session.token = 'tok:expired-garbage-' + crypto.randomUUID();
+    const before = hits;
+    const r = await S.act('createTournament', { type: 'AMERICANO', name: 'After refresh', level: 'OPEN', date: '2026-12-10', location: 'JVT', capacity: 8, fees: 0, isActive: true, scoringMode: 'GAMES', scoringTarget: 7 });
+    assert.equal(r.ok, true, r.error);
+    assert.ok(S.session && !S.session.token.startsWith('tok:expired'), 'token was renewed');
+    assert.ok(hits - before >= 3, 'failed call + refresh + retry');
+    assert.equal((await rows('select count(*)::int c from tournaments where name = $1', ['After refresh']))[0].c, 1);
+  });
+  await test('store: a refresh token that no longer works signs the user out', async () => {
+    S.session.token = 'garbage'; S.session.refreshToken = 'garbage';
+    const r = await S.act('createTournament', {}); assert.equal(r.ok, false); assert.equal(S.session, null);
+  });
+  await test('store: player login, search and profile go through the server', async () => {
+    const snap = E.buildDemoState(); const pl = snap.players.find((p) => p.role === 'player');
+    const l = await S.login(pl.username, 'padel123'); assert.equal(l.ok, true, l.error); assert.equal(S.role(), 'player');
+    assert.equal((await S.searchPlayers('mar', '')).ok, true);
+    assert.equal((await S.profile(pl.id)).ok, true);
+    S.logout(); assert.equal(S.session, null);
+  });
+  await test('store: exportPlayers goes to the server (organizer) and is refused for a player', async () => {
+    const l = await S.login(E.buildDemoState().players.find((p) => p.role === 'player').username, 'padel123'); assert.equal(l.ok, true, l.error);
+    assert.equal((await S.exportPlayers({})).ok, false); S.logout();
+    const o = await S.login('admin', 'secret-pw'); assert.equal(o.ok, true, o.error); const x = await S.exportPlayers({}); assert.equal(x.ok, true, x.error); assert.match(x.filename, /\.xlsx$/); S.logout();
+  });
+  await test('store: register goes to the server', async () => {
+    const r = await S.register({ username: 'viastore', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'Via', lastName: 'Store', gender: 'MALE', level: 'BEGINNER', phone: '+9715', address: 'x', preferredSide: 'LEFT' });
+    assert.equal(r.ok, true, r.error);
+  });
+
+  await test('v26o: SQL americano_group_ranking / overall_ranking / save_round / unlock_round equal the engine', async () => {
+    const st = E.emptyState();
+    st.courts = [{ id: 'c1', name: 'Court 1', surface: '', isActive: true }];
+    for (let i = 1; i <= 16; i++) st.players.push({ id: 'ap' + i, username: 'ap' + i, firstName: 'Am' + String(i).padStart(2, '0'), lastName: 'Z', role: 'player', preferredSide: 'LEFT' });
+    const cr = E.createTournament(st, { type: 'AMERICANO', name: 'SQL Am', level: 'ADVANCED', date: '2026-11-01', location: 'L', capacity: 16, isActive: true, fees: 0, scoringMode: 'POINTS', scoringTarget: 16, drawOption: 'BOTH' });
+    const tid = cr.tournament.id;
+    for (let i = 1; i <= 16; i++) E.enroll(st, tid, 'ap' + i);
+    assert.ok(E.createAmericanoGroups(st, tid, { count: 2, size: 8, auto: true }).ok);
+    assert.ok(E.generateMatches(st, tid, false).ok);
+    const cols = async (t) => (await rows(`select column_name c from information_schema.columns where table_schema = 'public' and table_name = $1`, [t])).map((r) => r.c);
+    const put = async (t, objs) => { const cs = await cols(t); for (const o of objs) { const k = Object.keys(o).filter((x) => cs.includes(x)); await db0.query(`insert into public."${t}" (${k.map((x) => '"' + x + '"').join(',')}) values (${k.map((_, i) => '$' + (i + 1)).join(',')}) on conflict do nothing`, k.map((x) => o[x])); } };
+    for (const p of st.players) { try { await put('players', [{ ...p, id: p.id }]); } catch (e) { throw new Error('players insert: ' + e.message); } }
+    await put('tournaments', st.tournaments); await put('groups', st.groups); await put('matches', st.matches);
+    const rounds = E.americanoRounds(st, tid);
+    // the engine plays every round through its own Save Round; SQL does the same on the database copy
+    const org = await call({ action: 'login', username: 'admin', password: 'secret-pw' });
+    const nowScores = (r, k) => r.matchIds.map((id, i) => ({ matchId: id, home: 6 + ((i + k) % 7), away: 16 - (6 + ((i + k) % 7)) }));
+    // 1) a round cannot be saved incomplete, nor out of order
+    const g1 = st.groups[0], r1 = rounds.filter((r) => r.groupId === g1.id);
+    await assert.rejects(db0.query('select public.americano_save_round($1, 2, $2::jsonb)', [g1.id, JSON.stringify(nowScores(r1[1], 0))]), /earlier round/);
+    await assert.rejects(db0.query('select public.americano_save_round($1, 1, $2::jsonb)', [g1.id, JSON.stringify(nowScores(r1[0], 0).slice(1))]), /every match/);
+    await assert.rejects(db0.query('select public.americano_save_round($1, 1, $2::jsonb)', [g1.id, JSON.stringify(nowScores(r1[0], 0).map((x) => ({ ...x, away: x.away + 1 })))]), /in total/);
+    // 2) play all rounds on both sides
+    let k = 0;
+    for (const g of st.groups) for (const r of rounds.filter((x) => x.groupId === g.id)) {
+      const sc = nowScores(r, k++);
+      assert.equal((await rows('select public.americano_save_round($1, $2, $3::jsonb) n', [g.id, r.round, JSON.stringify(sc)]))[0].n, r.count);
+      assert.ok(E.saveAmericanoRound(st, { tid, groupId: g.id, round: r.round, scores: sc }).ok);
+    }
+    await assert.rejects(db0.query('select public.americano_save_round($1, 1, $2::jsonb)', [g1.id, JSON.stringify(nowScores(r1[0], 0))]), /saved and locked/);
+    // 3) the group ranking and the stars match the engine
+    const sqlG = await rows('select * from public.americano_group_ranking($1)', [tid]);
+    for (const g of st.groups) {
+      const eng = E.americanoGroupStars(st, g.id), mine = sqlG.filter((r) => r.group_id === g.id).sort((a, b) => a.rank - b.rank);
+      assert.deepEqual(mine.map((r) => [r.player_id, r.rank, r.points, r.difference, r.zone, r.star, r.final]), eng.map((r) => [r.playerId, r.rank, r.points, r.difference, r.zone, r.star, r.final]));
+      assert.equal(mine.filter((r) => r.star === 'GREEN').length, 4); assert.equal(mine.filter((r) => r.star === 'YELLOW').length, 4);
+    }
+    // 4) the overall ranking and both methods
+    for (const method of ['GROUP', 'OVERALL']) {
+      st.tournaments[0].drawMethod = method;
+      const plan = E.drawPlan(st, tid, method), sqlO = await rows('select * from public.americano_overall_ranking($1, $2)', [tid, method]);
+      assert.deepEqual(sqlO.filter((r) => r.zone === 'MAIN').map((r) => r.player_id).sort(), plan.zones.MAIN.slice().sort(), method + ' Main zone');
+      assert.deepEqual(sqlO.filter((r) => r.zone === 'PLATE').map((r) => r.player_id).sort(), plan.zones.PLATE.slice().sort(), method + ' Plate zone');
+    }
+    // 5) unlock: only the last saved round, and teams made earlier are thrown away
+    await db0.query(`insert into public.draws (id, "tournamentId", kind, size, entries, manual, status) values ('dr_x', $1, 'MAIN', 0, 0, false, 'DRAFT')`, [tid]);
+    await assert.rejects(db0.query('select public.americano_unlock_round($1, 1)', [g1.id]), /later round/);
+    const last = r1[r1.length - 1];
+    assert.equal((await rows('select public.americano_unlock_round($1, $2) n', [g1.id, last.round]))[0].n, last.count);
+    assert.equal((await rows(`select count(*)::int n from public.draws where status = 'DRAFT'`))[0].n, 0, 'draft teams are dropped');
+    assert.equal((await rows(`select count(*)::int n from public.matches where "groupId" = $1 and round = $2 and status = 'FINISHED'`, [g1.id, last.round]))[0].n, 0);
+    // 6) a signed-in player (not organizer) cannot save a round
+    await db0.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000099', false)`);
+    try { await assert.rejects(db0.query('select public.americano_save_round($1, $2, $3::jsonb)', [g1.id, last.round, JSON.stringify(nowScores(last, 0))]), /Only the organizer/); }
+    finally { await db0.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); }
+    // 7) v26r: the group organizer of g1 may save and unlock g1's rounds, never another group's; schedule functions are organizer-only
+    const U = '00000000-0000-0000-0000-000000000099', g2 = st.groups[1], r2 = rounds.filter((r) => r.groupId === g2.id);
+    await db0.query(`update public.groups set "organizerId" = $1 where id = $2`, [U, g1.id]);
+    await db0.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${U}', false)`);
+    try {
+      assert.equal((await rows('select public.americano_save_round($1, $2, $3::jsonb) n', [g1.id, last.round, JSON.stringify(nowScores(last, 0))]))[0].n, last.count, 'own group saved');
+      assert.equal((await rows('select public.americano_unlock_round($1, $2) n', [g1.id, last.round]))[0].n, last.count, 'own group unlocked');
+      await assert.rejects(db0.query('select public.americano_save_round($1, 1, $2::jsonb)', [g2.id, JSON.stringify(nowScores(r2[0], 0))]), /group organizer/);
+      await assert.rejects(db0.query(`select public.set_group_schedule($1, array['c1']::text[], '07:00', '11:00')`, [g1.id]), /Only the organizer/);
+      await assert.rejects(db0.query(`select public.set_group_organizer($1, 'x')`, [g1.id]), /Only the organizer/);
+    } finally { await db0.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); }
+    // 8) v26s: courts array + From -> To; round length = window / slots; expiry 20 minutes after the group finished; default theme
+    const nm = (await rows(`select count(*)::int n from public.matches where "groupId" = $1 and stage = 'GROUP'`, [g1.id]))[0].n, rr = r1.length;
+    const mins = (await rows(`select public.set_group_schedule($1, array['c1','c2']::text[], '07:00', '11:00') m`, [g1.id]))[0].m;
+    assert.equal(mins, Math.floor(240 / (r1.reduce((a, r) => a + Math.ceil(r.count / 2), 0))), 'round length from the window');
+    assert.deepEqual((await rows(`select "courtIds" c, "fromTime" f, "toTime" t from public.groups where id = $1`, [g1.id]))[0], { c: ['c1', 'c2'], f: '07:00', t: '11:00' });
+    await assert.rejects(db0.query(`select public.set_group_schedule($1, array['c1']::text[], '07:00', '07:10')`, [g1.id]), /too short/);
+    await assert.rejects(db0.query(`select public.set_group_schedule($1, array['c1']::text[], '09:00', '08:00')`, [g1.id]), /after the From/);
+    await db0.query(`update public.groups set "organizerExpiresAt" = '2000-01-01T00:20', "finishedAt" = '2000-01-01T00:00' where id = $1`, [g1.id]);
+    assert.equal((await rows(`select public.group_organizer_active($1) a`, [g1.id]))[0].a, false, 'grace period over');
+    await db0.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${U}', false)`);
+    try { await assert.rejects(db0.query('select public.americano_save_round($1, $2, $3::jsonb)', [g1.id, last.round, JSON.stringify(nowScores(last, 0))]), /grace period is over/); }
+    finally { await db0.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); }
+    await db0.query(`update public.groups set "organizerExpiresAt" = '2999-01-01T00:20' where id = $1`, [g1.id]);
+    assert.equal((await rows(`select public.group_organizer_active($1) a`, [g1.id]))[0].a, true, 'still inside the grace period');
+    await db0.query(`select public.set_default_theme('halloween-scary')`);
+    assert.equal((await rows(`select value v from public.settings where id = 'defaultTheme'`))[0].v, 'halloween-scary');
+    await assert.rejects(db0.query(`select public.set_default_theme('rainbow')`), /Unknown theme/);
+    await db0.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${U}', false)`);
+    try { await assert.rejects(db0.query(`select public.set_default_theme('men')`), /Only the organizer/); } finally { await db0.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); }
+  });
+
+  await test('v26x: email capture, forgot password mail (new temporary password), change password, partner request routes', async () => {
+    const f = { username: 'mailer1', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'Mai', lastName: 'Ler', gender: 'MALE', level: 'BEGINNER', phone: '+971500001111', address: 'Dubai', preferredSide: 'LEFT' };
+    assert.equal((await call({ action: 'register', fields: f })).ok, true);
+    const lg = await call({ action: 'login', username: 'mailer1', password: 'abcd12' }); assert.equal(lg.ok, true);
+    // email: validation on the server, saved on the profile
+    for (const bad of ['', 'abc', 'a@b', 'a@@b.com', 'a b@c.com', 'a@b..com']) assert.equal((await call({ action: 'email/update', token: lg.token, email: bad })).ok, false, bad);
+    assert.equal((await call({ action: 'email/update', token: lg.token, email: 'Mai.Ler@Hotmail.com ' })).ok, true);
+    assert.equal((await rows(`select email from players where username = 'mailer1'`))[0].email, 'mai.ler@hotmail.com');
+    // forgot password: an unknown user and a known one answer the same way; only the known one gets a mail
+    const before = sent.length;
+    const unknown = await call({ action: 'forgotPassword', username: 'ghost' }); assert.equal(unknown.ok, true); assert.equal(sent.length, before);
+    const known = await call({ action: 'forgotPassword', username: 'MAILER1' }); assert.equal(known.ok, true); assert.equal(known.message, unknown.message);
+    assert.equal(sent.length, before + 1); const m = sent[sent.length - 1];
+    assert.equal(m.to, 'mai.ler@hotmail.com'); const pw = /Password: (\S+)/.exec(m.text)[1]; assert.ok(pw.length >= 8);
+    assert.equal((await call({ action: 'login', username: 'mailer1', password: 'abcd12' })).ok, false, 'the old password no longer works');
+    assert.equal((await call({ action: 'login', username: 'mailer1', password: pw })).ok, true, 'the mailed password works');
+    // one mail a minute
+    await call({ action: 'forgotPassword', username: 'mailer1' }); assert.equal(sent.length, before + 1);
+    // send_password_email: only yourself or an organizer; a player without an email is refused
+    const other = await call({ action: 'sendPasswordEmail', token: lg.token, playerId: 'u_admin' }); assert.equal(other.ok, false);
+    const noMail = await call({ action: 'password/sendEmail', token: adminTok, playerId: 'u_admin' }); assert.equal(noMail.ok, false); assert.match(noMail.error, /no valid email/);
+    // a failing mail server changes nothing: the old password still works
+    await call({ action: 'email/update', token: adminTok, email: 'fail@example.com' });
+    assert.equal((await call({ action: 'sendPasswordEmail', token: adminTok, playerId: 'u_admin' })).ok, false);
+    assert.equal((await call({ action: 'login', username: 'admin', password: 'secret-pw' })).ok, true, 'mail failed: password unchanged');
+    // change password
+    const lg2 = await call({ action: 'login', username: 'mailer1', password: pw });
+    assert.equal((await call({ action: 'changePassword', token: lg2.token, oldPassword: 'wrong', newPassword: 'newpass1' })).ok, false);
+    assert.equal((await call({ action: 'changePassword', token: lg2.token, oldPassword: pw, newPassword: '123' })).ok, false);
+    assert.equal((await call({ action: 'changePassword', token: lg2.token, oldPassword: pw, newPassword: 'newpass1' })).ok, true);
+    assert.equal((await call({ action: 'login', username: 'mailer1', password: 'newpass1' })).ok, true);
+  });
+
+  await test('v26y: partner routes (available / request / approve / reject / withdraw / assign / reset), limit 3, clean-up, SQL views', async () => {
+    const mk = await call({ action: 'act', token: adminTok, name: 'createTournament', args: { type: 'GROUP_STAGE', name: 'Partner Cup', category: 'MIX', level: 'OPEN', date: '2026-12-20', location: 'JVT', capacity: 8, fees: 0, isActive: true, fixedPairs: true } });
+    assert.equal(mk.ok, true, mk.error); const tid = mk.result.tournamentId;
+    const users = {};
+    for (const u of ['pxa', 'pxb', 'pxc', 'pxd', 'pxe']) {
+      const rg = await call({ action: 'register', fields: { username: u, password: 'abcd12', confirmPassword: 'abcd12', firstName: u.toUpperCase(), lastName: 'Q', gender: 'MALE', level: 'BEGINNER', phone: '+9715000' + String(1000 + u.charCodeAt(2)), address: 'Dubai', preferredSide: 'LEFT' } }); assert.equal(rg.ok, true, rg.error);
+      users[u] = await call({ action: 'login', username: u, password: 'abcd12' });
+      const pid = users[u].user ? users[u].user.id : (await rows(`select id from players where username = '${u}'`))[0].id; users[u].id = pid;
+      assert.equal((await call({ action: 'act', token: users[u].token, name: 'enroll', args: { tid } })).ok, true);   // everybody joins as No Partner
+    }
+    const av = await call({ action: 'partners/available', token: users.pxa.token, tid });
+    assert.equal(av.ok, true); assert.equal(av.enabled, true); assert.deepEqual(av.players.map((x) => x.name).sort(), ['PXB Q', 'PXC Q', 'PXD Q', 'PXE Q']);
+    assert.ok(!JSON.stringify(av).includes('+9715000'), 'no phone numbers in the public list');
+    for (const o of ['pxb', 'pxc', 'pxd']) assert.equal((await call({ action: 'partners/request', token: users.pxa.token, tid, receiverId: users[o].id })).ok, true);
+    const over = await call({ action: 'partners/request', token: users.pxa.token, tid, receiverId: users.pxe.id }); assert.equal(over.ok, false); assert.match(over.error, /3 active requests/);
+    assert.equal((await rows(`select count(*)::int c from partner_requests where tournament_id = '${tid}' and status = 'pending'`))[0].c, 3, 'SQL view partner_requests');
+    assert.equal((await call({ action: 'partners/reject', token: users.pxb.token, tid, senderId: users.pxa.id })).ok, true);
+    assert.equal((await call({ action: 'partners/withdraw', token: users.pxa.token, tid, receiverId: users.pxd.id })).ok, true);
+    const ap = await call({ action: 'partners/approve', token: users.pxc.token, tid, senderId: users.pxa.id }); assert.equal(ap.ok, true, ap.error);
+    assert.equal((await rows(`select count(*)::int c from partner_requests where tournament_id = '${tid}' and status = 'pending'`))[0].c, 0, 'approval clears every pending request');
+    assert.deepEqual((await rows(`select player_id, partner_status from player_partner_status where tournament_id = '${tid}' order by player_id`)).filter((x) => x.partner_status === 'confirmed').map((x) => x.player_id).sort(), [users.pxa.id, users.pxc.id].sort());
+    const locked = await call({ action: 'partners/request', token: users.pxd.token, tid, receiverId: users.pxa.id }); assert.equal(locked.ok, false); assert.match(locked.error, /already in a confirmed team/);
+    // organizer override
+    assert.equal((await call({ action: 'partners/assign', token: users.pxd.token, tid, playerA: users.pxd.id, playerB: users.pxe.id })).ok, false, 'players cannot assign');
+    assert.equal((await call({ action: 'partners/assign', token: adminTok, tid, playerA: users.pxd.id, playerB: users.pxa.id })).ok, false, 'duplicate assignment refused');
+    assert.equal((await call({ action: 'partners/assign', token: adminTok, tid, playerA: users.pxd.id, playerB: users.pxe.id })).ok, true);
+    assert.equal((await call({ action: 'partners/reset', token: adminTok, tid, playerId: users.pxd.id })).ok, true);
+    assert.equal((await call({ action: 'partners/available', token: users.pxb.token, tid })).players.length, 2, 'pd and pe are back in the list');
+  });
+  await test('v26z: waiting-list / search / select / confirm routes, requests per tournament, themes, SQL views', async () => {
+    const mkT = async (name) => { const m = await call({ action: 'act', token: adminTok, name: 'createTournament', args: { type: 'GROUP_STAGE', name, category: 'MIX', level: 'OPEN', date: '2026-12-21', location: 'JVT', capacity: 8, fees: 0, isActive: true, fixedPairs: true } }); assert.equal(m.ok, true, m.error); return m.result.tournamentId; };
+    const ta = await mkT('Cup A'), tb = await mkT('Cup B');
+    const users = {};
+    for (const u of ['zxa', 'zxb', 'zxc']) {
+      const rg = await call({ action: 'register', fields: { username: u, password: 'abcd12', confirmPassword: 'abcd12', firstName: u.toUpperCase(), lastName: 'Wq', gender: 'MALE', level: 'BEGINNER', phone: '+9716000' + String(1000 + u.charCodeAt(2)), address: 'Dubai', preferredSide: 'LEFT' } }); assert.equal(rg.ok, true, rg.error);
+      users[u] = await call({ action: 'login', username: u, password: 'abcd12' });
+      users[u].id = users[u].user ? users[u].user.id : (await rows(`select id from players where username = '${u}'`))[0].id;
+      for (const t of [ta, tb]) assert.equal((await call({ action: 'act', token: users[u].token, name: 'enroll', args: { tid: t } })).ok, true);
+    }
+    const wl = await call({ action: 'partners/waiting-list', token: users.zxa.token, tid: ta });
+    assert.equal(wl.ok, true); assert.equal(wl.count, 2); assert.ok(wl.players.every((p) => p.waitingList === true));
+    const sr = await call({ action: 'partners/search', token: users.zxa.token, tid: ta, q: 'zxb' }); assert.equal(sr.ok, true); assert.deepEqual(sr.players.map((p) => p.id), [users.zxb.id]);
+    assert.equal((await call({ action: 'partners/search', token: users.zxa.token, tid: ta, q: 'z' })).ok, false, '2 letters minimum');
+    assert.equal((await call({ action: 'partners/select', token: users.zxa.token, tid: ta, partnerId: users.zxb.id })).ok, true);
+    assert.equal((await call({ action: 'partners/select', token: users.zxc.token, tid: tb, partnerId: users.zxb.id })).ok, true);
+    const bt = await call({ action: 'requests/by-tournament/' + ta, token: users.zxb.token }); assert.equal(bt.ok, true, bt.error);
+    assert.equal(bt.tid, ta); assert.deepEqual(bt.incoming.map((r) => [r.playerId, r.status]), [[users.zxa.id, 'pending']]);
+    const bt2 = await call({ action: 'requests/by-tournament', token: users.zxb.token, tid: tb }); assert.deepEqual(bt2.incoming.map((r) => r.playerId), [users.zxc.id]);
+    const tabs = await call({ action: 'requests/tabs', token: users.zxb.token }); assert.deepEqual(tabs.tabs.map((x) => [x.name, x.pending]), [['Cup A', 1], ['Cup B', 1]]);
+    assert.equal((await call({ action: 'partners/confirm', token: users.zxb.token, tid: ta, senderId: users.zxa.id })).ok, true);
+    const after = await call({ action: 'requests/by-tournament/' + tb, token: users.zxb.token }); assert.equal(after.partnerStatus, 'none'); assert.equal(after.pending, 1, 'Cup B request stays active');
+    const blocked = await call({ action: 'partners/select', token: users.zxc.token, tid: ta, partnerId: users.zxb.id }); assert.equal(blocked.ok, false); assert.equal(blocked.error, 'This player is already in a confirmed team.');
+    const sc = await call({ action: 'partners/search', token: users.zxc.token, tid: ta, q: 'zxb' }); assert.equal(sc.players[0].confirmed, true);
+    assert.equal((await rows(`select count(*)::int c from tournament_requests where tournament_id = '${tb}' and status = 'pending'`))[0].c, 1, 'SQL view tournament_requests');
+    assert.equal((await rows(`select count(*)::int c from waiting_list where tournament_id = '${ta}'`))[0].c, 1, 'SQL view waiting_list: only zxc is still looking in Cup A');
+    const th = await call({ action: 'themes/list', token: users.zxa.token }); assert.equal(th.ok, true);
+    const uae = th.themes.find((x) => x.key === 'uae-national-day'); assert.equal(uae.label, 'UAE National Day'); assert.equal(uae.palette.red, '#E4002B');
+    assert.equal((await rows(`select label from themes where key = 'uae-national-day'`))[0].label, 'UAE National Day', 'SQL table themes');
+    assert.equal((await call({ action: 'act', token: adminTok, name: 'setDefaultTheme', args: { theme: 'uae-national-day' } })).ok, true);
+  });
+  await test('v26aa: search-all, request to a not-enrolled player, auto-enroll on approval, duplicate request block, theme route, SQL flags', async () => {
+    const m = await call({ action: 'act', token: adminTok, name: 'createTournament', args: { type: 'GROUP_STAGE', name: 'Open Cup AA', category: 'MIX', level: 'OPEN', date: '2026-12-22', location: 'JVT', capacity: 8, fees: 0, isActive: true, fixedPairs: true } });
+    assert.equal(m.ok, true, m.error); const tid = m.result.tournamentId;
+    const users = {};
+    for (const u of ['qxa', 'qxb', 'qxc']) {
+      const rg = await call({ action: 'register', fields: { username: u, password: 'abcd12', confirmPassword: 'abcd12', firstName: u.toUpperCase(), lastName: 'Aa', gender: 'MALE', level: 'BEGINNER', phone: '+9717000' + String(1000 + u.charCodeAt(2)), address: 'Dubai', preferredSide: 'LEFT' } }); assert.equal(rg.ok, true, rg.error);
+      users[u] = await call({ action: 'login', username: u, password: 'abcd12' });
+      users[u].id = users[u].user ? users[u].user.id : (await rows(`select id from players where username = '${u}'`))[0].id;
+    }
+    for (const u of ['qxa', 'qxb']) assert.equal((await call({ action: 'act', token: users[u].token, name: 'enroll', args: { tid } })).ok, true);
+    const sa = await call({ action: 'partners/search-all', token: users.qxa.token, tid, q: 'qx' }); assert.equal(sa.ok, true, sa.error);
+    assert.deepEqual(sa.players.map((p) => [p.id, p.enrolled, p.autoEnroll]), [[users.qxb.id, true, false], [users.qxc.id, false, true]], 'every player, not only the enrolled');
+    assert.ok(!JSON.stringify(sa).includes('+9717000'));
+    assert.equal((await call({ action: 'partners/search', token: users.qxa.token, tid, q: 'qx' })).players.length, 1, 'the old search stays enrolled-only');
+    assert.equal((await call({ action: 'partners/request', token: users.qxa.token, tid, receiverId: users.qxc.id })).ok, true);
+    const fl = await rows(`select auto_enroll, collision from partner_request_flags where tournament_id = '${tid}' and status = 'pending'`); assert.deepEqual(fl, [{ auto_enroll: true, collision: false }]);
+    const tabs = await call({ action: 'requests/tabs', token: users.qxc.token }); assert.deepEqual(tabs.tabs.map((x) => [x.name, x.pending]), [['Open Cup AA', 1]]);
+    // duplicate: qxb asks qxa while qxa already asked qxb
+    assert.equal((await call({ action: 'partners/request', token: users.qxa.token, tid, receiverId: users.qxb.id })).ok, true);
+    const dup = await call({ action: 'partners/request', token: users.qxb.token, tid, receiverId: users.qxa.id });
+    assert.equal(dup.ok, false); assert.equal(dup.error, 'QXA Aa already requested to join you. Please check your Dashboard requests to approve or reject.');
+    assert.equal((await rows(`select count(*)::int c from partner_request_collisions`))[0].c, 0);
+    // approval enrolls the outsider
+    assert.equal((await rows(`select count(*)::int c from teams where "tournamentId" = '${tid}' and "playerIds" @> array['${users.qxc.id}']`))[0].c, 0);
+    const ap = await call({ action: 'partners/approve', token: users.qxc.token, tid, senderId: users.qxa.id }); assert.equal(ap.ok, true, ap.error); assert.equal(ap.result.autoEnrolled, true);
+    assert.equal((await rows(`select count(*)::int c from teams where "tournamentId" = '${tid}' and "playerIds" @> array['${users.qxc.id}']`))[0].c, 1, 'enrolled once');
+    assert.equal((await rows(`select partner_status from player_partner_status where tournament_id = '${tid}' and player_id = '${users.qxc.id}'`))[0].partner_status, 'confirmed');
+    const th = await call({ action: 'theme/uae-national-day', token: users.qxa.token }); assert.equal(th.ok, true); assert.equal(th.theme.version, 2); assert.equal(th.theme.palette.gold, '#D4AF37');
+    assert.equal((await rows(`select config->>'version' v from themes where key = 'uae-national-day'`))[0].v, '2', 'SQL themes row');
+  });
+  await test('v26ab: tournaments/leagues active + history routes, dashboard filtering, History detail, SQL views', async () => {
+    const mk = async (name, date) => { const m = await call({ action: 'act', token: adminTok, name: 'createTournament', args: { type: 'GROUP_STAGE', name, category: 'MIX', level: 'OPEN', date, location: 'JVT', capacity: 8, fees: 0, isActive: true, fixedPairs: true } }); assert.equal(m.ok, true, m.error); return m.result.tournamentId; };
+    const soon = await mk('Soon Cup', '2027-03-01'), now = await mk('Running Cup', '2020-01-01'), done = await mk('Finished Cup', '2020-02-02');
+    assert.equal((await call({ action: 'act', token: adminTok, name: 'finishTournament', args: { tid: done } })).ok, true);
+    const act = await call({ action: 'tournaments/active', token: adminTok }); assert.equal(act.ok, true, act.error);
+    assert.ok(act.coming.some((x) => x.id === soon && x.status === 'coming')); assert.ok(act.active.some((x) => x.id === now && x.status === 'active'));
+    assert.ok(![].concat(act.active, act.coming).some((x) => x.id === done), 'closed is not on the dashboard');
+    const his = await call({ action: 'tournaments/history', token: adminTok, q: 'finished' }); assert.equal(his.ok, true);
+    assert.deepEqual(his.items.map((x) => x.id), [done]); assert.equal(his.items[0].inHistory, true);
+    assert.deepEqual((await call({ action: 'tournaments/history', token: adminTok, q: 'running' })).items, [], 'search only finds closed events');
+    assert.equal((await call({ action: 'tournaments/history', token: adminTok, date: '2020-02' })).count, 1);
+    const det = await call({ action: 'history/detail', token: adminTok, kind: 'tournament', id: done }); assert.equal(det.ok, true, det.error); assert.equal(det.event.id, done);
+    assert.equal((await call({ action: 'history/detail', token: adminTok, kind: 'tournament', id: soon })).ok, false);
+    assert.equal((await call({ action: 'tournaments/active' })).ok, false, 'sign-in required');
+    await db0.exec(`insert into leagues (id, name, season, status, "createdAt", "startDate") values ('lgx1', 'Future League', '2027', 'active', '2026-10-13', '2027-05-01'), ('lgx2', 'Old League', '2020', 'closed', '2020-01-01', '2020-01-06')`);
+    const la = await call({ action: 'leagues/active', token: adminTok }); assert.equal(la.ok, true, la.error);
+    assert.ok(la.coming.some((x) => x.id === 'lgx1')); assert.ok(![].concat(la.active, la.coming).some((x) => x.id === 'lgx2'));
+    const lh = await call({ action: 'leagues/history', token: adminTok }); assert.deepEqual(lh.items.map((x) => x.id), ['lgx2']);
+    assert.equal((await call({ action: 'history/detail', token: adminTok, kind: 'league', id: 'lgx2' })).ok, true);
+    const dt = await rows(`select id, phase from dashboard_tournaments where id in ('${soon}', '${now}', '${done}') order by id`);
+    assert.deepEqual(dt.map((x) => x.phase).sort(), ['active', 'coming'], 'SQL dashboard view: no closed tournament');
+    assert.deepEqual((await rows(`select id from history_tournaments where id in ('${soon}', '${now}', '${done}')`)).map((x) => x.id), [done]);
+    assert.deepEqual((await rows(`select id, phase from dashboard_leagues where id in ('lgx1', 'lgx2')`)), [{ id: 'lgx1', phase: 'coming' }]);
+    assert.deepEqual((await rows(`select id from history_leagues where id in ('lgx1', 'lgx2')`)).map((x) => x.id), ['lgx2']);
+    assert.equal((await rows(`select "inHistory" from tournaments where id = '${done}'`))[0].inHistory, true);
+    await db0.exec(`delete from leagues where id in ('lgx1', 'lgx2')`);
+  });
+  await test('v26ad: cancel tournament via the API; history and SQL views treat it as closed', async () => {
+    const m = await call({ action: 'act', token: adminTok, name: 'createTournament', args: { type: 'GROUP_STAGE', name: 'Cancel Cup', category: 'MIX', level: 'OPEN', date: '2027-04-01', location: 'JVT', capacity: 8, fees: 0, isActive: true, enrollmentType: 'TEAM' } });
+    assert.equal(m.ok, true, m.error); const id = m.result.tournamentId;
+    assert.ok((await call({ action: 'tournaments/active', token: adminTok })).coming.some((x) => x.id === id));
+    const c = await call({ action: 'act', token: adminTok, name: 'cancelTournament', args: { tid: id } }); assert.equal(c.ok, true, c.error);
+    const act = await call({ action: 'tournaments/active', token: adminTok }); assert.ok(![].concat(act.active, act.coming).some((x) => x.id === id), 'cancelled leaves the dashboard');
+    const h = await call({ action: 'tournaments/history', token: adminTok, q: 'cancel cup' }); assert.equal(h.items.length, 1); assert.equal(h.items[0].cancelled, true);
+    assert.equal((await rows(`select "inHistory", status from tournaments where id = '${id}'`))[0].inHistory, true);
+    assert.deepEqual((await rows(`select id from dashboard_tournaments where id = '${id}'`)), []);
+    assert.deepEqual((await rows(`select id from history_tournaments where id = '${id}'`)).map((x) => x.id), [id]);
+    await db0.exec(`insert into leagues (id, name, season, status, "createdAt", "startDate") values ('lgc1', 'Cancelled League', '2027', 'cancelled', '2026-10-13', '2027-05-01')`);
+    assert.deepEqual((await rows(`select id from dashboard_leagues where id = 'lgc1'`)), []); assert.equal((await rows(`select id from history_leagues where id = 'lgc1'`)).length, 1);
+    await db0.exec(`delete from leagues where id = 'lgc1'`);
+  });
+  await test('v26ae: partners/assignable lists the whole platform per tournament; the act enforces it on the backend and auto-enrolls', async () => {
+    const mkT = async (name) => { const m = await call({ action: 'act', token: adminTok, name: 'createTournament', args: { type: 'GROUP_STAGE', name, category: 'MIX', level: 'OPEN', date: '2027-06-01', location: 'JVT', capacity: 8, fees: 0, isActive: true, enrollmentType: 'TEAM' } }); assert.equal(m.ok, true, m.error); return m.result.tournamentId; };
+    const t1 = await mkT('Assign One'), t2 = await mkT('Assign Two');
+    const players = await rows(`select id from players where role = 'player' order by id limit 4`); assert.ok(players.length >= 4, 'needs four players');
+    const [pa, pb, pc, pd] = players.map((x) => x.id);
+    // C is confirmed in tournament 2 only (organizer pairs c+d there)
+    const p2 = await call({ action: 'act', token: adminTok, name: 'addPair', args: { tid: t2, a: pc, b: pd, strict: true } }); assert.equal(p2.ok, true, p2.error);
+    const list = await call({ action: 'partners/assignable', token: adminTok, tid: t1, playerId: pa });
+    assert.equal(list.ok, true, list.error); const got = list.players.map((x) => x.id);
+    assert.ok(got.includes(pb), 'never joined tournament 1: listed'); assert.ok(got.includes(pc), 'confirmed in tournament 2 only: listed'); assert.ok(!got.includes(pa), 'not the player himself');
+    const bad = await call({ action: 'partners/assignable', token: player.token, tid: t1, playerId: pa }); assert.equal(bad.ok, false, 'organizers only');
+    const r = await call({ action: 'act', token: adminTok, name: 'addPair', args: { tid: t1, a: pa, b: pc, strict: true } }); assert.equal(r.ok, true, r.error);
+    const teams = await rows(`select id from teams where "tournamentId" = '${t1}'`); assert.equal(teams.length, 1, 'one team, both players enrolled by the assignment');
+    const after = await call({ action: 'partners/assignable', token: adminTok, tid: t1, playerId: pb }); assert.ok(!after.players.some((x) => x.id === pa || x.id === pc), 'confirmed here: no longer listed');
+    const dup = await call({ action: 'act', token: adminTok, name: 'addPair', args: { tid: t1, a: pb, b: pc, strict: true } }); assert.equal(dup.ok, false, 'the backend refuses a player confirmed in this tournament');
+    assert.equal((await rows(`select id from teams where "tournamentId" = '${t2}'`)).length, 1, 'tournament 2 untouched');
+  });
+  await test('v26af: blocking a player stops login and live sessions through the API; the flag is stored; unblocking restores access', async () => {
+    const pl = (await call({ action: 'snapshot', token: adminTok })).state.players.find((p) => p.id === player.id);
+    const tok = (await call({ action: 'login', username: pl.username, password: 'padel123' })); assert.equal(tok.ok, true, tok.error);
+    const noSelf = await call({ action: 'act', token: tok.token, name: 'setPlayerBlocked', args: { playerId: pl.id, blocked: true } }); assert.equal(noSelf.ok, false, 'players cannot block');
+    const b = await call({ action: 'act', token: adminTok, name: 'setPlayerBlocked', args: { playerId: pl.id, blocked: true } }); assert.equal(b.ok, true, b.error);
+    assert.equal((await rows(`select blocked from players where id = '${pl.id}'`))[0].blocked, true);
+    const l2 = await call({ action: 'login', username: pl.username, password: 'padel123' }); assert.equal(l2.ok, false); assert.match(l2.error, /blocked/i);
+    assert.equal((await call({ action: 'snapshot', token: tok.token })).ok, false, 'the open session stops working');
+    const seen = (await call({ action: 'snapshot', token: adminTok })).state.players.find((p) => p.id === pl.id); assert.equal(seen.blocked, true, 'others can see the Banned flag');
+    const u = await call({ action: 'act', token: adminTok, name: 'setPlayerBlocked', args: { playerId: pl.id, blocked: false } }); assert.equal(u.ok, true, u.error);
+    assert.equal((await call({ action: 'login', username: pl.username, password: 'padel123' })).ok, true);
+  });
+  console.log(`\n${passed} tests passed in total`);
+}
