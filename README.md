@@ -807,6 +807,20 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26ay — design D layout in black and gold
+
+Design D's structure, dressed in Concept A's black and gold, with Concept C's match and bracket parts. Rankings, draws, scheduling and every other rule are unchanged.
+- **Default theme is black and gold again** (Cormorant Garamond headings, Inter text, gold accents). The 26ax light look is now the **Light** theme (Settings › Themes); the UAE and other themes are unchanged. Anyone who picked Black & Gold in 26ax moves to Default automatically.
+- **Phones, bottom bar**: Players: Home · Events · Live · Rankings · Me (non-JVT players: My games instead of Live / Rankings, as before). Organizers: Dashboard · Events · Results · Players · More.
+- **Desktop**: the same sections as tabs in the top bar; pages are wider (1200px) so cards run in 2 to 3 columns.
+- **Rankings page** (`#/rankings`): pick a tournament in play and see its Overall Ranking and group tables, live. JVT residents and organizers.
+- **Results page** (`#/results`, organizers): live matches, matches waiting for a score and the next ones, each with the usual score editor. The "Results to enter" card on the dashboard and the badge on the Results tab count them.
+- **Home**: an "Enter result" task card for group organizers and knockout recorders, next to the next-match and partner-request cards.
+- **Matches and brackets**: bold score chips (gold when live), a red LIVE marker, and Main / Plate bracket columns with uppercase round headings.
+- New test `tests/v26ay.test.js`.
+
+Deploy: in Supabase run `supabase/40_theme_black_gold.sql` (if 26ax's was not run yet) and then `supabase/41_theme_default_dark_light.sql`; run `supabase functions deploy api` (the engine's theme list changed); upload the inner folder to Netlify.
+
 ## Update 26ax — design D "Mobile First"
 
 New look for the whole app, chosen from four design concepts. Rankings, draws, scheduling and every other rule are unchanged.

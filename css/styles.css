@@ -1144,3 +1144,34 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .act-card.dark .btn.gold { background: #f1c75b; border-color: #f1c75b; color: #121212; }
 .live-block .pad { padding: 14px 16px 8px; }
 @media (prefers-reduced-motion: reduce) { .act-card:hover { transform: none; } }
+
+/* ---- Update 26ay: design D structure in Concept A black and gold, with Concept C match and bracket components ---- */
+/* Desktop: wider page so cards run in 2 to 3 columns; the five sections stay in the top bar */
+@media (min-width: 1100px) {
+  .page { max-width: 1200px; }
+  .act-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+}
+/* Black and gold details for the dark cards: a thin gold edge so they lift off the black page */
+.tabbar { border-color: rgba(212, 175, 95, 0.22); }
+.next-up, .act-card.dark { background: linear-gradient(160deg, #1a1712 0%, #121212 55%); border: 1px solid rgba(212, 175, 95, 0.32); }
+.task-card { margin-bottom: 2px; }
+/* C: bold score chips */
+.match .score { font-family: var(--font-body); font-weight: 800; font-size: 1.05rem; font-variant-numeric: tabular-nums; letter-spacing: 0.01em; background: var(--surface-hi); border: 1px solid var(--line-soft); border-radius: 12px; padding: 6px 12px; white-space: nowrap; justify-self: center; }
+.match .score.is-vs { background: none; border-color: transparent; color: var(--muted); font-weight: 600; font-size: 0.9rem; }
+.match.is-live .score { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-size: 1.15rem; }
+/* C: a solid red LIVE marker */
+.pill.live { background: #d1452b; color: #ffffff; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.72rem; }
+.pill.live .blink { background: #ffffff; }
+.match.is-live { box-shadow: inset 3px 0 0 #d1452b; }
+.tie.is-live { border-color: #d1452b; box-shadow: 0 0 0 1px #d1452b inset; }
+.tie .foot .blink { background: #d1452b; }
+/* C: Main and Plate bracket columns */
+.draw-block { padding: 16px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line-soft); }
+.draw-block.draw-main { border-top: 3px solid var(--accent); }
+.draw-block.draw-plate { border-top: 3px solid var(--muted); }
+.draw-block > .row h3 { font-family: var(--font-body); font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.95rem; }
+.round > h4 { font-family: var(--font-body); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.tie .t b { font-variant-numeric: tabular-nums; min-width: 22px; text-align: center; border-radius: 6px; }
+.tie .t.win b { background: var(--accent); color: var(--on-accent); }
+.tie.champion.crowned { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }

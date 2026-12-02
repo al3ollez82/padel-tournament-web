@@ -443,7 +443,7 @@
     var live = E.matchStatus(m) === 'LIVE';
     return '<div class="match' + (mine ? ' mine' : '') + (live ? ' is-live' : '') + '" data-match="' + esc(m.id) + '">' +
       '<div class="side' + (side === 'home' ? ' win' : '') + '">' + esc(E.sideName(s, m, 'home')) + '</div>' +
-      '<div class="score">' + esc(E.scoreLine(m)) + '</div>' +
+      '<div class="score' + (E.hasScore(m) ? '' : ' is-vs') + '">' + esc(E.scoreLine(m)) + '</div>' +
       '<div class="side away' + (side === 'away' ? ' win' : '') + '">' + esc(E.sideName(s, m, 'away')) + '</div>' +
       '<div class="info">' + UI.statusPill(m) + UI.matchInfo(s, m) + (tag ? '<span>' + tag + '</span>' : '') + '</div>' +
       (opts.editable ? UI.matchEditor(s, m) : '') + '</div>';
@@ -563,7 +563,7 @@
     var tt = E.tournamentById(s, tid), all = E.isSpecialFormat(tt) ? ['POOL1', 'POOL2', 'MAIN', 'PLATE'] : ['MAIN', 'PLATE'];
     var out = all.filter(function (k) { return (!onlyKind || k === onlyKind) && E.drawMatches(s, tid, k).length; }).map(function (k) {
       var d = E.drawOfKind(s, tid, k) || (E.drawChampionId(s, tid, k) ? { championId: E.drawChampionId(s, tid, k) } : null);
-      return '<div class="draw-block"><div class="row between wrap"><h3>' + esc(E.drawLabelT(tt, k)) + '</h3>' + (d && d.championId ? UI.pill((POOLS.indexOf(k) >= 0 ? 'Winner: ' : 'Champion: ') + E.teamShortName(s, d.championId), 'gold') : UI.pill('In progress')) + '</div>' + UI.bracket(s, tid, myTeamId, k) + '</div>';
+      return '<div class="draw-block draw-' + k.toLowerCase() + '"><div class="row between wrap"><h3>' + esc(E.drawLabelT(tt, k)) + '</h3>' + (d && d.championId ? UI.pill((POOLS.indexOf(k) >= 0 ? 'Winner: ' : 'Champion: ') + E.teamShortName(s, d.championId), 'gold') : UI.pill('In progress')) + '</div>' + UI.bracket(s, tid, myTeamId, k) + '</div>';
     });
     return out.length ? out.join('') : (empty ? UI.banner(empty) : '');
   };

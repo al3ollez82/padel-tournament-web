@@ -20,6 +20,7 @@
     bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
     home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
     live: '<circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>',
+    check: '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0M17 4a3.5 3.5 0 0 1 0 7M22 20a6 6 0 0 0-4-5.6"/>'
   };
   function badge(n) { return n ? '<span class="badge">' + n + '</span>' : ''; }
@@ -40,7 +41,7 @@
     ];
     var main = all.filter(function (x) { return nav[x[5]] !== false; });
     var more = org ?
-      [['#/coach/alerts', 'Organizer alerts', 'bell', cur[1] === 'alerts', badge(orgAlerts)], ['#/alerts', 'My alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/coach/registrations', 'Registrations', 'user', cur[1] === 'registrations', badge(E.registrationStats(s).pending)], ['#/coach/players', 'Players', 'user', cur[1] === 'players'], ['#/coach/organizers', 'Organizers', 'user', cur[1] === 'organizers'], ['#/games', 'My games', 'list', c0 === 'games']] :
+      [['#/live', 'Live', 'clock', c0 === 'live'], ['#/rankings', 'Rankings', 'league', c0 === 'rankings'], ['#/coach/alerts', 'Organizer alerts', 'bell', cur[1] === 'alerts', badge(orgAlerts)], ['#/alerts', 'My alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/coach/registrations', 'Registrations', 'user', cur[1] === 'registrations', badge(E.registrationStats(s).pending)], ['#/coach/players', 'Players', 'user', cur[1] === 'players'], ['#/coach/organizers', 'Organizers', 'user', cur[1] === 'organizers'], ['#/games', 'My games', 'list', c0 === 'games']] :
       [['#/alerts', 'Alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/requests', 'Partner requests', 'user', c0 === 'requests', badge(E.requestTabs(s, id).reduce(function (n, x) { return n + x.pending; }, 0))], ['#/games', 'My games', 'list', c0 === 'games'], ['#/players', 'Players', 'user', c0 === 'players']];
     more = more.filter(function (x) { return x[2] === 'bell' ? nav.alerts : (x[1] === 'Players' ? nav.players !== false || org : (x[1] === 'My games' ? nav.games : true)); });
     return { main: main, more: more, settings: ['#/settings', 'Settings', 'gear', ['settings', 'themes', 'install', 'connect'].indexOf(c0) >= 0] };
@@ -56,13 +57,13 @@
       var pend = E.registrationStats(s).pending;
       return [['#/coach', 'Dashboard', 'dash', c0 === 'coach' && (!cur[1] || ['t', 'new', 'edit', 'gallery'].indexOf(cur[1]) >= 0), ''],
         ['#/tournaments', 'Events', 'cup', events, ''],
-        ['#/live', 'Live', 'live', c0 === 'live', ''],
+        ['#/results', 'Results', 'check', c0 === 'results' || c0 === 'live', UI.resultsDueCount ? (UI.resultsDueCount() || '') + '' : ''],
         ['#/coach/players', 'Players', 'users', c0 === 'coach' && ['players', 'registrations'].indexOf(cur[1]) >= 0, pend ? String(pend) : '']];
     }
     return [['#/home', 'Home', 'home', c0 === 'home', ''],
       nav.tournaments ? ['#/tournaments', 'Events', 'cup', events, ''] : null,
       acc.resident ? ['#/live', 'Live', 'live', c0 === 'live', ''] : null,
-      nav.games ? ['#/games', 'My games', 'list', c0 === 'games', ''] : null].filter(Boolean);
+      acc.resident ? ['#/rankings', 'Rankings', 'league', c0 === 'rankings', ''] : (nav.games ? ['#/games', 'My games', 'list', c0 === 'games', ''] : null)].filter(Boolean);
   }
   function tabLink(it, cls) {
     return '<a class="' + cls + '" href="' + it[0] + '"' + (it[3] ? ' aria-current="page"' : '') + '>' + ico(ICONS[it[2]]) + '<span>' + esc(it[1]) + '</span>' + (it[4] ? '<i class="tab-badge" aria-label="' + esc(it[4]) + ' waiting">' + esc(it[4]) + '</i>' : '') + '</a>';

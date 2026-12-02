@@ -152,6 +152,42 @@
     }
     return head + '<div class="st-sub">' + body + '</div>';
   }
+  /** v26ay: matches that need a result now: live, or past their start time without a result (open tournaments only). */
+  function resultsDue(s) {
+    var now = Date.now(), live = [], due = [], next = [];
+    s.tournaments.forEach(function (t) {
+      if (E.isClosed(t) || t.stage === 'REGISTRATION') return;
+      E.matchesOf(s, t.id).forEach(function (m) {
+        if (!E.isReady(m) || E.isPlayed(m) || E.isBye(m)) return;
+        if (E.isLive(m)) { live.push(m); return; }
+        var at = m.date ? new Date(m.date + 'T' + (m.time || '00:00')).getTime() : NaN;
+        (at <= now ? due : next).push(m);
+      });
+    });
+    var byTime = function (a, b) { return String(a.date || '9').localeCompare(String(b.date || '9')) || String(a.time || '').localeCompare(String(b.time || '')); };
+    return { live: live.sort(byTime), due: due.sort(byTime), next: next.sort(byTime) };
+  }
+  UI.resultsDueCount = function () { if (!S.state || !S.isOrganizer()) return 0; var r = resultsDue(S.state); return r.live.length + r.due.length; };
+  /** v26ay design D: the organizer's Results section. Scores are entered right here with the same score editor as the tournament page. */
+  V.results = function () {
+    var s = S.state, r = resultsDue(s);
+    var block = function (list) {
+      var by = {};
+      list.forEach(function (m) { (by[m.tournamentId] = by[m.tournamentId] || []).push(m); });
+      return Object.keys(by).map(function (tid) {
+        var t = E.tournamentById(s, tid);
+        return '<section class="card flat res-block"><div class="row between wrap pad"><h3>' + esc(t.name) + '</h3><a class="btn ghost small" href="#/coach/t/' + esc(tid) + '?tab=matches">All matches</a></div>' +
+          by[tid].map(function (m) { return UI.matchRow(s, m, { editable: true }); }).join('') + '</section>';
+      }).join('');
+    };
+    var n = r.live.length + r.due.length;
+    return '<div class="stack"><div class="page-head"><h1>Results</h1><p class="muted">' + (n ? n + ' match' + (n === 1 ? ' needs' : 'es need') + ' a score. Enter it here; players see it within seconds.' : 'Every match that has started has a score.') + '</p></div>' +
+      (r.live.length ? UI.sectionHead('Live now', '<span class="pill live"><i class="blink"></i>' + r.live.length + ' live</span>') + '<div class="stack-s">' + block(r.live) + '</div>' : '') +
+      UI.sectionHead('Waiting for a score', UI.pill(String(r.due.length), r.due.length ? 'gold' : '')) +
+      (r.due.length ? '<div class="stack-s">' + block(r.due) + '</div>' : UI.banner('Nothing is waiting for a score.')) +
+      (r.next.length ? UI.sectionHead('Coming up', UI.pill(String(r.next.length))) + '<div class="stack-s">' + block(r.next.slice(0, 12)) + '</div>' : '') + '</div>';
+  };
+
   /** v26ax design D: what needs the organizer now, each with one button. Counts only; nothing is changed here. */
   function actionCards(s, nLive) {
     var pend = E.registrationStats(s).pending, al = E.unreadAdminCount(s);
@@ -159,7 +195,8 @@
       return '<a class="card act-card' + (dark ? ' dark' : '') + '" href="' + href + '"><span class="ac-top"><span class="ac-k">' + esc(title) + '</span><b class="ac-n">' + esc(String(n)) + '</b></span><span class="ac-sub">' + esc(sub) + '</span><span class="btn' + (dark ? ' gold' : ' ghost') + ' block">' + esc(btn) + '</span></a>';
     };
     return '<section class="act-grid" aria-label="Needs you">' +
-      card(nLive, 'Live now', nLive ? 'Matches on court right now.' : 'No match on court right now.', '#/live', 'Follow live', true) +
+      card(UI.resultsDueCount(), 'Results to enter', UI.resultsDueCount() ? 'Live or finished matches without a score.' : 'Every started match has a score.', '#/results', 'Enter results', true) +
+      card(nLive, 'Live now', nLive ? 'Matches on court right now.' : 'No match on court right now.', '#/live', 'Follow live', false) +
       card(pend, 'New members', pend ? 'Accounts waiting for your approval.' : 'Nobody is waiting for approval.', '#/coach/registrations', 'Review', false) +
       card(al, 'Organizer alerts', al ? 'Unread alerts for organizers.' : 'You are all caught up.', '#/coach/alerts', 'Open alerts', false) + '</section>';
   }

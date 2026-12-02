@@ -10,15 +10,7 @@ function test(name, fn) { try { fn(); console.log('  ok  ' + name); } catch (e) 
 console.log('v26ax');
 
 test('version is 26ax-1 or later', () => assert.ok(/^26a[x-z]-1$/.test(E.APP_VERSION)));
-test('Black & Gold is a theme a player can pick; default stays the default key', () => {
-  assert.ok(E.THEME_KEYS.indexOf('black-gold') === 1 && E.THEME_KEYS[0] === 'default');
-  assert.strictEqual(E.THEME_LABEL['black-gold'], 'Black & Gold');
-  const css = rd('css/themes.css');
-  assert.ok(/:root, \[data-theme="black-gold"\] \{/.test(css), 'the dark look keeps the base values');
-  assert.ok(/\[data-theme="default"\] \{[^}]*color-scheme: light;[^}]*--font-body: 'Manrope'/.test(css), 'default is the light design D look');
-  assert.ok(/<html lang="en" data-theme="default">/.test(rd('index.html')) && /family=Manrope/.test(rd('index.html')));
-  assert.ok(/'black-gold'/.test(rd('js/themes.js')));
-});
+// (v26ay replaced the Light-default / Black & Gold split: black and gold is the default again, light is a theme; see tests/v26ay.test.js)
 test('SQL: the themes table gets black-gold, and the migration is in both test lists', () => {
   const sql = rd('supabase/40_theme_black_gold.sql');
   assert.ok(/'black-gold', 'Black & Gold'/.test(sql) && /on conflict \(key\) do update/.test(sql));

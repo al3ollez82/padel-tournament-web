@@ -7,7 +7,7 @@ const world = () => { const s = E.emptyState(); s.players.push({ id: 'p1', usern
 const P = { userId: 'p1', role: 'player' };
 
 test('the six themes exist and a player who never chose one has the default', () => {
-  assert.deepStrictEqual(E.THEME_KEYS, ['default', 'black-gold', 'padel-pro', 'ladies', 'men', 'halloween', 'halloween-scary', 'uae-national-day']);
+  assert.deepStrictEqual(E.THEME_KEYS, ['default', 'light', 'padel-pro', 'ladies', 'men', 'halloween', 'halloween-scary', 'uae-national-day']);
   const s = world(); assert.strictEqual(s.players[0].preferredTheme, 'default');
   s.players[0].preferredTheme = 'neon'; E.normalise(s); assert.strictEqual(s.players[0].preferredTheme, 'default');
 });

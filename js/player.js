@@ -172,6 +172,20 @@
       return '<a class="inv-card current" href="#/t/' + esc(g.tournamentId) + '?tab=score"><div class="inv-body"><span class="inv-kind">Group organizer</span><b class="inv-name">' + esc(g.groupName) + '</b><span class="inv-line">' + esc(g.tournamentName) + '</span><span class="inv-state">' + (g.canEdit ? UI.pill('Enter scores', 'gold') : UI.pill('View only', 'bad')) + '</span></div></a>';
     }).join('') + koCards + '</div></section>';
   }
+  /** v26ay design D: the "Enter result" task card on Home for a group organizer or a knockout recorder:
+   *  how many of their matches are waiting for a score, with one button to the score tab. Links only, no new rights. */
+  function enterResultCard(s, id) {
+    var gs = E.groupOrganizerGroups(s, id).filter(function (g) { return g.canEdit; }), ks = E.koRecorderDraws(s, id);
+    if (!gs.length && !ks.length) return '';
+    var waiting = 0, first = '';
+    gs.forEach(function (g) {
+      s.matches.forEach(function (m) { if (m.groupId === g.groupId && E.isReady(m) && !E.isPlayed(m) && !E.isBye(m)) { waiting++; if (!first) first = g.tournamentId; } });
+    });
+    var tid = first || (gs[0] && gs[0].tournamentId) || (ks[0] && ks[0].tournamentId);
+    var what = gs.length ? gs.map(function (g) { return g.groupName; }).join(', ') : ks.map(function (k) { return k.label; }).join(', ');
+    return '<a class="card act-card dark task-card" href="#/t/' + esc(tid) + '?tab=score"><span class="ac-top"><span class="ac-k">Enter result</span>' + (waiting ? '<span class="ac-n">' + waiting + '</span>' : '') + '</span>' +
+      '<span class="ac-sub">' + esc((gs.length ? 'You organize ' : 'You record ') + what) + (waiting ? ' · ' + waiting + ' match' + (waiting === 1 ? '' : 'es') + ' waiting for a score' : '') + '</span><span class="btn gold block">Enter a score</span></a>';
+  }
   /** v26ax design D: the "next match" card at the top of Home: the live match, else the next one, with one big button. */
   function nextUpCard(d) {
     var m = (d.live && d.live[0]) || (d.nextMatches && d.nextMatches[0]);
@@ -190,7 +204,7 @@
     var t = d.tournament;
     var head = '<div class="row dash-head">' + UI.avatar(d.player || me, 'big') + '<div class="grow"><h1>' + (me ? 'Hello, ' + esc(me.firstName) + '.' : 'Dashboard') + '</h1><p class="muted">Your dashboard on ' + esc(E.BRAND) + '</p></div><a class="btn ghost small" href="#/history">History</a>' + UI.createMatchButton() + '</div>';
     var ach = UI.sectionHead('Your achievements') + achievementTiles(d.achievements) + (me && UI.matchDashboardSection ? UI.matchDashboardSection(me.id) : '');
-    var inv = (UI.partnerRequestCards ? UI.partnerRequestCards() : '') + involvementCards(s, d, id, t) + organizerGroupCards(s, id);
+    var inv = enterResultCard(s, id) + (UI.partnerRequestCards ? UI.partnerRequestCards() : '') + involvementCards(s, d, id, t) + organizerGroupCards(s, id);
     var active = activeTournamentsSection(s, id);
     if (!t) {
       return '<div class="stack">' + head + inv + active + ach +
@@ -306,6 +320,28 @@
       (mine.length ? UI.sectionHead('Your next matches') + '<div class="card flat">' + mine.map(function (m) { return UI.matchRow(s, m, { myId: id }); }).join('') + '</div>' : '') +
       UI.sectionHead('Live now', nLive ? '<span class="pill live"><i class="blink"></i>' + nLive + ' live</span>' : '') +
       (liveHtml ? '<div class="stack-s">' + liveHtml + '</div>' : UI.empty('Nothing live right now', ts.length ? 'Live scores show here as soon as a match starts.' : 'There is no tournament in play at the moment.', '<a class="btn ghost" href="#/tournaments">See events</a>')) + '</div>';
+  };
+
+  /** v26ay design D: the Rankings section of the bottom bar. Pick a tournament in play and see its ranking:
+   *  the Overall Ranking for group-stage events, the group tables for Americano and Mini. Read only: the same tables as the tournament page. */
+  V.rankings = function () {
+    var s = S.state, id = uid(), org = S.isOrganizer(), q = UI.route.query;
+    var ts = s.tournaments.filter(function (t) { return !E.isClosed(t) && t.stage !== 'REGISTRATION' && (org || t.isActive) && E.tournamentVisible(s, t, id, S.role()) && E.groupsOf(s, t.id).length; });
+    var head = '<div class="page-head"><h1>Rankings</h1><p class="muted">Live tables of the tournaments in play. They update with every result.</p></div>';
+    if (!ts.length) return '<div class="stack">' + head + UI.empty('No ranking yet', 'Rankings show here once a tournament has its groups.', '<a class="btn ghost" href="#/tournaments">See events</a>') + '</div>';
+    var mineT = ts.filter(function (t) { return E.teamOf(s, t.id, id); })[0];
+    var t = ts.filter(function (x) { return x.id === q.tid; })[0] || mineT || ts[0];
+    var team = E.teamOf(s, t.id, id), myTeamId = team && team.id;
+    var picker = ts.length > 1 ? '<div class="st-tabs" role="tablist" aria-label="Tournament">' + ts.map(function (x) {
+      return '<a role="tab" href="#/rankings?tid=' + encodeURIComponent(x.id) + '" aria-selected="' + (x.id === t.id) + '">' + esc(x.name) + '</a>';
+    }).join('') + '</div>' : '';
+    var open = org ? '#/coach/t/' + encodeURIComponent(t.id) : '#/t/' + encodeURIComponent(t.id);
+    var overall = E.overallRanking(s, t.id).length ? '<div class="card flat">' + UI.overallTable(s, t.id, myTeamId) + '</div>' : '';
+    var complete = !E.isAmericano(t) && E.isGroupStageComplete(s, t.id);
+    var groups = E.groupsOf(s, t.id).map(function (g) { return UI.sectionHead(g.name) + '<div class="card flat">' + UI.groupTable(s, g, id, myTeamId, complete) + '</div>'; }).join('');
+    return '<div class="stack">' + head + picker +
+      '<div class="row between wrap"><h2>' + esc(t.name) + '</h2><a class="btn ghost small" href="' + open + '">Open tournament</a></div>' +
+      (overall ? UI.sectionHead('Overall Ranking') + overall : '') + groups + '</div>';
   };
 
   V.games = function () {
