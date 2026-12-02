@@ -806,3 +806,18 @@ Security fix, nothing changes for normal data.
 - Audit details and the browser crawl used to check every page: `escaping-audit/` in the project files.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
+
+## Update 26ax — design D "Mobile First"
+
+New look for the whole app, chosen from four design concepts. Rankings, draws, scheduling and every other rule are unchanged.
+- **New Default theme**: warm off-white pages, white cards, black buttons and gold accents, Manrope type, larger rounded cards. Everyone on the Default theme gets it at once.
+- **Black & Gold** stays as a theme (Settings › Themes) for members who prefer the dark look. The other themes are unchanged.
+- **Phones**: a floating bottom bar replaces the hamburger menu. Players: Home · Events · Live · My games · Me. Organizers: Dashboard · Events · Live · Players · More. Me / More opens the side panel with alerts, profile, history, settings and logout. Buttons and fields are larger for thumbs.
+- **Desktop and tablet**: the same sections as tabs in the top bar; the menu button opens the side panel.
+- **Live page** (`#/live`): every live match of the tournaments you can see, plus your own next matches. JVT residents and organizers.
+- **Home**: a "next match" card at the top (the live one, else the next) with one Open match button.
+- **Organizer dashboard**: "needs you" cards for live matches, new members to approve and unread organizer alerts.
+- **Tournament page**: on phones the Enroll / Join waiting list button stays visible above the bar.
+- New test `tests/v26ax.test.js`.
+
+Deploy: run `supabase/40_theme_black_gold.sql` (adds the Black & Gold theme to the themes table), then upload the inner folder to Netlify. No edge-function logic change (the engine's theme list gained one key, so redeploy the function with `supabase functions deploy api` to accept it).

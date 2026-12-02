@@ -106,7 +106,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26aw-1';
+  var APP_VERSION = '26ax-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -229,8 +229,8 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
     return SKILL_LEVELS.indexOf(v) >= 0 ? v : '';
   }
   /** Colour themes a player can pick (the CSS lives in css/styles.css as :root[data-theme=...]). */
-  var THEME_KEYS = ['default', 'padel-pro', 'ladies', 'men', 'halloween', 'halloween-scary', 'uae-national-day'];
-  var THEME_LABEL = { 'default': 'Default Theme', 'padel-pro': 'Padel Pro Theme', ladies: 'Ladies Theme', men: 'Men\'s Theme', halloween: 'Halloween Theme', 'halloween-scary': 'Halloween (Scary Edition)', 'uae-national-day': 'UAE National Day' };
+  var THEME_KEYS = ['default', 'black-gold', 'padel-pro', 'ladies', 'men', 'halloween', 'halloween-scary', 'uae-national-day'];
+  var THEME_LABEL = { 'default': 'Default Theme', 'black-gold': 'Black & Gold', 'padel-pro': 'Padel Pro Theme', ladies: 'Ladies Theme', men: 'Men\'s Theme', halloween: 'Halloween Theme', 'halloween-scary': 'Halloween (Scary Edition)', 'uae-national-day': 'UAE National Day' };
   /** v26z: what each theme is made of. The CSS (css/themes.css) draws it; this is the backend mapping (api: themes/list, SQL table public.themes). */
   var THEME_CONFIG = {
     'uae-national-day': { version: 2,

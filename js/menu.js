@@ -17,7 +17,10 @@
     gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
     more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
-    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>'
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
+    home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    live: '<circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/>',
+    users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0M17 4a3.5 3.5 0 0 1 0 7M22 20a6 6 0 0 0-4-5.6"/>'
   };
   function badge(n) { return n ? '<span class="badge">' + n + '</span>' : ''; }
 
@@ -44,6 +47,38 @@
   }
   function row(it) { return '<a class="drawer-link" href="' + it[0] + '"' + (it[3] ? ' aria-current="page"' : '') + '>' + ico(ICONS[it[2]]) + '<span>' + esc(it[1]) + '</span>' + (it[4] || '') + '</a>'; }
 
+  /* ---------------------------------------------------------------- v26ax design D: bottom bar (phones) and top tabs (desktop) */
+  /** The four main sections, in bar order: [href, label, icon, active, badge]. The fifth place is the Me / More button (opens the side panel). */
+  function tabItems(org) {
+    var cur = UI.route.parts, c0 = cur[0], s = S.state, id = S.session.userId, acc = E.accessFor(s, id), nav = acc.nav;
+    var events = ['tournaments', 't', 'enroll', 'gallery', 'league'].indexOf(c0) >= 0;
+    if (org) {
+      var pend = E.registrationStats(s).pending;
+      return [['#/coach', 'Dashboard', 'dash', c0 === 'coach' && (!cur[1] || ['t', 'new', 'edit', 'gallery'].indexOf(cur[1]) >= 0), ''],
+        ['#/tournaments', 'Events', 'cup', events, ''],
+        ['#/live', 'Live', 'live', c0 === 'live', ''],
+        ['#/coach/players', 'Players', 'users', c0 === 'coach' && ['players', 'registrations'].indexOf(cur[1]) >= 0, pend ? String(pend) : '']];
+    }
+    return [['#/home', 'Home', 'home', c0 === 'home', ''],
+      nav.tournaments ? ['#/tournaments', 'Events', 'cup', events, ''] : null,
+      acc.resident ? ['#/live', 'Live', 'live', c0 === 'live', ''] : null,
+      nav.games ? ['#/games', 'My games', 'list', c0 === 'games', ''] : null].filter(Boolean);
+  }
+  function tabLink(it, cls) {
+    return '<a class="' + cls + '" href="' + it[0] + '"' + (it[3] ? ' aria-current="page"' : '') + '>' + ico(ICONS[it[2]]) + '<span>' + esc(it[1]) + '</span>' + (it[4] ? '<i class="tab-badge" aria-label="' + esc(it[4]) + ' waiting">' + esc(it[4]) + '</i>' : '') + '</a>';
+  }
+  function moreCount(org) { return E.unreadCountFor(S.state, S.session.userId) + (org ? E.unreadAdminCount(S.state) : 0); }
+  /** Desktop and tablet: the sections as tabs in the top bar (hidden on phones, where the bottom bar takes over). */
+  UI.tabNav = function (org) {
+    return '<nav class="tabnav" aria-label="Sections">' + tabItems(org).map(function (it) { return tabLink(it, 'tn-link'); }).join('') + '</nav>';
+  };
+  /** Phones: the floating bottom bar. The last button opens the side panel with everything else (alerts, profile, history, settings, logout). */
+  UI.tabBar = function (org) {
+    var n = moreCount(org), meOn = ['profile', 'alerts', 'requests', 'history', 'settings', 'themes', 'install', 'players'].indexOf(UI.route.parts[0]) >= 0 || (org && ['alerts', 'organizers'].indexOf(UI.route.parts[1]) >= 0);
+    return '<nav class="tabbar" aria-label="Main sections">' + tabItems(org).map(function (it) { return tabLink(it, 'tb-link'); }).join('') +
+      '<button type="button" class="tb-link tb-more" data-act="menu-toggle" aria-controls="drawer" aria-expanded="' + open + '"' + (meOn ? ' aria-current="page"' : '') + '>' + ico(org ? ICONS.more : ICONS.user) + '<span>' + (org ? 'More' : 'Me') + '</span>' + (n ? '<i class="tab-badge" aria-label="' + n + ' unread">' + n + '</i>' : '') + '</button></nav>';
+  };
+
   /** The top-bar actions: Instagram, alerts bell and the hamburger button. */
   UI.menuButton = function (org) {
     var n = E.unreadCountFor(S.state, S.session.userId) + (org ? E.unreadAdminCount(S.state) : 0);
@@ -64,9 +99,10 @@
     if (!d) return;
     d.classList.toggle('show', open); k.classList.toggle('show', open); b.classList.toggle('open', open);
     b.setAttribute('aria-expanded', String(open)); d.setAttribute('aria-hidden', String(!open));
+    var tm = document.querySelector('.tb-more'); if (tm) tm.setAttribute('aria-expanded', String(open));
     if (open) d.removeAttribute('inert'); else d.setAttribute('inert', '');
     document.body.classList.toggle('menu-open', open);
-    if (open) { var f = d.querySelector('.drawer-link'); if (f) setTimeout(function () { f.focus(); }, 60); } else if (b) b.focus();
+    if (open) { var f = d.querySelector('.drawer-link'); if (f) setTimeout(function () { f.focus(); }, 60); } else { var back = b && b.offsetParent ? b : document.querySelector('.tb-more'); if (back) back.focus(); }
   }
   UI.menuClose = function () { if (!open) return; open = false; apply(); };
   A['menu-toggle'] = function () { open = !open; apply(); };

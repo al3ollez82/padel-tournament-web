@@ -46,6 +46,7 @@
     if (name === 't') ids = [parts[1]];
     else if (name === 'coach_t') ids = [parts[2]];
     else if (name === 'home' || name === 'games') ids = E.activeEnrolledTournaments(s, session.userId).filter(function (t) { return t.stage !== 'REGISTRATION' && t.stage !== 'FINISHED'; }).map(function (t) { return t.id; });
+    else if (name === 'live') ids = s.tournaments.filter(function (t) { return t.stage !== 'REGISTRATION' && t.stage !== 'FINISHED' && !E.isClosed(t) && E.tournamentVisible(s, t, session.userId, S.role()); }).map(function (t) { return t.id; });
     else if (name === 'coach') ids = s.tournaments.filter(function (t) { return t.isActive && t.stage !== 'REGISTRATION' && t.stage !== 'FINISHED'; }).map(function (t) { return t.id; });
     return ids.filter(Boolean);
   }
@@ -70,7 +71,7 @@
     if (session && !S.me() && S.status === 'ready') { S.logout(); return; }
     if (session && name === 'connect' && !mayConnect(session)) { location.hash = home; return; }
     // organizers are players too: they may enroll, follow their own matches and see their profile
-    if (session && org && !(name === 'connect' || name.indexOf('coach') === 0 || ['t', 'gallery', 'enroll', 'home', 'tournaments', 'profile', 'alerts', 'requests', 'history', 'league', 'themes', 'install', 'players', 'games', 'match', 'matches', 'settings'].indexOf(name) >= 0)) { location.hash = '#/coach'; return; }
+    if (session && org && !(name === 'connect' || name.indexOf('coach') === 0 || ['t', 'gallery', 'enroll', 'home', 'tournaments', 'live', 'profile', 'alerts', 'requests', 'history', 'league', 'themes', 'install', 'players', 'games', 'match', 'matches', 'settings'].indexOf(name) >= 0)) { location.hash = '#/coach'; return; }
     if (session && !org && name.indexOf('coach') === 0) { location.hash = '#/home'; return; }
     if (session && (name === 'login' || name === 'register' || name === 'forgot')) { location.hash = home; return; }
     // v26g: access control. Players never open Create Match / Show Matches; non-JVT players only reach their limited pages.
@@ -102,7 +103,8 @@
   function shell(inner, org) {
     var session = S.session;
     if (!session) return '<div class="page">' + inner + '</div>';
-    return '<header class="topbar"><div class="topbar-in"><a class="wordmark" href="#/">' + UI.esc(E.BRAND.toUpperCase()) + '</a>' + UI.menuButton(org) + '</div></header><main class="page">' + inner + '</main>' + UI.menuPanel(org);
+    // v26ax design D: section tabs in the top bar on wide screens, a floating bottom bar on phones
+    return '<header class="topbar"><div class="topbar-in"><a class="wordmark" href="#/">' + UI.esc(E.BRAND.toUpperCase()) + '</a>' + UI.tabNav(org) + UI.menuButton(org) + '</div></header><main class="page">' + inner + '</main>' + UI.tabBar(org) + UI.menuPanel(org);
   }
 
   // ---- events (delegated, so re-rendering never loses a handler) ----
