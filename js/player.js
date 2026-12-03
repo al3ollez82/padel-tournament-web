@@ -486,13 +486,14 @@
       var mineDone = E.matchesForUser(s, tid, id).filter(E.isPlayed);
       body = (E.isEnrolled(s, tid, id) ? UI.sectionHead('Your statistics') + tiles(st) +
         UI.sectionHead('Your scores') + (mineDone.length ? '<div class="card flat">' + mineDone.map(function (m) { return UI.matchRow(s, m, { myId: id }); }).join('') + '</div>' : UI.banner('Your scores appear here after your first match.'))
-        : UI.banner('Enroll to see your own statistics.')) +
-        UI.sectionHead('Tournament') + '<div class="card">' + UI.kv('Entries', am ? E.enrolledPlayerIds(s, tid).length : E.completeTeamsOf(s, tid).length) + UI.kv('Groups', E.groupsOf(s, tid).length) + UI.kv('Matches finished', played + ' of ' + total) + UI.kv('Stage', esc(E.STAGE_LABEL[t.stage])) + '</div>';
+        : '') +
+        UI.sectionHead('Tournament') + '<div class="card">' + UI.kv('Entries', am ? E.enrolledPlayerIds(s, tid).length : E.completeTeamsOf(s, tid).length) + UI.kv('Groups', E.groupsOf(s, tid).length) + UI.kv('Matches finished', played + ' of ' + total) + UI.kv('Stage', esc(E.STAGE_LABEL[t.stage])) + '</div>' +
+        UI.factsForTournament(s, tid, am ? [id] : team ? [team.id] : []);      // v26ba: Statistics / Facts of the whole event
     }
     var closed = E.isClosed(t);
     var onWait = E.isOnWaitlist(s, tid, id), full = E.tournamentFull(s, t), nWait = E.waitlistOf(s, tid).length;
     var canEnroll = !cannotEnroll() && !closed && !E.isEnrolled(s, tid, id) && !onWait && E.isOpenForEnrollment(t) && (!full || !!t.waitingList);
-    var tabs = (iOrg ? [['score', 'Enter scores']] : []).concat([['live', 'Live']].concat(choose ? [['teams', 'Confirmed Teams (' + E.participantLists(s, tid).confirmed.length + ')'], ['individuals', 'Individual Players (' + E.participantLists(s, tid).individuals.length + ')']] : [['players', 'Players']])).concat(t.waitingList || nWait ? [['waiting', 'Waiting List' + (nWait ? ' (' + nWait + ')' : '')]] : []).concat([['groups', 'Groups']]).concat(am || E.isMini(t) ? [] : [['overall', 'Overall Ranking']]).concat([['draw', 'Draw'], ['matches', 'Matches'], ['stats', 'Statistics']]);
+    var tabs = (iOrg ? [['score', 'Enter scores']] : []).concat([['live', 'Live']].concat(choose ? [['teams', 'Confirmed Teams (' + E.participantLists(s, tid).confirmed.length + ')'], ['individuals', 'Individual Players (' + E.participantLists(s, tid).individuals.length + ')']] : [['players', 'Players']])).concat(t.waitingList || nWait ? [['waiting', 'Waiting List' + (nWait ? ' (' + nWait + ')' : '')]] : []).concat([['groups', 'Groups']]).concat(am || E.isMini(t) ? [] : [['overall', 'Overall Ranking']]).concat([['draw', 'Draw'], ['matches', 'Matches'], ['stats', 'Statistics / Facts']]);
     if (E.isMini(t)) tabs = tabs.filter(function (x) { return x[0] !== 'groups'; });          // v26ah: a mini tournament has no groups
     var g = am ? E.groupOfPlayer(s, tid, id) : (team ? E.groupOfTeam(s, tid, team.id) : null);
     return '<div class="stack">' + UI.back('#/tournaments', 'Tournaments') + UI.tournamentImage(t, 'detail-img', '<div class="row">' + UI.pill(E.categoryLabel(t), 'gold') + UI.pill(E.typeLabel(t)) + (closed ? '<span class="pill closed">Tournament Closed</span>' : UI.pill(E.statusLabel(t), E.isOpenForEnrollment(t) ? 'gold' : '')) + '</div><h1>' + esc(t.name) + '</h1>') +

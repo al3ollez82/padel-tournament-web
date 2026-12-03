@@ -1,7 +1,7 @@
 # CLAUDE.md: JVT Padel Community (read this first)
 
 Padel tournament + league web app (design D layout in black/gold with padel motifs by default; light and other themes selectable; PWA). Vanilla JS, no framework, no bundler, no top-level package.json.
-Current version: `APP_VERSION` in `js/engine.js` (26az-1 at time of writing; next is 26ba-1).
+Current version: `APP_VERSION` in `js/engine.js` (26ba-1 at time of writing; next is 26bb-1).
 
 ## Golden rules
 1. **Do not change existing behaviour without explicit approval.** Rankings, qualification, draws, scheduling, courts, recorders and tournament settings are production business rules (see `docs/BUSINESS_RULES.md`).
@@ -11,6 +11,7 @@ Current version: `APP_VERSION` in `js/engine.js` (26az-1 at time of writing; nex
 
 ## Where things live
 - `js/engine.js` (~8,100 lines): ALL business logic. Pure functions on a `state` object. `ACTIONS` registry + `runAction(s, ctx, name, args)` is the single write entry point. Roles `O` (organizer) / `P` (player) / `ADMIN`.
+- `js/stats.js` Statistics / Facts numbers (pure, read only), `js/facts.js` its tab.
 - `js/coach.js` organizer UI, `js/player.js` player UI, `js/league.js` leagues, `js/match.js` live scoring, `js/store.js` data layer (demo / sheets / supabase), `js/ui.js` helpers.
 - `supabase/functions/api/core.js` API (`makeApi`), `index.ts` Deno wiring (Resend mail, Anthropic AI), `supabase/NN_*.sql` migrations.
 - `apps-script/Code.template.gs` legacy Google Sheets backend. `azure-sql/` is on hold.

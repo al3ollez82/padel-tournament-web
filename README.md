@@ -807,6 +807,20 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26ba — Statistics / Facts tab
+
+A new **Statistics / Facts** tab on every tournament page (players and organizers) and every league page (organizer league page, and a League / Statistics / Facts switch on the player's league page). On the player tournament page it replaces the old Statistics tab: your own statistics stay at the top, the event dashboard follows. Read only: no ranking, draw, schedule or stored data changes.
+- **Live**: worked out in the browser from every finished result (`js/stats.js`, pure functions), so a new or corrected score changes it at once. Nothing is stored.
+- **Sections**: Hall of Fame, Top 3 podiums, Fun facts, Performance Records, Winning Streaks, Match Records (drawn as a court with the score on the net), Event Milestones, Special Awards, Advanced Insights, Event Analytics with bar charts (game difference, margins of victory, games per match by group).
+- **Filters**: Group (Division in leagues), Team (Player in Americano and leagues; shows a spotlight card with their record and the records they hold), Stage (Group Stage, Qualification, Main Draw, Plate Draw, Knockout; League day in leagues).
+- **Export and share**: Export PDF (prints only this tab), Save image (a 1080x1350 black and gold card with the headline records and three fun facts; shared directly on phones that allow it), Share on every record and fact (phone share sheet, otherwise copied to the clipboard).
+- **Gold styling** for record breakers, a soft shine on gold cards and entrance animations when the tab or a filter is opened (off with reduced motion, never on the live refresh). The viewer's own team / player is outlined in gold.
+- **Honest empty states**: the data has no match start/finish times, no time a result was entered and no game-by-game order, so Longest / Fastest Match, Average Match Duration, First / Last Result Entered and Most Consecutive Games Won show a quiet "not recorded" card. Giant Killer, Expected vs Actual Champion, Best Performance Relative to Seed and Over/Underperforming need player rankings (seeds) and fall back when players have none. Comeback (won after losing the first set) needs knockout matches played in sets. The tab lists every card that fell back and why.
+- Definitions worth knowing: "Highest Scoring Match" = most games (or points) reached by one side; "Most Total Games" = both sides together, sets added up; a match tiebreak counts as one game. "First / Last Match Played" and "First / Last Qualification" follow the schedule (date and time). "Most Improved" compares the table at halfway with the final table. Opponent strength = the opponent's win share in the view.
+- New files `js/stats.js`, `js/facts.js`; new test `tests/v26ba.test.js` (the version checks in v26au-v26ay accept 26b*).
+
+Deploy: upload the inner folder to Netlify. No SQL and no edge-function change (`supabase functions deploy api` not needed). If 26ay / 26az are not live yet, they go live with it.
+
 ## Update 26az — padel look
 
 The 26ay layout and colours, made to feel like padel. Look only: rankings, draws, scheduling and every other rule are unchanged.

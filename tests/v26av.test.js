@@ -127,6 +127,6 @@ t('screens, store, server, sheet and SQL are wired', () => {
   const seed = rd('supabase/38_seed_test_players.sql'), mig = rd('supabase/37_test_players_approval.sql');
   E.TEST_PLAYER_NAMES.forEach((nm) => assert.ok(seed.includes("'" + nm.split(' ')[0] + "', '" + nm.split(' ').slice(1).join(' ') + "'"), nm));
   assert.ok(/is_test_player/.test(mig) && /is_approved/.test(mig) && /approved_by/.test(mig) && /approved_at/.test(mig) && /approvalLog/.test(mig) && /123456/.test(seed));
-  assert.ok(/^26a[v-z]-1$/.test(E.APP_VERSION));
+  assert.ok(/^26a[v-z]-1$|^26b[a-z]-1$/.test(E.APP_VERSION));
 });
 console.log('v26av: ' + n + ' tests passed');

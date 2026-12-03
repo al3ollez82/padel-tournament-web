@@ -250,9 +250,9 @@
     var s = S.state, l = E.leagueById(s, UI.route.parts[1]);
     if (!l) return UI.back('#/league', 'League') + UI.empty('League not found', 'It may have been deleted.');
     var tab = q().tab || 'weekly';
-    var tabs = [['weekly', 'Weekly'], ['divisions', 'Divisions'], ['rankings', 'Rankings'], ['settings', 'Settings']];
+    var tabs = [['weekly', 'Weekly'], ['divisions', 'Divisions'], ['rankings', 'Rankings'], ['stats', 'Statistics / Facts'], ['settings', 'Settings']];
     var base = '#/league/' + l.id;
-    var body = tab === 'divisions' ? divisionsTab(s, l) : tab === 'rankings' ? rankingsTab(s, l) : tab === 'settings' ? settingsTab(s, l) : weeklyTab(s, l);
+    var body = tab === 'divisions' ? divisionsTab(s, l) : tab === 'rankings' ? rankingsTab(s, l) : tab === 'stats' ? UI.factsForLeague(s, l.id, []) : tab === 'settings' ? settingsTab(s, l) : weeklyTab(s, l);
     return '<div class="stack">' + UI.back('#/league', 'League') + '<div class="row lg-title">' + UI.circleImg(l.imageUrl, l.name, 'lg') + '<div><h1>' + esc(l.name) + '</h1><div class="meta"><span>' + genderPill(l) + '</span><span>' + esc(E.weekdayLabel(l.weekday) + 's ' + T(l.startTime) + ' – ' + T(l.endTime)) + '</span><span>' + esc(courtsText(s, l.courtIds)) + '</span><span>Race to ' + l.totalGames + '</span><span>' + l.weeks + ' weeks from ' + esc(E.longDay(l.startDate)) + '</span></div></div></div>' +
       '<div class="seg" role="tablist">' + tabs.map(function (t) { return '<a role="tab" href="' + base + '?tab=' + t[0] + '" aria-selected="' + (t[0] === tab) + '">' + t[1] + '</a>'; }).join('') + '</div>' + body + '</div>';
   }
@@ -690,6 +690,12 @@
     if (!pick || !d.league) return '<div class="stack">' + head + UI.empty('You are not in a league', 'League pages are only visible to players who are in a league, or who play as a replacement. Ask the organizer to add you.') + '</div>';
     d.leagues = d.leagues.filter(function (x) { return ladies.some(function (y) { return y.id === x.id; }); });
     var l = d.league, w = d.week, info = E.leaguePlayerInfo(s, id, l.id), role = info.role, member = role === 'MEMBER';
+    // v26ba: two tabs on the player's league page: the league itself, and Statistics / Facts of the whole league
+    var lgTab = q().tab === 'stats' ? 'stats' : '';
+    var lgHref = function (tb) { var qs = [q().league ? 'league=' + encodeURIComponent(q().league) : '', tb ? 'tab=' + tb : ''].filter(Boolean).join('&'); return '#/league' + (qs ? '?' + qs : ''); };
+    var pageTabs = '<div class="seg" role="tablist">' + [['', 'League'], ['stats', 'Statistics / Facts']].map(function (x) { return '<a role="tab" href="' + esc(lgHref(x[0])) + '" aria-selected="' + (x[0] === lgTab) + '">' + x[1] + '</a>'; }).join('') + '</div>';
+    if (lgTab === 'stats') return '<div class="stack">' + head + (d.leagues.length > 1 ? '<div class="row wrap">' + navSelect('League', 'league', l.id, d.leagues.map(function (x) { return [x.id, x.name]; }), 'div,week') + '</div>' : '') + pageTabs + UI.factsForLeague(s, l.id, [id]) + '</div>';
+    head += pageTabs;
     if (role === 'WAITING') head += UI.banner('You are on the waiting list of ' + l.name + ': place ' + info.waitingPosition + '. You are registered in the league. The organizer moves players up from the list when a place is free. You can still be picked as a replacement, and what you play counts in your statistics.');
     if (role === 'SUB') head += UI.banner('You play as a replacement (sub) in ' + l.name + '. Your matches and the points you earn as a sub are below. Sub points go to the Sub Ranking only.');
     var sels = member ? '<div class="row wrap">' + (d.leagues.length > 1 ? navSelect('League', 'league', l.id, d.leagues.map(function (x) { return [x.id, x.name]; }), 'div,week') : '') +

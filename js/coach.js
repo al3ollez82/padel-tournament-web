@@ -326,10 +326,12 @@
     else body = tab === 'groups' ? gsGroupsTab(s, t) : tab === 'matches' ? matchesTab(s, t) : tab === 'standings' ? rankingTab(s, t) : tab === 'overall' ? UI.sectionHead('Overall Ranking') + '<div class="row wrap" style="margin-bottom:10px"><button class="btn small" data-act="regen-overall" data-tid="' + esc(t.id) + '" title="Recalculates the table from the current results and rules. The same data always gives the same table.">Refresh Overall Ranking</button></div>' + rankOverrideForm(s, t) + UI.overallTable(s, t.id, null) : pairsTab(s, t);
     var waitN = E.waitlistOf(s, tid).length, hasWait = !!t.waitingList || waitN > 0;
     if (tab === 'waiting') body = waitingTab(s, t);
+    if (tab === 'stats') body = UI.factsForTournament(s, t.id, []);      // v26ba: Statistics / Facts
     var tabs = am ? [['players', 'Players'], ['groups', 'Groups'], ['matches', 'Matches'], ['ranking', 'Ranking'], ['draws', 'Draws']]
       : [['pairs', 'Pairs'], ['groups', 'Groups'], ['matches', 'Matches'], ['standings', 'Standings'], ['overall', 'Overall Ranking'], ['draws', 'Draws']];
     if (mini) tabs = [['pairs', 'Teams'], ['draws', 'Bracket'], ['matches', 'Matches']];
     if (hasWait) tabs.splice(1, 0, ['waiting', 'Waiting List' + (waitN ? ' (' + waitN + ')' : '')]);
+    tabs.push(['stats', 'Statistics / Facts']);
     return '<div class="stack">' + UI.back('#/coach', 'Tournaments') + UI.tournamentImage(t, 'detail-img', (E.isClosed(t) ? CLOSED_BADGE : '') + '<h1>' + esc(t.name) + '</h1>') +
       '<div class="row wrap"><a class="btn ghost small" href="#/t/' + esc(t.id) + '?tab=live">Player view</a>' + (E.isClosed(t) ? '' : '<a class="btn ghost small" href="#/coach/edit/' + esc(t.id) + '">Edit</a>') + '<a class="btn ghost small" href="#/coach/gallery/' + esc(t.id) + '">Gallery</a><button class="btn danger small" data-act="delete-tournament" data-id="' + esc(t.id) + '">Delete</button></div>' +
       '<div class="card">' + UI.kv('Tournament Type', UI.pill(E.categoryLabel(t), 'gold')) + UI.kv('Format', UI.pill(E.typeLabel(t), '')) + UI.kv('Date', esc(E.longDay(t.date))) + UI.kv('Location', esc(t.location)) + UI.kv('Entry fee', esc(E.money(t.fees))) +

@@ -10,7 +10,7 @@ const E = require('../js/engine.js');
 function test(name, fn) { try { fn(); console.log('  ok  ' + name); } catch (e) { console.error('FAIL  ' + name + '\n      ' + (e.stack || e.message)); process.exitCode = 1; } }
 console.log('v26ay');
 
-test('version is 26ay-1 or later', () => assert.ok(/^26a[y-z]-1$/.test(E.APP_VERSION)));
+test('version is 26ay-1 or later', () => assert.ok(/^26a[y-z]-1$|^26b[a-z]-1$/.test(E.APP_VERSION)));
 test('themes: default is black and gold, light is a theme, black-gold is gone', () => {
   assert.ok(E.THEME_KEYS.indexOf('default') === 0 && E.THEME_KEYS.indexOf('light') >= 0 && E.THEME_KEYS.indexOf('black-gold') < 0);
   assert.ok(E.THEME_KEYS.indexOf('uae-national-day') >= 0);
