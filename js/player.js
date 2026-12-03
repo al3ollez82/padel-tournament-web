@@ -633,8 +633,26 @@
     var matches = d.matches.length ? '<details class="card"><summary><b>Match scores (' + d.matches.length + ')</b></summary><div class="stack-s">' + d.matches.map(function (m) {
       return '<div class="row between wrap req-row"><span class="muted small">' + esc(m.stageLabel || ('Week ' + m.weekNo + ' \u00b7 ' + m.division)) + (m.group ? ' \u00b7 ' + esc(m.group) : '') + '</span><span>' + esc(m.home) + ' <b>' + esc(m.score) + '</b> ' + esc(m.away) + '</span></div>';
     }).join('') + '</div></details>' : '';
+    // v26bb: Statistics / Facts of the closed event, for everyone who can open it in History (the same results the page already lists)
+    var isStats = UI.route.query.tab === 'stats', base = '#/history?e=' + kind + ':' + encodeURIComponent(id);
+    var evTabs = '<div class="seg" role="tablist">' + [['', 'Summary'], ['stats', 'Statistics / Facts']].map(function (x) { return '<a role="tab" href="' + esc(base + (x[0] ? '&tab=' + x[0] : '')) + '" aria-selected="' + (x[0] === (isStats ? 'stats' : '')) + '">' + x[1] + '</a>'; }).join('') + '</div>';
+    if (isStats) return '<div class="stack">' + historyHead('closed') + UI.back('#/history', 'Closed events') + top + evTabs + (kind === 'league' ? UI.factsForLeague(S.state, id, [uid()]) : UI.factsForTournament(S.state, id, myFactIds(S.state, id))) + '</div>';
     var media = d.media.length ? UI.sectionHead('Media') + '<div class="grid">' + d.media.map(function (m) { return '<figure class="card flat"><img src="' + esc(UI.safeImg(m.url)) + '" alt="' + esc(m.caption || ev.name) + '" loading="lazy" style="width:100%;border-radius:8px">' + (m.caption ? '<figcaption class="muted small">' + esc(m.caption) + '</figcaption>' : '') + '</figure>'; }).join('') + '</div>' : '';
-    return '<div class="stack">' + historyHead('closed') + UI.back('#/history', 'Closed events') + top + (ranks ? UI.sectionHead('Rankings') + ranks : '') + teams + matches + media + '</div>';
+    return '<div class="stack">' + historyHead('closed') + UI.back('#/history', 'Closed events') + top + evTabs + (ranks ? UI.sectionHead('Rankings') + ranks : '') + teams + matches + media + '</div>';
+  }
+  /** v26bb: the viewer's own side in a tournament, outlined in gold on Statistics / Facts (their team, or themselves in an Americano). */
+  function myFactIds(s, tid) {
+    var t = E.tournamentById(s, tid), me = uid();
+    if (!t || !me) return [];
+    if (E.isAmericano(t)) return [me];
+    var tm = E.teamOf(s, tid, me);
+    return tm ? [tm.id] : [];
+  }
+  /** v26bb: link from a finished event in "My history" to its Statistics / Facts (closed events open in History, others on the event page). */
+  function factsLink(kind, ev) {
+    var closed = kind === 'league' ? ev.status === 'closed' : E.isClosed(ev);
+    var href = closed ? '#/history?e=' + kind + ':' + encodeURIComponent(ev.id) + '&tab=stats' : kind === 'league' ? '#/league?league=' + encodeURIComponent(ev.id) + '&tab=stats' : '#/t/' + encodeURIComponent(ev.id) + '?tab=stats';
+    return '<div class="row wrap"><a class="btn small" href="' + esc(href) + '">Statistics / Facts</a></div>';
   }
   V.history = function () {
     var q = UI.route.query;
@@ -648,7 +666,7 @@
     if (org) return UI.sectionHead(t.name) + '<p class="muted small">' + esc(E.longDay(t.date)) + ' · ' + esc(E.categoryLabel(t)) + '</p><a class="btn" href="#/t/' + esc(t.id) + '">Open tournament</a>';
     var h = E.playerHistory(s, id, { tournamentId: tid });
     if (!h.events.length) return UI.empty('Nothing here', 'You have no matches recorded for this tournament.');
-    return '<div class="stats">' + [tile('Matches played', h.totals.played), tile('Wins', h.totals.wins), tile('Losses', h.totals.losses), tile('Ties', h.totals.ties), tile('Win rate', (h.totals.played ? Math.round(h.totals.wins * 100 / h.totals.played) : 0) + '%')].join('') + '</div>' +
+    return factsLink('tournament', t) + '<div class="stats">' + [tile('Matches played', h.totals.played), tile('Wins', h.totals.wins), tile('Losses', h.totals.losses), tile('Ties', h.totals.ties), tile('Win rate', (h.totals.played ? Math.round(h.totals.wins * 100 / h.totals.played) : 0) + '%')].join('') + '</div>' +
       h.events.map(function (ev) {
         return UI.sectionHead(ev.name) + '<p class="muted small">' + esc(E.longDay(ev.date)) + ' · ' + esc(ev.location) + ' · ' + esc(ev.categoryLabel) + (ev.closed ? ' · Closed' : ' · Ongoing') + '</p>' +
           (ev.rows.length ? '<div class="stack-s">' + ev.rows.map(historyRow).join('') + '</div>' : UI.banner('No finished matches were recorded for you in this event yet.'));
@@ -660,7 +678,7 @@
     if (org) return UI.sectionHead(l.name) + '<p class="muted small">Starts ' + esc(E.longDay(l.startDate)) + ' · ' + l.weeks + ' weeks</p><a class="btn" href="#/league/' + esc(l.id) + '">Open league</a>';
     var info = E.leaguePlayerInfo(s, id, lid);
     if (!info) return UI.empty('Not found', 'You have no history in this league.');
-    return UI.sectionHead(l.name, UI.pill(info.role === 'MEMBER' ? 'Player' : info.role === 'SUB' ? 'Sub player' : 'Waiting list')) + UI.leagueHistoryDetail(info);
+    return UI.sectionHead(l.name, UI.pill(info.role === 'MEMBER' ? 'Player' : info.role === 'SUB' ? 'Sub player' : 'Waiting list')) + factsLink('league', l) + UI.leagueHistoryDetail(info);
   }
   function historyRow(r) {
     return '<div class="card dmatch hist-row"><div class="row between wrap"><span class="muted small">' + esc(r.stageLabel) + '</span>' + resultPill(r.result) + '</div>' +
