@@ -807,6 +807,16 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bb — Statistics / Facts for old and closed events
+
+The 26ba Statistics / Facts tab now also covers finished and closed tournaments and leagues, for the players who took part as well as organizers.
+- **History, Closed events**: every closed tournament and league page has a **Summary / Statistics / Facts** switch (`#/history?e=tournament:<id>&tab=stats`). It works for every old event straight away, because the facts are worked out from the results already kept. Your own team (or you, in an Americano or a league) is outlined in gold.
+- **History, My history**: each tournament and league you played has a **Statistics / Facts** button (closed events open in History, others on the event page).
+- Same audience as the History page itself: anyone who can open the closed event there (hidden test tournaments stay limited to the players entered). No new data is shown: History already lists those results and rankings.
+- New test `tests/v26bb.test.js`.
+
+Deploy: upload the inner folder to Netlify. No SQL and no edge-function change.
+
 ## Update 26ba — Statistics / Facts tab
 
 A new **Statistics / Facts** tab on every tournament page (players and organizers) and every league page (organizer league page, and a League / Statistics / Facts switch on the player's league page). On the player tournament page it replaces the old Statistics tab: your own statistics stay at the top, the event dashboard follows. Read only: no ranking, draw, schedule or stored data changes.
