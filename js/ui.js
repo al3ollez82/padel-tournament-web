@@ -117,8 +117,14 @@
   };
   UI.kv = function (k, v) { return '<div class="kv"><span>' + esc(k) + '</span><span>' + (v == null ? '' : v) + '</span></div>'; };
   UI.banner = function (text, cls) { return '<div class="banner' + (cls ? ' ' + cls : '') + '">' + esc(text) + '</div>'; };
+  /** v26az: the padel mark (racket and ball) next to the wordmark, and the racket-and-ball drawing on empty pages. Decoration only. */
+  UI.padelMark = function () {
+    return '<svg class="pmark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><ellipse cx="13" cy="12" rx="8.5" ry="9"/><path d="M19 19l7 7.5"/></g><g fill="currentColor"><circle cx="10" cy="9" r="1.1"/><circle cx="14" cy="8.5" r="1.1"/><circle cx="10" cy="13" r="1.1"/><circle cx="14" cy="12.5" r="1.1"/><circle cx="17" cy="11" r="1.1"/><circle cx="12" cy="16.5" r="1.1"/></g><circle class="pmark-ball" cx="26" cy="7" r="3.6"/></svg>';
+  };
+  var EMPTY_ART = '<svg class="empty-art" viewBox="0 0 160 90" width="160" height="90" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"><rect x="8" y="8" width="144" height="74" rx="4"/><path d="M80 4v82M30 8v74M130 8v74M30 45h100"/></g>' +
+    '<g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><ellipse cx="58" cy="36" rx="15" ry="17" transform="rotate(-25 58 36)"/><path d="M66 50l12 16"/><ellipse cx="102" cy="36" rx="15" ry="17" transform="rotate(25 102 36)"/><path d="M94 50l-12 16"/></g><circle class="empty-ball" cx="80" cy="22" r="6"/></svg>';
   UI.empty = function (title, msg, actionHtml) {
-    return '<div class="card empty"><h3>' + esc(title) + '</h3><p class="muted">' + esc(msg) + '</p>' + (actionHtml ? '<div class="mt">' + actionHtml + '</div>' : '') + '</div>';
+    return '<div class="card empty">' + EMPTY_ART + '<h3>' + esc(title) + '</h3><p class="muted">' + esc(msg) + '</p>' + (actionHtml ? '<div class="mt">' + actionHtml + '</div>' : '') + '</div>';
   };
   UI.sectionHead = function (title, right) {
     return '<div class="section-head"><h2>' + esc(title) + '</h2>' + (right || '') + '</div>';
@@ -443,7 +449,7 @@
     var live = E.matchStatus(m) === 'LIVE';
     return '<div class="match' + (mine ? ' mine' : '') + (live ? ' is-live' : '') + '" data-match="' + esc(m.id) + '">' +
       '<div class="side' + (side === 'home' ? ' win' : '') + '">' + esc(E.sideName(s, m, 'home')) + '</div>' +
-      '<div class="score">' + esc(E.scoreLine(m)) + '</div>' +
+      '<div class="score' + (E.hasScore(m) ? '' : ' is-vs') + '">' + esc(E.scoreLine(m)) + '</div>' +
       '<div class="side away' + (side === 'away' ? ' win' : '') + '">' + esc(E.sideName(s, m, 'away')) + '</div>' +
       '<div class="info">' + UI.statusPill(m) + UI.matchInfo(s, m) + (tag ? '<span>' + tag + '</span>' : '') + '</div>' +
       (opts.editable ? UI.matchEditor(s, m) : '') + '</div>';
@@ -563,7 +569,7 @@
     var tt = E.tournamentById(s, tid), all = E.isSpecialFormat(tt) ? ['POOL1', 'POOL2', 'MAIN', 'PLATE'] : ['MAIN', 'PLATE'];
     var out = all.filter(function (k) { return (!onlyKind || k === onlyKind) && E.drawMatches(s, tid, k).length; }).map(function (k) {
       var d = E.drawOfKind(s, tid, k) || (E.drawChampionId(s, tid, k) ? { championId: E.drawChampionId(s, tid, k) } : null);
-      return '<div class="draw-block"><div class="row between wrap"><h3>' + esc(E.drawLabelT(tt, k)) + '</h3>' + (d && d.championId ? UI.pill((POOLS.indexOf(k) >= 0 ? 'Winner: ' : 'Champion: ') + E.teamShortName(s, d.championId), 'gold') : UI.pill('In progress')) + '</div>' + UI.bracket(s, tid, myTeamId, k) + '</div>';
+      return '<div class="draw-block draw-' + k.toLowerCase() + '"><div class="row between wrap"><h3>' + esc(E.drawLabelT(tt, k)) + '</h3>' + (d && d.championId ? UI.pill((POOLS.indexOf(k) >= 0 ? 'Winner: ' : 'Champion: ') + E.teamShortName(s, d.championId), 'gold') : UI.pill('In progress')) + '</div>' + UI.bracket(s, tid, myTeamId, k) + '</div>';
     });
     return out.length ? out.join('') : (empty ? UI.banner(empty) : '');
   };

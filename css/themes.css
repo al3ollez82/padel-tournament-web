@@ -1,7 +1,7 @@
 /*
  * Themes. Every colour, font, shadow and background of the app comes from these variables, so a new theme is one more block:
  *   :root[data-theme="my-theme"] { ... }   (then add its key to THEME_KEYS in js/engine.js and a card in js/themes.js)
- * The key is stored per player in players.preferredTheme ('default' | 'black-gold' | 'padel-pro' | ...).
+ * The key is stored per player in players.preferredTheme ('default' | 'light' | 'padel-pro' | ...).
  *
  * Variables:  --canvas page background · --surface / --surface-hi cards and inputs · --accent primary colour · --glow hover / highlight
  *             --secondary second brand colour · --ivory text · --warm soft text · --muted quiet text · --line / --line-soft borders
@@ -9,51 +9,62 @@
  *             --shadow card shadow · --btn-* button look · --bg-image optional background pattern · --hero-bg login header
  *             --font-display / --font-body / --heading-* typography · --topbar-bg navigation bar
  */
-/* Black & Gold (dark): the classic JVT look. It stays the base values (:root) so every other theme starts from a complete set. */
-:root, [data-theme="black-gold"] {
+/* Default (v26ay, Concept A look on the design D layout): premium black and gold. It is also the base values (:root),
+   so every other theme starts from a complete set. */
+:root, [data-theme="default"] {
   color-scheme: dark;
-  --canvas: #0a0a0a;
-  --surface: #161616;
-  --surface-hi: #1e1e1e;
-  --line: rgba(212, 175, 55, 0.22);
-  --line-soft: rgba(212, 175, 55, 0.09);
-  --accent: #d4af37;
-  --accent-rgb: 212, 175, 55;
-  --glow: #e8c65a;
+  --canvas: #0b0b0c;
+  --surface: #151517;
+  --surface-hi: #1d1d20;
+  --line: rgba(212, 175, 95, 0.26);
+  --line-soft: rgba(212, 175, 95, 0.11);
+  --accent: #d4af5f;
+  --accent-rgb: 212, 175, 95;
+  --glow: #ead08f;
   --dim: #8c7326;
-  --wash: rgba(212, 175, 55, 0.12);
-  --secondary: #9c968a;
-  --secondary-rgb: 156, 150, 138;
-  --ivory: #f5f1e8;
-  --warm: #9c968a;
-  --muted: #66625a;
-  --on-accent: #141414;
-  --on-image: #f5f1e8;
-  --on-image-soft: #cfc9bc;
-  --ok: #7fbf7f;
-  --ok-wash: rgba(127, 191, 127, 0.12);
-  --bad: #c96a5b;
-  --bad-wash: rgba(201, 106, 91, 0.12);
+  --wash: rgba(212, 175, 95, 0.12);
+  --secondary: #b8b2a4;
+  --secondary-rgb: 184, 178, 164;
+  --ivory: #f3ede0;
+  --warm: #b8b2a4;
+  --muted: #8f8778;
+  --on-accent: #0b0b0c;
+  --on-image: #f3ede0;
+  --on-image-soft: #d6cfbf;
+  --ok: #86c48a;
+  --ok-wash: rgba(134, 196, 138, 0.12);
+  --bad: #e07a63;
+  --bad-wash: rgba(224, 122, 99, 0.12);
   --forced: #e8a0a0;
-  --radius: 14px;
-  --radius-s: 8px;
-  --shadow: none;
+  --radius: 20px;
+  --radius-s: 12px;
+  --shadow: 0 1px 0 rgba(212, 175, 95, 0.07) inset, 0 18px 36px rgba(0, 0, 0, 0.32);
   --btn-bg: var(--accent);
   --btn-bg-hover: var(--glow);
   --btn-radius: 999px;
   --btn-shadow: none;
   --bg-image: none;
-  --hero-bg: radial-gradient(ellipse 65% 85% at 50% -10%, rgba(212, 175, 55, 0.40), rgba(120, 90, 15, 0.16) 48%, transparent 75%), radial-gradient(ellipse 90% 40% at 50% 110%, rgba(212, 175, 55, 0.10), transparent 70%), #080808;
-  --topbar-bg: rgba(10, 10, 10, 0.92);
-  --font-display: 'Bricolage Grotesque', 'Segoe UI', system-ui, sans-serif;
-  --font-body: 'Figtree', 'Segoe UI', system-ui, sans-serif;
+  --hero-bg: radial-gradient(ellipse 65% 85% at 50% -10%, rgba(212, 175, 95, 0.40), rgba(120, 90, 15, 0.16) 48%, transparent 75%), radial-gradient(ellipse 90% 40% at 50% 110%, rgba(212, 175, 95, 0.10), transparent 70%), #080808;
+  --topbar-bg: rgba(11, 11, 12, 0.88);
+  --font-display: 'Cormorant Garamond', 'Georgia', 'Times New Roman', serif;
+  --font-body: 'Inter', 'Segoe UI', system-ui, sans-serif;
   --heading-weight: 700;
-  --heading-spacing: -0.01em;
+  --heading-spacing: 0;
   --heading-transform: none;
 }
+/* Concept A details: premium cards with a soft gold edge, a gentle lift on hover, serif only for big headings */
+:root[data-theme="default"] .card { background: linear-gradient(180deg, #18181b, #131315); }
+:root[data-theme="default"] a.card, :root[data-theme="default"] .tcard, :root[data-theme="default"] .inv-card { transition: transform .2s ease, border-color .2s ease; }
+:root[data-theme="default"] a.card:hover, :root[data-theme="default"] .tcard:hover, :root[data-theme="default"] .inv-card:hover { transform: translateY(-2px); border-color: rgba(212, 175, 95, 0.45); }
+:root[data-theme="default"] h1 { font-size: clamp(2.1rem, 6vw, 3rem); line-height: 1.05; color: #f6ecd3; }
+:root[data-theme="default"] h2 { font-size: 1.6rem; color: #f6ecd3; }
+:root[data-theme="default"] h3, :root[data-theme="default"] h4 { font-family: var(--font-body); font-weight: 700; letter-spacing: -0.01em; }
+:root[data-theme="default"] .wordmark { font-family: var(--font-body); letter-spacing: 0.2em; }
+:root[data-theme="default"] .stat b, :root[data-theme="default"] .ac-n { font-family: var(--font-display); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { :root[data-theme="default"] a.card:hover, :root[data-theme="default"] .tcard:hover, :root[data-theme="default"] .inv-card:hover { transform: none; } }
 
-/* Default (v26ax, design D "Mobile First"): warm off-white pages, white cards, black buttons, gold accents, Manrope. */
-[data-theme="default"] {
+/* Light (v26ay; the v26ax design D look): warm off-white pages, white cards, black buttons, gold accents, Manrope. */
+[data-theme="light"] {
   color-scheme: light;
   --canvas: #f1efea;
   --surface: #ffffff;
@@ -94,17 +105,17 @@
   --heading-spacing: -0.02em;
   --heading-transform: none;
 }
-:root[data-theme="default"] body { background: var(--canvas); }
-:root[data-theme="default"] .btn { border-color: #121212; font-weight: 800; }
-:root[data-theme="default"] .btn.ghost { background: var(--surface); color: var(--ivory); border-color: var(--line); }
-:root[data-theme="default"] .btn.ghost:hover { background: var(--surface-hi); color: var(--ivory); }
-:root[data-theme="default"] .btn.gold { background: #f1c75b; border-color: #f1c75b; color: #121212; }
-:root[data-theme="default"] .btn.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
-:root[data-theme="default"] .card { border-color: transparent; }
-:root[data-theme="default"] .card.gold { border-color: rgba(241, 199, 91, 0.9); }
-:root[data-theme="default"] .badge { background: #121212; color: #f1c75b; }
-:root[data-theme="default"] .wordmark { color: var(--ivory); }
-:root[data-theme="default"] .toast { box-shadow: 0 10px 30px rgba(18, 18, 18, 0.18); }
+:root[data-theme="light"] body { background: var(--canvas); }
+:root[data-theme="light"] .btn { border-color: #121212; font-weight: 800; }
+:root[data-theme="light"] .btn.ghost { background: var(--surface); color: var(--ivory); border-color: var(--line); }
+:root[data-theme="light"] .btn.ghost:hover { background: var(--surface-hi); color: var(--ivory); }
+:root[data-theme="light"] .btn.gold { background: #f1c75b; border-color: #f1c75b; color: #121212; }
+:root[data-theme="light"] .btn.danger { background: transparent; border-color: var(--bad); color: var(--bad); }
+:root[data-theme="light"] .card { border-color: transparent; }
+:root[data-theme="light"] .card.gold { border-color: rgba(241, 199, 91, 0.9); }
+:root[data-theme="light"] .badge { background: #121212; color: #f1c75b; }
+:root[data-theme="light"] .wordmark { color: var(--ivory); }
+:root[data-theme="light"] .toast { box-shadow: 0 10px 30px rgba(18, 18, 18, 0.18); }
 
 /* Padel Pro: padel-court blue, neon ball green, dark navy; sporty and energetic */
 [data-theme="padel-pro"] {
@@ -465,7 +476,12 @@
 @media (prefers-reduced-motion: reduce) { :root[data-theme="uae-national-day"] body::after, :root[data-theme="uae-national-day"] .topbar::after, :root[data-theme="uae-national-day"] .topbar-in::before, :root[data-theme="uae-national-day"] .hero::after, :root[data-theme="uae-national-day"] .card.gold::before { animation: none; } :root[data-theme="uae-national-day"] .btn:hover { transform: none; } }
 /* UAE:END */
 
-/* v26ax default theme: text and pills over a tournament picture stay light and readable */
-:root[data-theme="default"] .tb-in h1 { color: var(--on-image); }
-:root[data-theme="default"] .tb-in .pill { background: rgba(18, 18, 18, 0.6); color: #ffffff; }
-:root[data-theme="default"] .tb-in .pill.gold { background: #f1c75b; color: #121212; }
+/* light theme: text and pills over a tournament picture stay light and readable */
+:root[data-theme="light"] .tb-in h1 { color: var(--on-image); }
+:root[data-theme="light"] .tb-in .pill { background: rgba(18, 18, 18, 0.6); color: #ffffff; }
+:root[data-theme="light"] .tb-in .pill.gold { background: #f1c75b; color: #121212; }
+
+/* v26az padel look: the faint court behind the pages and the padel-ball colour (used by css/styles.css "Update 26az"). Other themes: no court. */
+:root { --court-art: none; --ball: var(--accent); }
+:root:not([data-theme]), :root[data-theme="default"] { --court-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 200' preserveAspectRatio='xMidYMid meet'%3E%3Cg fill='none' stroke='%23d4af5f' stroke-opacity='0.14' stroke-width='0.6'%3E%3Crect x='2' y='2' width='96' height='196' rx='1'/%3E%3Cpath d='M0 100h100M2 30.5h96M2 169.5h96M50 30.5v139'/%3E%3C/g%3E%3Cpath d='M0 100h100' stroke='%23d4af5f' stroke-opacity='0.28' stroke-width='1.4' stroke-dasharray='1.4 1.4'/%3E%3C/svg%3E"); --ball: #d7e84a; }
+:root[data-theme="light"] { --court-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 200' preserveAspectRatio='xMidYMid meet'%3E%3Cg fill='none' stroke='%23121212' stroke-opacity='0.07' stroke-width='0.6'%3E%3Crect x='2' y='2' width='96' height='196' rx='1'/%3E%3Cpath d='M0 100h100M2 30.5h96M2 169.5h96M50 30.5v139'/%3E%3C/g%3E%3Cpath d='M0 100h100' stroke='%23121212' stroke-opacity='0.14' stroke-width='1.4' stroke-dasharray='1.4 1.4'/%3E%3C/svg%3E"); --ball: #c8d93a; }
