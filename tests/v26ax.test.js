@@ -9,7 +9,7 @@ const E = require('../js/engine.js');
 function test(name, fn) { try { fn(); console.log('  ok  ' + name); } catch (e) { console.error('FAIL  ' + name + '\n      ' + (e.stack || e.message)); process.exitCode = 1; } }
 console.log('v26ax');
 
-test('version is 26ax-1 or later', () => assert.ok(/^26a[x-z]-1$/.test(E.APP_VERSION)));
+test('version is 26ax-1 or later', () => assert.ok(/^26a[x-z]-1$|^26b[a-z]-1$/.test(E.APP_VERSION)));
 // (v26ay replaced the Light-default / Black & Gold split: black and gold is the default again, light is a theme; see tests/v26ay.test.js)
 test('SQL: the themes table gets black-gold, and the migration is in both test lists', () => {
   const sql = rd('supabase/40_theme_black_gold.sql');

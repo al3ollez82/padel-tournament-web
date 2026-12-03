@@ -120,6 +120,6 @@ t('screens, store and server are wired; version', () => {
   assert.ok(/store\.aiPlan/.test(rd('js/store.js')) && /ai\/plan/.test(rd('js/store.js')));
   assert.ok(/case 'ai\/plan'/.test(rd('supabase/functions/api/core.js')) && /ANTHROPIC_API_KEY/.test(rd('supabase/functions/api/index.ts')));
   assert.ok(/applyAiSchedule/.test(rd('supabase/functions/api/engine.generated.js')) && /applyAiDraw/.test(rd('apps-script/Code.gs')));
-  assert.ok(/^26a[u-z]-1$/.test(E.APP_VERSION));
+  assert.ok(/^26a[u-z]-1$|^26b[a-z]-1$/.test(E.APP_VERSION));
 });
 console.log('v26au: ' + n + ' tests passed');

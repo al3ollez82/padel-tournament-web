@@ -79,4 +79,4 @@ test('every <img src> built in js/ goes through UI.safeImg (or is a fixed pictur
   });
   assert.deepStrictEqual(offenders, []);
 });
-test('version is 26aw-1 or later', () => assert.ok(/^26a[w-z]-1$/.test(E.APP_VERSION)));
+test('version is 26aw-1 or later', () => assert.ok(/^26a[w-z]-1$|^26b[a-z]-1$/.test(E.APP_VERSION)));
