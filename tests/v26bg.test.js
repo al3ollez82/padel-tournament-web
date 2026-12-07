@@ -140,8 +140,8 @@ test('no Instagram, Meta or Anthropic secrets or endpoints in the browser code',
 
 test('server: every smm action is in the permission table, and the migration is in both SQL test lists', () => {
   const core = rd('supabase/functions/smm/core.js');
-  const perms = [...core.matchAll(/^\s+'([a-z/]+)': ROLE\.(ORG|ADMIN|PUBLIC),/gm)].map((m) => m[1]);
-  const acts = [...core.slice(core.indexOf('const actions = {')).matchAll(/^\s{4}'([a-z/]+)': async/gm)].map((m) => m[1]);
+  const perms = [...core.matchAll(/^\s+'([a-zA-Z/]+)': ROLE\.(ORG|ADMIN|PUBLIC|WORKER),/gm)].map((m) => m[1]);
+  const acts = [...core.slice(core.indexOf('const actions = {')).matchAll(/^\s{4}'([a-zA-Z/]+)': async/gm)].map((m) => m[1]);
   assert.deepStrictEqual(acts.slice().sort(), perms.slice().sort());
   assert.ok(rd('supabase/tests/run.mjs').includes("'43_social_media.sql'") && rd('supabase/tests/api.test.mjs').includes("'43_social_media.sql'"));
   assert.ok(!/alter table public\.(players|tournaments|leagues|media)\b/.test(rd('supabase/43_social_media.sql')), 'no existing table is changed');

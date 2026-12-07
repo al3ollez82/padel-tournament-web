@@ -1,0 +1,43 @@
+# Reel render worker for the Social Media Manager (26bj-1), run on GitHub Actions.
+# This is the "no extra hosting" option: a container job (worker/smm-render/Dockerfile on Azure Container Apps Jobs or
+# Google Cloud Run Jobs) does the same work faster. Use one of the two.
+# Needs two repository secrets: SMM_URL (https://<project>.supabase.co/functions/v1/smm) and SMM_WORKER_SECRET
+# (the same value as the smm function's secret). Started by hand, by the smm function when a Reel is queued
+# (function secrets SMM_GITHUB_TOKEN + SMM_GITHUB_REPO), or by the schedule below if you switch it on.
+name: SMM Reel render
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: '*/15 * * * *'      # optional: look for waiting Reels every 15 minutes (uses Actions minutes)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smm-render
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check the secrets are set
+        env:
+          SMM_URL: ${{ secrets.SMM_URL }}
+          SMM_WORKER_SECRET: ${{ secrets.SMM_WORKER_SECRET }}
+        run: |
+          if [ -z "$SMM_URL" ] || [ -z "$SMM_WORKER_SECRET" ]; then echo "Add the SMM_URL and SMM_WORKER_SECRET repository secrets first."; exit 1; fi
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: worker/smm-render
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install FFmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+      - name: Render waiting Reels
+        env:
+          SMM_URL: ${{ secrets.SMM_URL }}
+          SMM_WORKER_SECRET: ${{ secrets.SMM_WORKER_SECRET }}
+        run: node worker/smm-render/render.mjs --max 10

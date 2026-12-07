@@ -1,6 +1,6 @@
 // Edge Function "smm": the Social Media Manager server (26bg-1). Admins and organizers only; every action is checked in core.js.
 // Deploy:  supabase functions deploy smm --no-verify-jwt     (the user's own Supabase token travels in the request body, as for "api")
-// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically. Needs migrations 43, 44 and 45.
+// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically. Needs migrations 43 to 46.
 // The rules engine is shared with the "api" function (one copy, built by tools/build-edge.js); this function only reads it.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import Anthropic from 'npm:@anthropic-ai/sdk';
@@ -71,11 +71,30 @@ const ai = client ? {
   },
 } : null;
 
+// v26bj: the Reel render worker (worker/smm-render) calls this function with SMM_WORKER_SECRET and gets signed links only.
+// Optional: start the worker as soon as a Reel is queued, instead of waiting for its schedule:
+//   SMM_GITHUB_TOKEN + SMM_GITHUB_REPO (owner/name): runs the GitHub Actions workflow smm-render.yml
+//   SMM_WORKER_WEBHOOK: any HTTPS address that starts the job (for example a Cloud Run Job or Azure job start link); called with POST
+const WORKER_SECRET = Deno.env.get('SMM_WORKER_SECRET') || '';
+const GH_TOKEN = Deno.env.get('SMM_GITHUB_TOKEN') || '', GH_REPO = Deno.env.get('SMM_GITHUB_REPO') || '', HOOK = Deno.env.get('SMM_WORKER_WEBHOOK') || '';
+async function startWorker(jobId: string) {
+  if (GH_TOKEN && /^[\w.-]+\/[\w.-]+$/.test(GH_REPO)) {
+    const r = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/smm-render.yml/dispatches`, {
+      method: 'POST', headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'jvt-smm' }, body: JSON.stringify({ ref: 'main' }),
+    });
+    return r.ok;
+  }
+  if (/^https:\/\//.test(HOOK)) { const r = await fetch(HOOK, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jobId }) }); return r.ok; }
+  return false;
+}
+
 const api = makeSmmApi({
   db: admin,
   engine,
   storage,
   ai,
+  workerSecret: WORKER_SECRET,
+  startWorker,
   auth: {
     async userFromToken(jwt: string) { const { data } = await admin.auth.getUser(jwt); return data?.user?.id ?? null; },
   },

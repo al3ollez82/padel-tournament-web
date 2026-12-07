@@ -1,5 +1,5 @@
 # Safety net: runs on every push and pull request.
-# 1) generated files must match a fresh build  2) all engine/UI tests  3) database + API tests  4) service tests
+# 1) generated files must match a fresh build  2) all engine/UI tests  3) database + API tests  4) service tests  5) Reel worker (FFmpeg)
 name: CI
 on:
   push:
@@ -41,6 +41,12 @@ jobs:
 
       - name: Service tests (services/test.mjs)
         run: npm run test:services
+
+      - name: Install FFmpeg for the Reel worker test
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+
+      - name: Reel render worker (worker/smm-render)
+        run: npm run test:worker
 
       - name: Working tree unchanged by the tests
         run: git diff --exit-code
