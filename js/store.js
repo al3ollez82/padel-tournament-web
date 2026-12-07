@@ -127,9 +127,9 @@
   };
 
   // --------------------------------------------------------------- api
-  function rawApi(body) {
+  function rawApi(body, fn) {
     if (store.mode === 'supabase') {
-      return fetch(store.supabaseUrl + '/functions/v1/api', {
+      return fetch(store.supabaseUrl + '/functions/v1/' + (fn || 'api'), {      // v26bg: fn 'smm' = the Social Media Manager function
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // plain text keeps this a "simple" request: no CORS pre-flight
         body: JSON.stringify(body)
@@ -141,11 +141,11 @@
       body: JSON.stringify(body)
     }).then(function (r) { return r.json(); });
   }
-  function api(body) {
+  function api(body, fn) {
     if (store.mode === 'supabase' ? !(store.supabaseUrl && store.supabaseKey) : !store.sheetsUrl) {
       return Promise.resolve({ ok: false, error: store.mode === 'supabase' ? 'Supabase is not configured.' : 'No Google Sheet is connected yet.' });
     }
-    return rawApi(body).then(function (j) {
+    return rawApi(body, fn).then(function (j) {
       // Supabase sign-in tokens last about an hour: renew with the refresh token and retry once.
       if (j && j.auth && store.mode === 'supabase' && store.session && store.session.refreshToken && body.action !== 'refresh' && !body.retried) {
         return rawApi({ action: 'refresh', refreshToken: store.session.refreshToken }).then(function (r) {
@@ -153,7 +153,7 @@
           store.setSession({ userId: store.session.userId, name: store.session.name, token: r.token, refreshToken: r.refreshToken });
           var again = {}; Object.keys(body).forEach(function (k) { again[k] = body[k]; });
           again.token = r.token; again.retried = true;
-          return rawApi(again);
+          return rawApi(again, fn);
         });
       }
       return j;
@@ -417,6 +417,19 @@
     if (!store.session) return Promise.resolve({ ok: false, error: 'Please sign in again.' });
     if (store.mode !== 'supabase') return Promise.resolve({ ok: false, error: WA_OFF, unavailable: true });
     return api({ action: 'whatsapp/prefs/set', token: store.session.token, enabled: !!on });
+  };
+  /**
+   * v26bg: Social Media Manager (Instagram). Admins and organizers only; the "smm" edge function checks the role on every call
+   * and answers 401 / 403 itself. Needs the Supabase server: in demo and Google Sheet mode the module is not offered.
+   *   store.smm('smm/me' | 'settings/get' | 'settings/access' | 'settings/access/set', args)
+   */
+  store.smmAvailable = function () { return store.mode === 'supabase'; };
+  store.smm = function (action, args) {
+    if (!store.session) return Promise.resolve({ ok: false, error: 'Please sign in again.' });
+    if (store.mode !== 'supabase') return Promise.resolve({ ok: false, error: 'The Social Media Manager needs the Supabase server. It is not available in demo or Google Sheet mode.', unavailable: true });
+    var body = { action: action, token: store.session.token };
+    Object.keys(args || {}).forEach(function (k) { body[k] = args[k]; });
+    return api(body, 'smm');
   };
   /** Organizer: edit or delete a user (API /user/edit and /user/delete). The server checks the role again. */
   /** Sets or removes the signed-in player's own profile picture (a JPG/PNG data URL, or '' to remove). */

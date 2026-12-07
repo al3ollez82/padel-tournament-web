@@ -807,6 +807,19 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bg — Social Media Manager, phase 2: menu and access control
+
+First step of the Instagram Social Media Manager for @JVT.PAdel.Lovers (plan approved 2026-12-07). Nothing is created or published on Instagram yet; tournaments, leagues, players and sign-in are unchanged.
+- **Who**: admins and organizers only, using the existing `players.role`. Organizers can create, approve and publish content (Ali's choice); Instagram connection, settings and organizer access stay with admins. Players, group organizers, knockout recorders, test, pending and blocked accounts have no access.
+- **Menu**: a new "Social Media Manager" section in the side panel with Dashboard, Campaigns, Media Library, Post Studio, Reel Studio, Stories & Highlights, Approval Centre, Publishing History and Settings (`#/coach/social/...`). Only Settings works now; the other pages say which phase builds them. Hidden in demo and Google Sheet mode.
+- **Access denied**: a player who types a `#/coach/social` address is sent home by the router, and the page itself shows Access denied.
+- **Server**: a new edge function `smm` (`supabase/functions/smm/`) with one permission table. Every action checks the role on every call and answers with real HTTP codes: 401 not signed in, 403 wrong role, 404 unknown action, 422 bad input. The existing `api` function and the rules engine are not changed.
+- **Settings**: admins can switch Social Media Manager access off and on for each organizer. Everyone with access sees the JVT brand colours.
+- New tables `smm_settings` and `smm_access` (migration 43), closed to browsers (RLS, no grants). No existing table is changed.
+- New test `tests/v26bg.test.js` and six server tests in `supabase/tests/api.test.mjs`. The 26bf reminder test now counts only its own tournament, so it no longer fails at certain times of day.
+
+Deploy: in Supabase run `supabase/43_social_media.sql`; run `supabase functions deploy smm --no-verify-jwt`; upload the inner folder to Netlify. Redeploying `api` is optional: only the engine's version number changed.
+
 ## Update 26bf — WhatsApp notifications (UltraMsg)
 
 Automatic WhatsApp messages, sent by the server, for every tournament and league event. Full guide: `docs/WHATSAPP.md`.

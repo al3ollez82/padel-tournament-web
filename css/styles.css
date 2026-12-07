@@ -1388,3 +1388,11 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 /* v26bf: WhatsApp admin page */
 .pill.warn { background: rgba(214, 150, 30, 0.16); color: #c98a1a; }
 .wa-log details summary { cursor: pointer; color: var(--warm, inherit); }
+
+/* v26bg: Social Media Manager. JVT brand red #D92532 and yellow #F5C928 as a small accent only; everything else follows the active theme. */
+.smm-kicker { margin: 0 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #D92532; }
+.smm-nav { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.smm-nav a { white-space: nowrap; }
+.smm-card { border-left: 4px solid #F5C928; }
+.smm-swatch { display: inline-flex; align-items: center; gap: 6px; margin: 4px 12px 4px 0; font-size: 13px; }
+.smm-swatch i { display: inline-block; width: 18px; height: 18px; border-radius: 4px; border: 1px solid rgba(127, 127, 127, .5); }

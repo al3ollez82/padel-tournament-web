@@ -1,7 +1,7 @@
 # CLAUDE.md: JVT Padel Community (read this first)
 
 Padel tournament + league web app (design D layout in black/gold with padel motifs by default; light and other themes selectable; PWA). Vanilla JS, no framework, no bundler, no top-level package.json.
-Current version: `APP_VERSION` in `js/engine.js` (26bf-1 at time of writing; next is 26bg-1).
+Current version: `APP_VERSION` in `js/engine.js` (26bg-1 at time of writing; next is 26bh-1).
 
 ## Golden rules
 1. **Do not change existing behaviour without explicit approval.** Rankings, qualification, draws, scheduling, courts, recorders and tournament settings are production business rules (see `docs/BUSINESS_RULES.md`).
@@ -13,6 +13,7 @@ Current version: `APP_VERSION` in `js/engine.js` (26bf-1 at time of writing; nex
 - `js/engine.js` (~8,100 lines): ALL business logic. Pure functions on a `state` object. `ACTIONS` registry + `runAction(s, ctx, name, args)` is the single write entry point. Roles `O` (organizer) / `P` (player) / `ADMIN`.
 - `js/stats.js` Statistics / Facts numbers (pure, read only), `js/facts.js` its tab.
 - `js/coach.js` organizer UI, `js/player.js` player UI, `js/league.js` leagues, `js/match.js` live scoring, `js/store.js` data layer (demo / sheets / supabase), `js/ui.js` helpers.
+- `supabase/functions/smm/` Social Media Manager edge function (26bg+, admins and organizers only, own permission table, real HTTP 401/403; UI in `js/social.js`, routes `#/coach/social/...`; plan in the project's Claude Doc).
 - `supabase/functions/api/core.js` API (`makeApi`), `index.ts` Deno wiring (Resend mail, Anthropic AI, WhatsApp), `notifications/` WhatsApp NotificationService (providers, templates, event detection; see `docs/WHATSAPP.md`), `supabase/NN_*.sql` migrations.
 - `apps-script/Code.template.gs` legacy Google Sheets backend. `azure-sql/` is on hold.
 - `tests/*.test.js` engine/UI tests, `supabase/tests/` PGlite SQL + API tests, `services/test.mjs`.
@@ -24,12 +25,12 @@ node tools/build-pwa.js          # stamps service-worker.js
 node tools/build-appsscript.js   # Code.template.gs + engine -> apps-script/Code.gs
 node tools/build-edge.js         # engine.js -> supabase/functions/api/engine.generated.js
 for t in tests/*.test.js; do node $t | tail -1; done
-(cd supabase/tests && node run.mjs && node api.test.mjs)   # 174 and 54 expected
+(cd supabase/tests && node run.mjs && node api.test.mjs)   # 174 and 60 expected
 node services/test.mjs                                      # 20 expected
 ```
 ## Release convention (per update)
 Bump `APP_VERSION`; add README "Update <version>" section; new SQL migration goes in the file lists in `supabase/tests/run.mjs` and `api.test.mjs` (one-off/seed scripts 32, 33, 36, 38 are not in the lists); new tournament/player columns need: Apps Script `TABLES`, `core.js` `COLS`, SQL migration, `SCHEMA_VERSION` bump (Apps Script currently '30'); rebuild generated files; zip the inner `padel-tournament-web` folder (`zip -qr padel-tournament-web.zip padel-tournament-web -x "*/node_modules/*"`).
-Deploy: Netlify static upload of the inner folder; Supabase: run new SQL, `supabase functions deploy api`.
+Deploy: Netlify static upload of the inner folder; Supabase: run new SQL, `supabase functions deploy api` (and `supabase functions deploy smm --no-verify-jwt` when `supabase/functions/smm/` changed).
 
 ## Gotchas
 - Teams are ids + playerIds; standings/overall ranking are computed live from match results, never stored.
