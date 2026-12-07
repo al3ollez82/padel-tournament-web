@@ -15,7 +15,8 @@
  * browser (words from the app's facts or typed, fact-checked), highlight names and covers, and a download pack with manual steps.
  * v26bl (phase 7): Approval Centre (#/coach/social/approvals): submit from every studio, approve, reject or request changes with a note,
  * the decision history. Approvals are tied to the content fingerprint, so any change to what would be published cancels them.
- * The pages not built yet say which phase builds them.
+ * v26bm (phase 8): publishing to Instagram through Meta's official API: the admin connects @JVT.PAdel.Lovers in Settings, approved
+ * content gets a "Publish to Instagram" button, and Publishing History (#/coach/social/history) lists every attempt, its link and errors.
  */
 (function () {
   'use strict';
@@ -142,9 +143,35 @@
     }).join('');
     return '<div class="card smm-card"><h2>Organizer access</h2><p class="muted small">Organizers can create, approve and publish content. Switch an organizer off to remove their access. Admins always have access.</p>' + body + '</div>';
   }
+  /** v26bm: the Instagram connection. Admins connect, renew and disconnect; everyone with access sees the status. The token never comes here. */
+  var IG_RESULT = { connected: ['Instagram is connected.', ''], denied: ['The Instagram sign-in was cancelled.', 'bad'], expired: ['That sign-in link expired. Try again.', 'bad'], forbidden: ['Only an admin can connect Instagram.', 'bad'],
+    permissions: ['Instagram did not grant permission to publish. Try again and allow publishing.', 'bad'], setup: ['Instagram publishing is not set up yet.', 'bad'], failed: ['Connecting Instagram failed. See the error below.', 'bad'] };
   function instagramCard() {
-    return '<div class="card smm-card"><h2>Instagram connection</h2><p>Not connected yet. ' + (isAdmin() ? 'Connecting @JVT.PAdel.Lovers through Meta\'s official Instagram API arrives in phase 8.' : 'An admin connects the account.') + '</p></div>';
+    var d = fetchOnce('ig', 'ig/status', {}), q = (UI.route && UI.route.query) || {}, res = IG_RESULT[q.ig];
+    if (d.loading || d.error) return '<div class="card smm-card"><h2>Instagram connection</h2>' + stateBox(d) + '</div>';
+    var g = d.r.instagram || {}, body;
+    if (!g.configured) body = '<p>Not set up yet.' + (isAdmin() ? ' Add these secrets to the smm function: <b>' + esc((g.missing || []).join(', ')) + '</b>. The setup steps are in docs/SOCIAL_INSTAGRAM.md.' : ' An admin sets it up.') + '</p>';
+    else if (g.connected) body = '<p>Connected to <b>@' + esc(g.username) + '</b>' + (g.accountType ? ' (' + esc(String(g.accountType).toLowerCase().replace('_', ' ')) + ' account)' : '') + '. The sign-in lasts until ' + esc(String(g.expiresAt).slice(0, 10)) + ' (' + esc(g.daysLeft) + ' days) and renews itself.</p>' +
+      (isAdmin() ? '<div class="row wrap" style="gap:6px"><button class="btn ghost small" data-act="smm-ig-refresh">Renew now</button><button class="btn ghost small" data-act="smm-ig-disconnect">Disconnect</button></div>' : '');
+    else body = '<p>' + (g.status === 'EXPIRED' ? 'The Instagram sign-in expired.' : 'Not connected.') + (isAdmin() ? '' : ' An admin connects the account.') + '</p>' +
+      (isAdmin() ? '<p class="muted small">Sign in as @JVT.PAdel.Lovers (a Business or Creator account) and allow publishing. Only Meta\'s official Instagram API is used.</p><div><button class="btn" data-act="smm-ig-connect">Connect Instagram</button></div>' : '');
+    return '<div class="card smm-card stack"><h2 style="margin:0">Instagram connection</h2>' + (res ? UI.banner(res[0], res[1]) : '') + body + (g.lastError && isAdmin() ? '<p class="small" style="margin:0;color:#D92532">Last error: ' + esc(g.lastError) + '</p>' : '') + '</div>';
   }
+  A['smm-ig-connect'] = function (el) {
+    el.disabled = true;
+    S.smm('ig/connectUrl', {}).then(function (r) {
+      el.disabled = false;
+      if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not start the Instagram sign-in.', true); return; }
+      sm.igGo = r.url; if (window.location && typeof window.location.assign === 'function') window.location.assign(r.url);
+    });
+  };
+  A['smm-ig-disconnect'] = function () {
+    if (typeof confirm === 'function' && !confirm('Disconnect Instagram? Nothing can be published until an admin connects it again.')) return;
+    S.smm('ig/disconnect', {}).then(function (r) { if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not disconnect.', true); return; } forget('ig'); forget('dash'); UI.toast('Instagram disconnected.'); rerender(); });
+  };
+  A['smm-ig-refresh'] = function () {
+    S.smm('ig/refresh', {}).then(function (r) { if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not renew.', true); return; } forget('ig'); UI.toast('Instagram sign-in renewed.'); rerender(); });
+  };
   C['smm-access'] = function (el) {
     var on = el.checked, id = el.dataset.id;
     el.disabled = true;
@@ -581,7 +608,7 @@
       : (a && a.thumbUrl ? '<img src="' + esc(a.thumbUrl) + '" alt="" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px">' : '<div class="smm-ph">Choose a photo</div>');
     return '<div class="card smm-card" style="max-width:360px"><p class="small" style="margin:0 0 6px"><b>@JVT.PAdel.Lovers</b>' + (p.kind === 'CAROUSEL' && e.items.length > 1 ? ' · 1/' + e.items.length : '') + '</p>' + media +
       '<p class="small" style="white-space:pre-wrap;margin:8px 0 0"><b>JVT.PAdel.Lovers</b> ' + esc(e.caption || '…') + (tags.length ? '\n' + esc(tags.map(function (t) { return '#' + t; }).join(' ')) : '') + '</p>' +
-      '<p class="muted small" style="margin:6px 0 0">Preview only. Nothing is published without approval; publishing to Instagram arrives in phase 8.</p></div>';
+      '<p class="muted small" style="margin:6px 0 0">Preview only. Nothing is published without approval.</p></div>';
   }
   function editorHead(p, page, c) {
     var e = edOf(p);
@@ -947,7 +974,7 @@
       '<b>Stories</b>' + (r.stories.length ? '<ol style="margin:0 0 0 18px;padding:0">' + r.stories.map(function (x) { return '<li>' + link(x) + ' <span class="muted small">' + esc(x.title) + '</span>' + (x.blocked ? ' <span class="small" style="color:#D92532">fact check: needs changes</span>' : '') + (x.stale ? ' <span class="small" style="color:#D92532">words changed: make the picture again</span>' : '') + '</li>'; }).join('') + '</ol>' : '<p class="muted small">No story pictures yet.</p>') +
       '<b>Highlight covers</b>' + (r.highlights.length ? '<ul style="margin:0 0 0 18px;padding:0">' + r.highlights.map(function (x) { return '<li>' + link(x) + ' <span class="muted small">' + esc(x.name) + (x.stories.length ? ': ' + esc(x.stories.join(', ')) : '') + '</span></li>'; }).join('') + '</ul>' : '<p class="muted small">No highlight covers yet.</p>') +
       '<b>Steps in the Instagram app</b><ol style="margin:0 0 0 18px;padding:0">' + r.steps.map(function (t) { return '<li class="small">' + esc(t) + '</li>'; }).join('') + '</ol>' +
-      '<p class="muted small" style="margin:0">Post only approved stories (see the status in each story). Publishing stories directly through Instagram arrives in phase 8.</p></div>';
+      '<p class="muted small" style="margin:0">Approved stories can also be published straight from the story page. Highlights have no Instagram API, so add them in the app with these files.</p></div>';
   }
   A['smm-pack'] = function () { forget('pack'); fetchOnce('pack', 'stories/pack', {}); rerender(); };
   function storiesPage() {
@@ -983,7 +1010,10 @@
     if (!p || p.status === 'ARCHIVED') return '';
     var rv = p.review || {}, ready = p.ready || [], pid = esc(p.id), body;
     if (p.status === 'IN_REVIEW') body = '<p style="margin:0">Waiting for approval in the <a href="' + BASE + '/approvals">Approval Centre</a>. Changing what would be published sends it back to draft.</p>';
-    else if (p.status === 'APPROVED') body = '<p style="margin:0">Approved. Publishing to Instagram arrives in phase 8. Changing what would be published cancels the approval.</p>';
+    else if (p.status === 'APPROVED' || p.status === 'FAILED') body = (p.status === 'FAILED' && p.publish && p.publish.error ? UI.banner('Publishing failed: ' + p.publish.error, 'bad') : '') +
+      '<p style="margin:0">Approved. Changing what would be published cancels the approval.</p>' + publishButton(p);
+    else if (p.status === 'PUBLISHING') { pollPublish(p.id); body = '<div class="loading" role="status">Instagram is processing it. This page checks again every 15 seconds.</div>'; }
+    else if (p.status === 'PUBLISHED') body = '<p style="margin:0">On Instagram since ' + when(p.publishedAt) + '.' + (p.permalink ? ' <a href="' + esc(p.permalink) + '" target="_blank" rel="noopener">View on Instagram</a>' : '') + '</p><p class="muted small" style="margin:0">Published posts are locked. Make a new draft to post something else.</p>';
     else if (['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'].indexOf(p.status) >= 0) {
       body = (ready.length ? '<div class="banner"><b>Before it can be submitted:</b><ul style="margin:4px 0 0 18px;padding:0">' + ready.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div>' : '') +
         '<form class="row wrap" data-form="smmSubmit" data-id="' + pid + '" style="gap:6px;align-items:flex-end"><label class="field" style="flex:1;min-width:180px"><span>Note for the reviewer (optional)</span><input class="input" name="note" maxlength="500"></label>' +
@@ -1039,12 +1069,12 @@
         '<button class="btn ghost" data-act="smm-decide" data-v="reject" data-id="' + pid + '" data-hash="' + hash + '">Reject</button></div>' +
         (own ? '<p class="muted small" style="margin:0">Someone else has to approve your own submission.</p>' : '') + '</div>';
     }).join('');
-    var approved = (d.r.approved || []).map(function (p) { return '<a class="pick" href="' + esc(editLink(p)) + '"><span class="grow"><b>' + esc(p.title) + '</b><br><span class="muted small">' + esc(KIND_POST[p.kind] || p.kind) + (p.campaignTitle ? ' · ' + esc(p.campaignTitle) : '') + '</span></span>' + statusPill(p.status) + '</a>'; }).join('');
+    var approved = (d.r.approved || []).map(function (p) { return '<div class="row wrap" style="gap:8px;align-items:center"><a class="pick grow" href="' + esc(editLink(p)) + '"><span class="grow"><b>' + esc(p.title) + '</b><br><span class="muted small">' + esc(KIND_POST[p.kind] || p.kind) + (p.campaignTitle ? ' · ' + esc(p.campaignTitle) : '') + '</span></span>' + statusPill(p.status) + '</a>' + publishButton(p) + '</div>'; }).join('');
     var hist = h.loading || h.error ? stateBox(h) : ((h.r.items || []).length ? '<div class="stack" style="gap:6px">' + h.r.items.map(function (a) {
       return '<div style="border-bottom:1px solid rgba(127,127,127,.25);padding:4px 0"><p class="small" style="margin:0"><b>' + esc(a.postTitle) + '</b> <span class="muted">' + esc(KIND_POST[a.kind] || a.kind) + '</span></p>' + decisionLine(a) + '</div>';
     }).join('') + '</div>' : '<p class="muted small">No decisions yet.</p>');
     return '<h2 style="margin:0">Waiting for approval</h2>' + (waiting || UI.banner('Nothing is waiting for approval.')) +
-      '<div class="card smm-card stack"><h2 style="margin:0">Approved</h2><p class="muted small" style="margin:0">Publishing to Instagram arrives in phase 8. Any change to an approved draft cancels its approval.</p>' + (approved || '<p class="muted">None yet.</p>') + '</div>' +
+      '<div class="card smm-card stack"><h2 style="margin:0">Approved, ready to publish</h2><p class="muted small" style="margin:0">Any change to an approved draft cancels its approval.</p>' + (approved || '<p class="muted">None yet.</p>') + '</div>' +
       '<div class="card smm-card stack"><h2 style="margin:0">Decision history</h2>' + hist + '</div>';
   }
   /** Settings: may people approve their own submissions (admin decides; everyone sees the rule). */
@@ -1065,6 +1095,49 @@
     });
   };
 
+
+  /* ---------------------------------------------------------------- v26bm: publishing and Publishing History */
+  var PUB = { STARTED: ['Starting', 'gold'], PROCESSING: ['Instagram is processing', 'gold'], PUBLISHED: ['Published', 'ok'], FAILED: ['Failed', 'bad'] };
+  sm.pubPoll = null;
+  function publishButton(p) {
+    if (p.status !== 'APPROVED' && p.status !== 'FAILED') return '';
+    return '<button class="btn" data-act="smm-publish" data-id="' + esc(p.id) + '" data-title="' + esc(p.title) + '">' + (p.status === 'FAILED' ? 'Try publishing again' : 'Publish to Instagram') + '</button>';
+  }
+  function pollPublish(id) {
+    if (sm.pubPoll) return;
+    sm.pubPoll = setTimeout(function () {
+      sm.pubPoll = null;
+      S.smm('publish/status', { id: id }).then(function () { forget('p:' + id); forget('ph'); forget('posts:'); rerender(); });
+    }, 15000);
+  }
+  A['smm-publish'] = function (el) {
+    var id = el.dataset.id;
+    if (typeof confirm === 'function' && !confirm('Publish "' + (el.dataset.title || 'this post') + '" to @JVT.PAdel.Lovers now? It goes live on Instagram straight away.')) return;
+    el.disabled = true;
+    S.smm('publish/now', { id: id }).then(function (r) {
+      el.disabled = false;
+      forget('p:' + id); forget('aq'); forget('ph'); forget('posts:'); forget('dash');
+      if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not publish.', true); rerender(); return; }
+      var st = r.publish && r.publish.status;
+      UI.toast(st === 'PUBLISHED' ? 'Published on Instagram.' : st === 'FAILED' ? 'Instagram refused it: ' + (r.publish.error || 'no details') : 'Instagram is processing it. The page updates when it is live.', st === 'FAILED');
+      rerender();
+    });
+  };
+  function historyPage() {
+    var d = fetchOnce('ph', 'publish/history', {});
+    if (d.loading || d.error) return stateBox(d);
+    var g = d.r.instagram || {}, items = d.r.items || [];
+    var head = '<div class="card smm-card"><p style="margin:0">' + (g.connected ? 'Publishing to <b>@' + esc(g.username) + '</b>.' : g.configured ? 'Instagram is not connected. ' + (isAdmin() ? '<a href="' + BASE + '/settings">Connect it in Settings</a>.' : 'An admin connects it in Settings.') : 'Instagram publishing is not set up yet.') + '</p></div>';
+    var list = items.length ? '<div class="stack">' + items.map(function (l) {
+      var x = PUB[l.status] || [l.status, ''];
+      return '<div class="card smm-card stack" style="gap:4px"><div class="row wrap" style="gap:8px;align-items:center;justify-content:space-between"><b>' + esc(l.postTitle || l.postId) + '</b>' + UI.pill(x[0], x[1]) + '</div>' +
+        '<p class="muted small" style="margin:0">' + esc(KIND_POST[l.kind] || l.kind) + (l.by ? ' · by ' + esc(l.by) : '') + ' · ' + when(l.startedAt) + ' · <a href="' + esc(editLink({ kind: l.kind, id: l.postId })) + '">Open</a></p>' +
+        (l.permalink ? '<p class="small" style="margin:0"><a href="' + esc(l.permalink) + '" target="_blank" rel="noopener">View on Instagram</a></p>' : '') +
+        (l.error ? '<p class="small" style="margin:0;color:#D92532">' + esc(l.error) + '</p>' : '') + '</div>';
+    }).join('') + '</div>' : UI.banner('Nothing has been published yet. Approved content is published from the Approval Centre or its studio page.');
+    return '<h2 style="margin:0">Publishing History</h2>' + head + list;
+  }
+
   /* ---------------------------------------------------------------- the module's single view */
   V.coach_social = function () {
     if (!allowedRole()) return denied();
@@ -1076,7 +1149,7 @@
     if (!sm.me) return '<div class="stack smm">' + head('Social Media Manager') + '<div class="loading" role="status">Loading…</div></div>';
     if (!page) return '<div class="stack smm">' + head('Social Media Manager') + subNav('') + UI.empty('Page not found', 'That Social Media Manager page does not exist.', '<a class="btn" href="' + BASE + '">Dashboard</a>') + '</div>';
     var p = PAGES.filter(function (x) { return x[0] === page; })[0];
-    var body = page === 'settings' ? instagramCard() + brandCard() + logoCard() + musicCard() + approvalRuleCard() + accessCard() : page === 'post' || page === 'reel' ? studioPage(page) : page === 'stories' ? storiesPage() : page === 'approvals' ? approvalsPage() : page === 'dashboard' ? dashboardPage() : page === 'campaigns' ? campaignsPage(UI.route.parts[3] || '') : page === 'media' ? mediaPage() : placeholder(p);
+    var body = page === 'settings' ? instagramCard() + brandCard() + logoCard() + musicCard() + approvalRuleCard() + accessCard() : page === 'post' || page === 'reel' ? studioPage(page) : page === 'stories' ? storiesPage() : page === 'approvals' ? approvalsPage() : page === 'history' ? historyPage() : page === 'dashboard' ? dashboardPage() : page === 'campaigns' ? campaignsPage(UI.route.parts[3] || '') : page === 'media' ? mediaPage() : placeholder(p);
     return '<div class="stack smm">' + head(p[1], page === 'dashboard' ? 'Create Instagram posts, Reels and stories from JVT tournaments, leagues and events. Every item needs approval before it is published.' : '') + subNav(page) + body + '</div>';
   };
 })();
