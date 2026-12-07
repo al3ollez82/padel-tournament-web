@@ -35,6 +35,7 @@
       '<label class="field"><span>Password</span><input class="input" name="password" type="password" autocomplete="current-password" required value="' + (demo && !prefill ? 'padel' : '') + '"></label>' +
       '<button class="btn block" type="submit">Sign in</button>' +
       '<div class="row between small"><a href="#/forgot">Forgot password?</a><a href="#/register">Create an account</a></div></form>' +
+      UI.legalLinks() +
       (demo ? '<div class="card flat demo-note"><p class="muted small"><b>Demo mode.</b> Sample data stays in this browser. Try <code>maya</code> (player), <code>omark</code> (organizer) or <code>admin</code>. Players and the organizer use the password <code>padel</code>; the admin uses <code>admin</code>. Organizers and admins are taken to the organizer dashboard automatically.</p></div>' : '') +
       '</div>';
   };

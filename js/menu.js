@@ -174,6 +174,7 @@
       card('Notifications', 'Get a notification on your phone when a match you are in becomes full, and when its details or result change. Status: <b>' + esc(state) + '</b>.',
         (perm === 'granted' ? '<button class="btn ghost" data-act="notify-test">Send a test</button>' : perm === 'default' ? '<button class="btn" data-act="notify-enable">Turn on notifications</button>' : '')) +
       card('Install the app', 'Add the app to your home screen to open it like any other app.', '<a class="btn ghost" href="#/install">Install App</a>') +
+      card('Privacy and your data', 'How JVT Padel uses your information, and how to ask for it to be deleted.', '<a class="btn ghost" href="/privacy-policy">Privacy Policy</a><a class="btn ghost" href="/data-deletion">Data Deletion</a>') +
       (org ? card('Matches for players', 'Organizers always see Create Match and View Matches. Turn this on to give them to JVT residents too, on the dashboard and in the menu. Non-JVT players never get them.',
         '<label class="row"><span class="switch"><input type="checkbox" data-change="allow-players-create"' + (E.allowPlayersCreateMatch(S.state) ? ' checked' : '') + ' aria-label="Enable Create Match and View Matches for Players"><i></i></span><span class="small">Enable Create Match &amp; View Matches for Players</span></label>') : '') +
       (org ? card('Connection', 'Where the data is stored (organizers only).', '<a class="btn ghost" href="#/connect">Connection</a>') : '') + '</div>';

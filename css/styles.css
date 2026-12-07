@@ -1402,3 +1402,8 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .smm-tile img, .smm-tile video, .smm-ph { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #171717; }
 .smm-ph { display: flex; align-items: center; justify-content: center; color: #F5C928; font-size: .85rem; }
 .smm-tile .btn.small { padding: 4px 8px; }
+
+/* 26bn: links to the public Privacy Policy and Data Deletion pages (sign-in page and Settings) */
+.legal-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; font-size: 0.85rem; }
+.legal-links a { color: var(--warm); }
+.legal-links a:hover { color: var(--accent); }

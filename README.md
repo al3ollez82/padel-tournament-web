@@ -807,6 +807,19 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bn — Privacy Policy and Data Deletion pages
+
+Two public pages for Meta (Facebook/Instagram) App Review. They open without signing in and without JavaScript, so Meta's checker can read them. Tournaments, leagues, players and the Social Media Manager are unchanged.
+- **`/privacy-policy`** (`privacy-policy.html`): Privacy Policy, last updated 7 December 2026, with your text: information collected, use, Instagram permissions, protection, third parties, retention, user rights, contact support@jvtpadel.com.
+- **`/data-deletion`** (`data-deletion.html`): Data Deletion Instructions: how to ask (email support@jvtpadel.com), what is deleted, 30-day processing, revoking Instagram access.
+- Same black and gold look as the app (its theme CSS plus `css/legal.css`), the saved theme (light and the others) applies, responsive, printable. Each page has its own title, meta description, canonical address on jvtpadel.com, and a header and footer linking the two pages.
+- `netlify.toml` serves the clean addresses (with or without a trailing slash); the service worker leaves these pages alone, so the app's offline copy is never replaced by them.
+- Links in the app: under the sign-in form and a new **Privacy and your data** card in Settings.
+- `docs/SOCIAL_INSTAGRAM.md`: where to enter the two addresses in the Meta app.
+- New test `tests/v26bn.test.js`.
+
+Deploy: upload the inner folder to Netlify. No SQL or edge-function change. Then in the Meta app (App settings > Basic) enter `https://jvtpadel.com/privacy-policy` and `https://jvtpadel.com/data-deletion`.
+
 ## Update 26bm — Social Media Manager, phase 8: publishing to Instagram
 
 Approved posts can now be published to @JVT.PAdel.Lovers through Meta's official Instagram API with Instagram Login. Nothing is published automatically and nothing without a matching approval. Tournaments, leagues and players are unchanged.
