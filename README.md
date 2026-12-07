@@ -807,6 +807,20 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bj — Social Media Manager, phase 5: Post Studio and Reel Studio
+
+Drafts of Instagram posts, carousels and Reels. Still nothing is published (approval is phase 7, Instagram phase 8). Tournaments, leagues and players are unchanged.
+- **Post Studio** (`#/coach/social/post`): a photo post (one photo) or a carousel (2 to 10 photos and videos) for a campaign. Pick from the campaign's media, reorder, choose the cover, write the caption, hashtags (up to 30) and alt text, or let the AI write and rewrite them (Content Creator + Quality Controller). Instagram-style preview. Every save runs the code fact check; findings are shown and the draft is marked.
+- **Reel Studio** (`#/coach/social/reel`): the **Reel Director** (Claude) plans a storyboard from the campaign's photos and videos: scenes, lengths, motion, transitions, short on-screen text, music from the library and a closing line. Organizers can ask for changes in plain words or edit the scenes by hand. The server keeps Reels between 15 and 30 seconds (2.5 s JVT end screen included), uses only the campaign's media and only licensed music, and fact-checks the on-screen text.
+- **Rendering**: a new worker (`worker/smm-render/`, Node + FFmpeg) makes 1080x1920, H.264/AAC, 30 fps MP4s with the JVT end screen (logo, closing line, @JVT.PAdel.Lovers) and a cover image, and checks them with ffprobe. It runs on GitHub Actions (workflow *SMM Reel render*) or as a container job, and holds only its own secret: the `smm` function gives it signed links. If the storyboard changes after rendering, the studio says to render again.
+- **Settings**: admins add **licensed music** (title, artist, mood and where the licence comes from) and the **logo** for the end screen. Organizers see the list.
+- Every draft has a content fingerprint of what would be published; phase 7 ties approvals to it so an edit after approval is caught.
+- Server: new `smm` actions `posts/*`, `reel/storyboard`, `reel/render`, `music/*`, `settings/logo/*` and the worker's `worker/claim`, `worker/finish` (worker secret only).
+- New migration 46: tables `smm_posts`, `smm_render_jobs`, `smm_music` (closed to browsers); audio types added to the private bucket. No existing table is changed.
+- New tests: `tests/v26bj.test.js`, six server tests, and `worker/smm-render/test.mjs`, which renders a sample Reel and checks it with ffprobe (CI installs FFmpeg).
+
+Deploy: run `supabase/46_social_posts_reels.sql` (after 45); `supabase secrets set SMM_WORKER_SECRET=<random>`; `supabase functions deploy smm --no-verify-jwt`; set up the worker as described in `worker/smm-render/README.md`; upload the inner folder to Netlify.
+
 ## Update 26bi — Social Media Manager, phase 4: Media Library and AI assistant
 
 Photos, videos and AI help for each campaign. Still nothing is posted to Instagram, and tournaments, leagues, players and the tournament gallery are unchanged.

@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -1356,7 +1356,7 @@ console.log('store.js in Supabase mode');
     const tp = await mk('smm_tester', 'player', 'is_test_player = true'), pend = await mk('smm_pending', 'player', `is_approved = false, approval_status = 'PENDING'`);
     const gorg = await mk('smm_grouporg', 'player');
     await db0.query(`update groups set "organizerId" = $1 where id = (select id from groups order by id limit 1)`, [gorg.id]);      // a group organizer is a player with a scoring job
-    const protectedActions = Object.keys(PERMISSIONS).filter((a) => PERMISSIONS[a] !== 'PUBLIC');
+    const protectedActions = Object.keys(PERMISSIONS).filter((a) => PERMISSIONS[a] !== 'PUBLIC' && PERMISSIONS[a] !== 'WORKER');      // worker actions: worker secret only (tested in v26bj)
 
     await test('v26bg smm: admins and organizers open the module; smm/me says what they may do', async () => {
       const a = await smm.handle({ action: 'smm/me', token: adm }); assert.equal(a.status, 200); assert.equal(a.body.role, 'admin'); assert.equal(a.body.can.manageAccess, true); assert.equal(a.body.pages.length, 9);
@@ -1616,6 +1616,111 @@ console.log('store.js in Supabase mode');
       for (const action of ['media/uploadUrl', 'media/register', 'media/list', 'media/importEvent', 'media/update', 'media/archive', 'ai/facts', 'ai/answer', 'ai/analyse', 'ai/curate', 'ai/caption']) {
         assert.equal((await smm4.handle({ action, token: sp.token, campaignId: cmpT.id, mime: 'image/jpeg', bytes: 10 })).status, 403, action);
       }
+    });
+
+    // ---- v26bj: Post Studio, Reel Studio, music, logo and the render worker
+    const started = [];
+    const smm5 = makeSmmApi({ db, auth, engine: E, storage: fakeStorage, ai: fakeAi, aiPerHour: 100, workerSecret: 'w-secret-123', startWorker: async (id) => { started.push(id); return true; } });
+    const camAssets = async (kind) => (await smm5.handle({ action: 'media/list', token: so.token, campaignId: cmpT.id, kind })).body.items;
+    let post, car, reel;
+    await test('v26bj smm: photo post and carousel drafts: items from the campaign only, limits, cover, fact check on save', async () => {
+      const photos = await camAssets('PHOTO'), videos = await camAssets('VIDEO');
+      const c1 = await smm5.handle({ action: 'posts/create', token: so.token, campaignId: cmpT.id, kind: 'POST' }); assert.equal(c1.status, 200, JSON.stringify(c1.body)); post = c1.body.post;
+      assert.equal(post.status, 'DRAFT'); assert.deepEqual(post.hashtags, ['JVTPadel']); assert.ok(post.contentHash.length === 64);
+      assert.equal((await smm5.handle({ action: 'posts/create', token: so.token, campaignId: cmpT.id, kind: 'STORY' })).status, 422);
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: post.id, fields: { items: [photos[0].id, photos[1].id] } })).status, 422, 'one photo per post');
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: post.id, fields: { items: [videos[0].id] } })).status, 422, 'a post needs a photo');
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: post.id, fields: { items: ['ast_other'] } })).status, 422);
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: post.id, fields: { caption: 'x'.repeat(2201) } })).status, 422);
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: post.id, fields: { hashtags: Array.from({ length: 31 }, (_, i) => 't' + i) } })).status, 422);
+      const u = await smm5.handle({ action: 'posts/update', token: so.token, id: post.id, fields: { items: [photos[0].id], caption: 'Champions crowned 7-5!', hashtags: '#JVTPadel, Padel Life' } });
+      assert.equal(u.status, 200); assert.equal(u.body.post.coverId, photos[0].id); assert.deepEqual(u.body.post.hashtags, ['JVTPadel', 'PadelLife']);
+      assert.equal(u.body.post.blocked, true, 'invented result and score are caught when the organizer types them too');
+      assert.ok(u.body.post.issues.some((i) => i.kind === 'result') && u.body.post.issues.some((i) => i.kind === 'score'));
+      assert.notEqual(u.body.post.contentHash, post.contentHash, 'an edit changes the content fingerprint');
+      const fixed = await smm5.handle({ action: 'posts/update', token: so.token, id: post.id, fields: { caption: 'Registration is open for the SMM Winter Cup!' } });
+      assert.equal(fixed.body.post.blocked, false); assert.deepEqual(fixed.body.post.issues, []);
+      car = (await smm5.handle({ action: 'posts/create', token: so2.token, campaignId: cmpT.id, kind: 'CAROUSEL' })).body.post;
+      const ids = photos.map((x) => x.id).concat(videos.map((x) => x.id));
+      const cu = await smm5.handle({ action: 'posts/update', token: so2.token, id: car.id, fields: { items: ids, coverId: ids[1] } });
+      assert.equal(cu.status, 200); assert.deepEqual(cu.body.post.items, ids); assert.equal(cu.body.post.coverId, ids[1]);
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: car.id, fields: { items: Array(11).fill(ids[0]).map((x, i) => i ? ids[i % ids.length] + '' : x) } })).status, 200, 'duplicates are removed before counting');
+      const l = await smm5.handle({ action: 'posts/list', token: so.token, campaignId: cmpT.id, kinds: ['POST', 'CAROUSEL'] }); assert.equal(l.body.items.length, 2); assert.equal(l.body.items[0].campaignTitle, cmpT.title);
+    });
+    await test('v26bj smm: Generate writes the caption into the draft through the Content Creator and Quality Controller', async () => {
+      script = { CREATOR: () => ({ caption: 'The SMM Winter Cup is coming to JVT!', hashtags: ['JVTPadel', 'padel'], altText: 'Padel court at JVT.', questions: [] }), QC: () => ({ verdict: 'PASS', issues: [] }) };
+      const g = await smm5.handle({ action: 'posts/generate', token: so.token, id: car.id, tone: 'HYPE' }); assert.equal(g.status, 200, JSON.stringify(g.body));
+      assert.equal(g.body.post.caption, 'The SMM Winter Cup is coming to JVT!'); assert.deepEqual(g.body.post.hashtags, ['JVTPadel', 'padel']); assert.equal(g.body.blocked, false);
+      assert.match(aiCalls[aiCalls.length - 2].content[0].text, /carousel post caption/);
+    });
+    await test('v26bj smm: Reel Director storyboard is checked (assets, 15 to 30 s, music from the library); a plain-words change request is passed on', async () => {
+      reel = (await smm5.handle({ action: 'posts/create', token: so.token, campaignId: cmpT.id, kind: 'REEL' })).body.post;
+      const photos = await camAssets('PHOTO'), videos = await camAssets('VIDEO');
+      const jpg = photos.filter((x) => x.source === 'UPLOAD')[0], v = videos[0];
+      script = { DIRECTOR: () => ({ scenes: [{ assetId: jpg.id, start: 0, duration: 2, motion: 'ZOOM_IN', transition: 'FADE', text: 'Winter Cup' }, { assetId: v.id, start: 3, duration: 3, motion: 'NONE', transition: 'CUT', text: '' }, { assetId: 'ast_invented', start: 0, duration: 3, motion: 'NONE', transition: 'CUT', text: '' }], musicId: '', endText: 'See you on court', notes: '' }) };
+      const bad = await smm5.handle({ action: 'reel/storyboard', token: so.token, id: reel.id }); assert.equal(bad.status, 502); assert.match(bad.body.error, /not in this campaign/);
+      script = { DIRECTOR: () => ({ scenes: [{ assetId: jpg.id, start: 0, duration: 2, motion: 'ZOOM_IN', transition: 'FADE', text: 'Winter Cup' }, { assetId: v.id, start: 3, duration: 3, motion: 'NONE', transition: 'CUT', text: '' }], musicId: 'mus_x', endText: 'See you on court', notes: 'Short and punchy.' }) };
+      assert.equal((await smm5.handle({ action: 'reel/storyboard', token: so.token, id: reel.id })).status, 502, 'music must come from the library');
+      script.DIRECTOR = () => ({ scenes: [{ assetId: jpg.id, start: 0, duration: 2, motion: 'ZOOM_IN', transition: 'FADE', text: 'Winter Cup' }, { assetId: v.id, start: 3, duration: 3, motion: 'NONE', transition: 'CUT', text: '' }], musicId: '', endText: 'See you on court', notes: 'Short and punchy.' });
+      const r = await smm5.handle({ action: 'reel/storyboard', token: so.token, id: reel.id, request: 'Make it slower' }); assert.equal(r.status, 200, JSON.stringify(r.body));
+      const sb = r.body.post.storyboard; assert.ok(sb.total >= 15 && sb.total <= 30, 'stretched to at least 15 s: ' + sb.total); assert.equal(sb.scenes[1].start, 3);
+      assert.match(aiCalls[aiCalls.length - 1].content[0].text, /Make it slower/); assert.match(aiCalls[aiCalls.length - 1].content[0].text, /no licensed music yet/);
+      const e = await smm5.handle({ action: 'posts/update', token: so.token, id: reel.id, fields: { storyboard: Object.assign({}, sb, { scenes: sb.scenes.map((x, i) => (i ? x : Object.assign({}, x, { text: 'Champions crowned!' }))) }) } });
+      assert.equal(e.status, 200); assert.equal(e.body.post.blocked, true, 'on-screen text is fact-checked too');
+      assert.equal((await smm5.handle({ action: 'reel/render', token: so.token, id: reel.id })).status, 422, 'a blocked storyboard is not rendered');
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: reel.id, fields: { storyboard: { scenes: [sb.scenes[0]] } } })).status, 422, 'at least two scenes');
+      const back = await smm5.handle({ action: 'posts/update', token: so.token, id: reel.id, fields: { storyboard: sb } }); assert.equal(back.body.post.blocked, false);
+    });
+    await test('v26bj smm: music library and logo are admin-only; organizers can list music', async () => {
+      assert.equal((await smm5.handle({ action: 'music/uploadUrl', token: so.token, mime: 'audio/mpeg', bytes: 1000 })).status, 403);
+      assert.equal((await smm5.handle({ action: 'settings/logo/uploadUrl', token: so.token, mime: 'image/png', bytes: 1000 })).status, 403);
+      const u = await smm5.handle({ action: 'music/uploadUrl', token: adm, mime: 'audio/mpeg', bytes: 3000000 }); assert.equal(u.status, 200);
+      objects.set('social-media/' + u.body.path, { size: 3000000, mime: 'audio/mpeg' });
+      assert.equal((await smm5.handle({ action: 'music/register', token: adm, path: u.body.path, title: 'Rally' })).status, 422, 'a licence note is required');
+      const m = await smm5.handle({ action: 'music/register', token: adm, path: u.body.path, title: 'Rally', artist: 'JVT Band', licence: 'Bought on a stock site, receipt 123', mood: 'energetic', duration: 95 }); assert.equal(m.status, 200);
+      assert.deepEqual((await smm5.handle({ action: 'music/list', token: so.token })).body.items.map((x) => x.title), ['Rally']);
+      const lu = await smm5.handle({ action: 'settings/logo/uploadUrl', token: adm, mime: 'image/png', bytes: 50000 }); assert.equal(lu.status, 200);
+      objects.set('social-media/' + lu.body.path, { size: 50000, mime: 'image/png' });
+      assert.equal((await smm5.handle({ action: 'settings/logo/set', token: adm, path: lu.body.path })).status, 200);
+      const g = await smm5.handle({ action: 'settings/get', token: so.token }); assert.match(g.body.brand.logoUrl, /brand\/logo-/); assert.equal(g.body.brand.logoPath, undefined, 'no storage path to the browser');
+      const sb = (await smm5.handle({ action: 'posts/get', token: so.token, id: reel.id })).body.post.storyboard;
+      const w = await smm5.handle({ action: 'posts/update', token: so.token, id: reel.id, fields: { storyboard: Object.assign({}, sb, { musicId: m.body.track.id }) } }); assert.equal(w.status, 200); assert.equal(w.body.post.musicId, m.body.track.id);
+    });
+    await test('v26bj smm: render queue and worker: secret only, signed links, upload, finish; a second render waits; the video goes stale on edit', async () => {
+      const q = await smm5.handle({ action: 'reel/render', token: so.token, id: reel.id }); assert.equal(q.status, 200, JSON.stringify(q.body)); assert.equal(q.body.started, true); assert.deepEqual(started, [q.body.job.id]);
+      assert.equal((await smm5.handle({ action: 'reel/render', token: so.token, id: reel.id })).status, 409);
+      for (const bad of [{}, { workerSecret: 'nope' }, { token: adm }, { workerSecret: 'w-secret-12' }]) assert.equal((await smm5.handle(Object.assign({ action: 'worker/claim' }, bad))).status, 401);
+      assert.equal((await smm.handle({ action: 'worker/claim', workerSecret: '' })).status, 401, 'no secret configured: the worker actions are closed');
+      const c = await smm5.handle({ action: 'worker/claim', workerSecret: 'w-secret-123', worker: 'test' }); assert.equal(c.status, 200);
+      const job = c.body.job; assert.equal(job.id, q.body.job.id); assert.ok(job.scenes.every((x) => /^https:\/\/store\.test\/sign\//.test(x.url)));
+      assert.match(job.musicUrl, /music\//); assert.match(job.logoUrl, /brand\/logo-/); assert.equal(job.end.handle, '@JVT.PAdel.Lovers'); assert.match(job.upload.videoUrl, /upload\/social-media\/reels\//);
+      assert.equal((await smm5.handle({ action: 'worker/claim', workerSecret: 'w-secret-123' })).body.job, null, 'nothing else waiting');
+      let g = await smm5.handle({ action: 'posts/get', token: so.token, id: reel.id }); assert.equal(g.body.post.job.status, 'RUNNING');
+      const fin0 = await smm5.handle({ action: 'worker/finish', workerSecret: 'w-secret-123', jobId: job.id, ok: true, log: 'done' }); assert.equal(fin0.body.status, 'FAILED', 'claimed success without files');
+      const r2 = await smm5.handle({ action: 'reel/render', token: so.token, id: reel.id }); assert.equal(r2.status, 200);
+      const job2 = (await smm5.handle({ action: 'worker/claim', workerSecret: 'w-secret-123' })).body.job;
+      const base = job2.upload.videoUrl.replace(/^https:\/\/store\.test\/upload\/social-media\//, '').replace(/\?.*$/, '').replace(/\.mp4$/, '');
+      objects.set('social-media/' + base + '.mp4', { size: 4000000, mime: 'video/mp4' }); objects.set('social-media/' + base + '.jpg', { size: 90000, mime: 'image/jpeg' });
+      const fin = await smm5.handle({ action: 'worker/finish', workerSecret: 'w-secret-123', jobId: job2.id, ok: true, log: 'Rendered 1080x1920', duration: 19.5 }); assert.equal(fin.body.status, 'DONE');
+      g = await smm5.handle({ action: 'posts/get', token: so.token, id: reel.id });
+      assert.equal(g.body.post.job.status, 'DONE'); assert.match(g.body.post.videoUrl, /\.mp4\?exp=/); assert.match(g.body.post.videoCoverUrl, /\.jpg\?exp=/); assert.equal(g.body.post.videoStale, false);
+      const h0 = g.body.post.contentHash, sb = g.body.post.storyboard;
+      const e = await smm5.handle({ action: 'posts/update', token: so.token, id: reel.id, fields: { storyboard: Object.assign({}, sb, { endText: 'Book your court' }) } });
+      assert.equal(e.body.post.videoStale, true, 'the storyboard changed after rendering');
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: reel.id, fields: { caption: 'New caption' } })).body.post.contentHash !== h0, true);
+    });
+    await test('v26bj smm: archive, 403 for players on every new action, closed tables, nothing published', async () => {
+      assert.equal((await smm5.handle({ action: 'posts/archive', token: so.token, id: post.id, archived: true })).status, 200);
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: post.id, fields: { caption: 'x' } })).status, 422);
+      assert.ok((await smm5.handle({ action: 'posts/list', token: so.token, archived: true })).body.items.some((x) => x.id === post.id));
+      for (const action of ['posts/list', 'posts/get', 'posts/create', 'posts/update', 'posts/archive', 'posts/generate', 'reel/storyboard', 'reel/render', 'music/list', 'music/uploadUrl', 'music/register', 'music/archive', 'settings/logo/uploadUrl', 'settings/logo/set']) {
+        assert.equal((await smm5.handle({ action, token: sp.token, id: reel.id, campaignId: cmpT.id })).status, 403, action);
+      }
+      for (const t of ['smm_posts', 'smm_render_jobs', 'smm_music']) {
+        assert.equal((await rows(`select relrowsecurity r from pg_class where relname = $1`, [t]))[0].r, true, t);
+        assert.equal((await rows(`select count(*)::int c from information_schema.role_table_grants where table_name = $1 and grantee in ('anon', 'authenticated')`, [t]))[0].c, 0, t);
+      }
+      assert.ok((await rows(`select status from smm_posts`)).every((r) => r.status === 'DRAFT' || r.status === 'ARCHIVED'), 'drafts only');
     });
   }
   console.log(`\n${passed} tests passed in total`);
