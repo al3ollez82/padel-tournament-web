@@ -27,6 +27,7 @@
     racket: '<ellipse cx="10" cy="9" rx="6.3" ry="6.8"/><path d="M14.4 14.1l2.3 2.4M16.2 16l4.3 4.6" /><path d="M7.5 6.5h.01M10 6h.01M12.5 6.5h.01M7 9h.01M9.5 9h.01M12 9h.01M14.5 9h.01M8 11.5h.01M10.5 11.5h.01M13 11.5h.01" stroke-width="2.2"/>',
     podium: '<path d="M2.5 21h19M4 21v-6h5v6M9 21V10h6v11M15 21v-4h5v4"/><path d="M12 3l1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2L8.8 5.3 11 5z"/>',
     board: '<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M12 8v8"/><path d="M6.5 9.5h2.5v5H6.5zM15 9.5h2.5v5H15z"/>',
+    wa: '<path d="M3.5 20.5l1.3-4.1A8.5 8.5 0 1 1 8 19.6z"/><path d="M9 8.5c0 3.2 2.3 6 5.6 6.6l1.1-1.3-2-1-.8.8a4.4 4.4 0 0 1-2.4-2.4l.8-.8-1-2L9 8.5z"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0M17 4a3.5 3.5 0 0 1 0 7M22 20a6 6 0 0 0-4-5.6"/>'
   };
   function badge(n) { return n ? '<span class="badge">' + n + '</span>' : ''; }
@@ -47,7 +48,7 @@
     ];
     var main = all.filter(function (x) { return nav[x[5]] !== false; });
     var more = org ?
-      [['#/live', 'Live', 'clock', c0 === 'live'], ['#/rankings', 'Rankings', 'league', c0 === 'rankings'], ['#/coach/alerts', 'Organizer alerts', 'bell', cur[1] === 'alerts', badge(orgAlerts)], ['#/alerts', 'My alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/coach/registrations', 'Registrations', 'user', cur[1] === 'registrations', badge(E.registrationStats(s).pending)], ['#/coach/players', 'Players', 'user', cur[1] === 'players'], ['#/coach/organizers', 'Organizers', 'user', cur[1] === 'organizers'], ['#/games', 'My games', 'list', c0 === 'games']] :
+      [['#/live', 'Live', 'clock', c0 === 'live'], ['#/rankings', 'Rankings', 'league', c0 === 'rankings'], ['#/coach/alerts', 'Organizer alerts', 'bell', cur[1] === 'alerts', badge(orgAlerts)], ['#/alerts', 'My alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/coach/registrations', 'Registrations', 'user', cur[1] === 'registrations', badge(E.registrationStats(s).pending)], ['#/coach/players', 'Players', 'user', cur[1] === 'players'], ['#/coach/organizers', 'Organizers', 'user', cur[1] === 'organizers'], ['#/games', 'My games', 'list', c0 === 'games']].concat(S.role() === 'admin' ? [['#/coach/whatsapp', 'WhatsApp', 'wa', cur[1] === 'whatsapp']] : []) :
       [['#/alerts', 'Alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/requests', 'Partner requests', 'user', c0 === 'requests', badge(E.requestTabs(s, id).reduce(function (n, x) { return n + x.pending; }, 0))], ['#/games', 'My games', 'list', c0 === 'games'], ['#/players', 'Players', 'user', c0 === 'players']];
     more = more.filter(function (x) { return x[2] === 'bell' ? nav.alerts : (x[1] === 'Players' ? nav.players !== false || org : (x[1] === 'My games' ? nav.games : true)); });
     return { main: main, more: more, settings: ['#/settings', 'Settings', 'gear', ['settings', 'themes', 'install', 'connect'].indexOf(c0) >= 0] };

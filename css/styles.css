@@ -1384,3 +1384,7 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .admin-mark svg { display: block; }
 @media (prefers-reduced-motion: no-preference) { .admin-mark .adm-shine { animation: adm-shine 2.4s ease-in-out infinite; } }
 @keyframes adm-shine { 0%, 60%, 100% { opacity: .2; } 75% { opacity: 1; } }
+
+/* v26bf: WhatsApp admin page */
+.pill.warn { background: rgba(214, 150, 30, 0.16); color: #c98a1a; }
+.wa-log details summary { cursor: pointer; color: var(--warm, inherit); }

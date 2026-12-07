@@ -1055,7 +1055,7 @@
       '<form class="card stack-s" data-form="profileEmail"><label class="field"><span>Email (used to send you a new password if you forget it)</span><input class="input" name="email" type="email" inputmode="email" autocomplete="email" required value="' + esc(me.email || '') + '" placeholder="name@gmail.com"></label><button class="btn" type="submit">Save email</button></form>' +
       '<form class="card stack-s" data-form="changePassword"><h3>Change password</h3><label class="field"><span>Current password</span><input class="input" name="oldPassword" type="password" autocomplete="current-password" required></label>' +
       '<label class="field"><span>New password</span><input class="input" name="newPassword" type="password" autocomplete="new-password" minlength="6" required></label><button class="btn" type="submit">Change password</button></form>' +
-      myPartnerCards(s, id) +
+      myPartnerCards(s, id) + (UI.whatsappPrefCard ? UI.whatsappPrefCard() : '') +
       '<form class="card" data-form="profilePhoto">' + UI.imagePicker('photoUrl', me.photoUrl || '', 'Profile picture', 'JPG or PNG. Shown in your profile and in player lists.', 'round') + '<button class="btn" type="submit">Save picture</button></form>' +
       UI.sectionHead('Achievements') + achievementTiles(E.achievementsFor(s, id)) +
       UI.sectionHead('Career statistics') + tiles(E.careerStatsFor(s, id)) +

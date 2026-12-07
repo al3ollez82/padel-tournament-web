@@ -395,6 +395,29 @@
     if (store.mode !== 'supabase') return Promise.resolve({ ok: false, error: 'The AI planner needs the Supabase server. It is not available in demo or Google Sheet mode.' });
     return api({ action: 'ai/plan', token: store.session.token, tid: tid, kind: kind, prompt: prompt });
   };
+  /**
+   * v26bf: WhatsApp notifications. Only the Supabase server sends WhatsApp messages (the UltraMsg keys live there, never here).
+   *   store.whatsapp('status' | 'settings' | 'test' | 'logs' | 'failed' | 'audit' | 'retry' | 'process' | 'tick', args)  admin only (checked on the server)
+   *   store.whatsappPref() / store.setWhatsappPref(on)   the signed-in player's own switch
+   */
+  var WA_OFF = 'WhatsApp notifications need the Supabase server. They are not available in demo or Google Sheet mode.';
+  store.whatsapp = function (what, args) {
+    if (!store.session) return Promise.resolve({ ok: false, error: 'Please sign in again.' });
+    if (store.mode !== 'supabase') return Promise.resolve({ ok: false, error: WA_OFF, unavailable: true });
+    var body = { action: 'whatsapp/' + what, token: store.session.token };
+    Object.keys(args || {}).forEach(function (k) { body[k] = args[k]; });
+    return api(body);
+  };
+  store.whatsappPref = function () {
+    if (!store.session) return Promise.resolve({ ok: false, error: 'Please sign in again.' });
+    if (store.mode !== 'supabase') return Promise.resolve({ ok: false, error: WA_OFF, unavailable: true });
+    return api({ action: 'whatsapp/prefs', token: store.session.token });
+  };
+  store.setWhatsappPref = function (on) {
+    if (!store.session) return Promise.resolve({ ok: false, error: 'Please sign in again.' });
+    if (store.mode !== 'supabase') return Promise.resolve({ ok: false, error: WA_OFF, unavailable: true });
+    return api({ action: 'whatsapp/prefs/set', token: store.session.token, enabled: !!on });
+  };
   /** Organizer: edit or delete a user (API /user/edit and /user/delete). The server checks the role again. */
   /** Sets or removes the signed-in player's own profile picture (a JPG/PNG data URL, or '' to remove). */
   store.setProfilePhoto = function (dataUrl) { return store.act('setProfilePhoto', { photoUrl: dataUrl || '' }); };

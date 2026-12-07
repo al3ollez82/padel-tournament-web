@@ -807,6 +807,19 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bf — WhatsApp notifications (UltraMsg)
+
+Automatic WhatsApp messages, sent by the server, for every tournament and league event. Full guide: `docs/WHATSAPP.md`.
+- **NotificationService** (`supabase/functions/api/notifications/`) with `sendRegistrationConfirmation`, `sendPartnerInvitation`, `sendPartnerAccepted`, `sendDrawReleased`, `sendMatchReminder`, `sendAttendanceConfirmation`, `sendResultsNotification`, `sendWinnerNotification`. Business logic never talks to UltraMsg: the provider is a plug-in (UltraMsg now, Meta WhatsApp Cloud API ready, a mock for tests and dry runs).
+- **Triggered automatically** after every server action by comparing the data before and after it, so registrations, partner requests, draws, league days, attendance answers, scores, champions and league podiums all send messages. No engine rule changed.
+- **Queue with retry**: 5 attempts with back-off (1, 5, 15, 60, 180 minutes), final errors stop at once, never sent twice. **History** in `notification_queue`, **append-only audit** in `notification_audit` (phone numbers masked).
+- **Admin page** (admins only, More > WhatsApp): Connection status, Send test message, Notification logs (filter by status), Failed messages (retry one or all), Audit log, on/off switch per event, reminder lead time. Sending starts **switched off**.
+- **Profile**: every player can switch their own WhatsApp messages off.
+- Test tournaments, test players and guests are never messaged. Secrets live only in Supabase function secrets.
+- New tests: `tests/v26bf.test.js`, the v26bf part of `supabase/tests/api.test.mjs` and the WhatsApp checks in `supabase/tests/run.mjs` (mock provider only, nothing is ever sent).
+
+Deploy: upload the inner folder to Netlify. Run `supabase/42_whatsapp_notifications.sql`. Set the secrets `ULTRAMSG_INSTANCE_ID`, `ULTRAMSG_TOKEN`, `WHATSAPP_CRON_SECRET` (and optionally `APP_URL`), then `supabase functions deploy api`. Optional: the 5-minute pg_cron schedule in `docs/WHATSAPP.md` for reminders and retries.
+
 ## Update 26be — Admins play, league steps, statistics explained
 
 In Ali's priority order:
