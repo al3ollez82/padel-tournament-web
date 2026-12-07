@@ -1396,3 +1396,9 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .smm-card { border-left: 4px solid #F5C928; }
 .smm-swatch { display: inline-flex; align-items: center; gap: 6px; margin: 4px 12px 4px 0; font-size: 13px; }
 .smm-swatch i { display: inline-block; width: 18px; height: 18px; border-radius: 4px; border: 1px solid rgba(127, 127, 127, .5); }
+/* v26bi: Social Media Manager media grid */
+.smm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.smm-tile { border: 1px solid rgba(127, 127, 127, .3); border-radius: 10px; padding: 6px; min-width: 0; overflow-wrap: anywhere; }
+.smm-tile img, .smm-tile video, .smm-ph { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #171717; }
+.smm-ph { display: flex; align-items: center; justify-content: center; color: #F5C928; font-size: .85rem; }
+.smm-tile .btn.small { padding: 4px 8px; }

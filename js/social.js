@@ -6,6 +6,8 @@
  * address, and the "smm" edge function checks the role again on every call (HTTP 403 for anyone else).
  * Needs the Supabase server: in demo and Google Sheet mode the section is not offered.
  * v26bh (phase 3): Dashboard and Campaigns (#/coach/social/campaigns, /campaigns/new, /campaigns/<id>).
+ * v26bi (phase 4): Media Library (#/coach/social/media) with direct uploads into the private bucket, and on every campaign page
+ * its media plus the AI assistant (facts, questions for the organizer, Event Analyst, Photo Curator, Content Creator + Quality Controller).
  * The pages not built yet say which phase builds them.
  */
 (function () {
@@ -16,7 +18,7 @@
   var PAGES = [
     ['dashboard', 'Dashboard', 3, 'Items waiting for approval, recent posts, the Instagram connection and today\'s publishing quota.'],
     ['campaigns', 'Campaigns', 3, 'A folder of work for one tournament, league, league day, training session or community event.'],
-    ['media', 'Media Library', 4, 'Upload photos and videos, and pick existing tournament and league pictures.'],
+    ['media', 'Media Library', 4, 'Upload photos and videos, and pick existing tournament and league pictures.'],      // v26bi
     ['post', 'Post Studio', 5, 'Single-photo and carousel posts: pick photos, captions and hashtags, preview, edit and regenerate.'],
     ['reel', 'Reel Studio', 5, 'Automatic 1080x1920 Reels with storyboard, titles, music and JVT branding, previewed before approval.'],
     ['stories', 'Stories & Highlights', 6, 'Announcements, results, winners, league updates, training stories, recaps and highlight covers.'],
@@ -46,7 +48,7 @@
       UI.render(true);
     });
   }
-  UI.socialReset = function () { sm.me = null; sm.meFor = ''; sm.denied = false; sm.meError = ''; sm.access = null; sm.brand = null; sm.data = {}; sm.draft = null; };
+  UI.socialReset = function () { sm.me = null; sm.meFor = ''; sm.denied = false; sm.meError = ''; sm.access = null; sm.brand = null; sm.data = {}; sm.draft = null; sm.up = null; sm.editAsset = ''; sm.ai = {}; };
 
   /* ---------------------------------------------------------------- v26bh: cached server reads, one per key */
   sm.data = {};
@@ -159,7 +161,8 @@
     var d = fetchOnce('dash', 'dashboard');
     if (d.loading || d.error) return stateBox(d);
     var r = d.r || {}, c = r.campaigns || { active: 0, archived: 0, byKind: {} }, by = c.byKind || {};
-    var tiles = [['Active campaigns', c.active || 0], ['Waiting for approval', (r.approvals || {}).waiting || 0], ['Instagram', (r.instagram || {}).connected ? 'Connected' : 'Not connected']];
+    var m = r.media || {};
+    var tiles = [['Active campaigns', c.active || 0], ['Photos and videos', (m.photos || 0) + (m.videos || 0)], ['Waiting for approval', (r.approvals || {}).waiting || 0], ['Instagram', (r.instagram || {}).connected ? 'Connected' : 'Not connected'], ['AI assistant', (r.ai || {}).on ? 'On' : 'Off']];
     return '<div class="row wrap">' + tiles.map(function (t) { return '<div class="card smm-card" style="flex:1;min-width:160px"><p class="muted small" style="margin:0">' + esc(t[0]) + '</p><p style="font-size:1.6rem;font-weight:700;margin:4px 0 0">' + esc(t[1]) + '</p></div>'; }).join('') + '</div>' +
       '<div class="card smm-card"><div class="row wrap" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Recent campaigns</h2><a class="btn small" href="' + BASE + '/campaigns/new">New campaign</a></div>' +
       ((r.recent || []).length ? '<div class="stack" style="margin-top:8px">' + r.recent.map(campaignRow).join('') + '</div>' : UI.banner('No campaigns yet. Start one for a tournament, a league or an event.')) +
@@ -227,7 +230,7 @@
     var call = editing ? S.smm('campaigns/update', { id: dr.id, fields: fields }) : S.smm('campaigns/create', { fields: fields });
     return call.then(function (r) {
       if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not save.', true); return; }
-      sm.draft = null; forget('list:'); forget('dash'); forget('c:');
+      sm.draft = null; forget('list:'); forget('dash'); forget('c:'); forget('facts:');
       UI.toast(editing ? 'Campaign saved.' : 'Campaign created.');
       UI.go(BASE + '/campaigns/' + encodeURIComponent(r.campaign.id));
     });
@@ -246,7 +249,7 @@
       (c.notes ? '<p style="white-space:pre-wrap">' + esc(c.notes) + '</p>' : '') +
       '<div class="row wrap"><a class="btn ghost" href="' + esc(BASE + '/campaigns/' + encodeURIComponent(c.id) + '?edit=1') + '">Edit</a>' +
       '<button class="btn ghost" data-act="smm-archive" data-id="' + esc(c.id) + '" data-v="' + (c.status === 'ARCHIVED' ? 'restore' : 'archive') + '">' + (c.status === 'ARCHIVED' ? 'Restore' : 'Archive') + '</button></div></div>' +
-      '<div class="card smm-card"><h2>Media and content</h2><p class="muted">Photos, videos, posts, Reels and stories for this campaign arrive with the Media Library (phase 4) and the studios (phase 5).</p></div>';
+      campaignMedia(c) + aiPanel(c);
   }
   A['smm-archive'] = function (el) {
     var archived = el.dataset.v === 'archive', id = el.dataset.id;
@@ -257,6 +260,221 @@
       if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not save.', true); return; }
       forget('list:'); forget('dash'); forget('c:');
       UI.toast(archived ? 'Campaign archived.' : 'Campaign restored.'); UI.render(true);
+    });
+  };
+
+
+  /* ---------------------------------------------------------------- v26bi: Media Library */
+  var ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime';
+  var USE_LABEL = { COVER: 'Best cover', CAROUSEL: 'Carousel', STORY: 'Story', SKIP: 'Skip' };
+  sm.up = null; sm.editAsset = ''; sm.ai = {};
+  function mb(n) { return n ? (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB' : ''; }
+  function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+  /** Reads a picture or the first second of a video into a canvas: a JPEG thumbnail (480 px), its size, and a 64-bit dHash fingerprint. */
+  function frameOf(file) {
+    return new Promise(function (resolve) {
+      var done = false, finish = function (src, w, h, dur) {
+        if (done) return; done = true;
+        if (!src) return resolve({});
+        try {
+          var k = Math.min(1, 480 / Math.max(w, h)), c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+          c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+          var g = document.createElement('canvas'); g.width = 9; g.height = 8;
+          var gx = g.getContext('2d'); gx.drawImage(src, 0, 0, 9, 8);
+          var px = gx.getImageData(0, 0, 9, 8).data, bits = '';
+          for (var y = 0; y < 8; y++) for (var x = 0; x < 8; x++) {
+            var i = (y * 9 + x) * 4, j = i + 4;
+            bits += (px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11) > (px[j] * 0.3 + px[j + 1] * 0.59 + px[j + 2] * 0.11) ? '1' : '0';
+          }
+          var dh = ''; for (var b = 0; b < 64; b += 4) dh += parseInt(bits.slice(b, b + 4), 2).toString(16);
+          c.toBlob(function (blob) { resolve({ thumb: blob, width: w, height: h, duration: dur || 0, dhash: dh }); }, 'image/jpeg', 0.8);
+        } catch (e) { resolve({ width: w, height: h, duration: dur || 0 }); }
+      };
+      setTimeout(function () { finish(null); }, 15000);
+      if (/^video\//.test(file.type)) {
+        var v = document.createElement('video'), url = URL.createObjectURL(file);
+        v.muted = true; v.preload = 'metadata'; v.playsInline = true;
+        v.onloadedmetadata = function () { v.currentTime = Math.min(1, (v.duration || 0) / 2); };
+        v.onseeked = function () { finish(v, v.videoWidth, v.videoHeight, v.duration); URL.revokeObjectURL(url); };
+        v.onerror = function () { finish(null); URL.revokeObjectURL(url); };
+        v.src = url;
+      } else if (window.createImageBitmap) {
+        createImageBitmap(file).then(function (bm) { finish(bm, bm.width, bm.height); }, function () { finish(null); });     // HEIC: only Safari can read it; the file is still kept
+      } else finish(null);
+    });
+  }
+  function put(url, body, type) { return fetch(url, { method: 'PUT', headers: { 'Content-Type': type, 'x-upsert': 'false' }, body: body }).then(function (r) { if (!r.ok) throw new Error('Upload failed (' + r.status + ').'); }); }
+  /** Uploads files one by one: fingerprint and thumbnail in the browser, signed upload link from the server, file straight into the private bucket, then register. */
+  function uploadFiles(list, campaignId) {
+    var files = Array.prototype.slice.call(list || []);
+    if (!files.length || (sm.up && sm.up.busy)) return;
+    sm.up = { busy: true, total: files.length, done: 0, current: '', notes: [] };
+    var note = function (t, bad) { sm.up.notes.push([t, !!bad]); };
+    var next = function (i) {
+      if (i >= files.length) { sm.up.busy = false; sm.up.current = ''; forget('media:'); forget('dash'); rerender(); return; }
+      var f = files[i]; sm.up.current = f.name; rerender();
+      var info = {};
+      Promise.all([f.arrayBuffer().then(function (b) { return crypto.subtle.digest('SHA-256', b); }), frameOf(f)]).then(function (r) {
+        info = r[1]; info.sha256 = hex(r[0]);
+        return S.smm('media/uploadUrl', { mime: f.type, bytes: f.size });
+      }).then(function (u) {
+        if (!u || !u.ok) throw new Error((u && u.error) || 'Could not start the upload.');
+        return put(u.uploadUrl, f, f.type).then(function () { return info.thumb ? put(u.thumbUploadUrl, info.thumb, 'image/jpeg').then(function () { return true; }, function () { return false; }) : false; })
+          .then(function (thumb) { return S.smm('media/register', { path: u.path, thumb: thumb, campaignId: campaignId || '', sha256: info.sha256, dhash: info.dhash || '', width: info.width || 0, height: info.height || 0, duration: info.duration || 0, title: f.name.replace(/\.[^.]+$/, '').slice(0, 120) }); });
+      }).then(function (r) {
+        if (r && r.ok) { note(f.name + ': added.' + (r.similar && r.similar.length ? ' It looks like ' + r.similar.map(function (x) { return '"' + (x.title || 'another file') + '"'; }).join(', ') + '.' : '')); }
+        else note(f.name + ': ' + ((r && r.error) || 'not added.'), true);
+      }).catch(function (e) { note(f.name + ': ' + ((e && e.message) || 'not added.'), true); })
+        .then(function () { sm.up.done++; next(i + 1); });
+    };
+    next(0);
+  }
+  C['smm-files'] = function (el) {
+    var cid = el.dataset.cid || ((document.querySelector('[data-smm-upcid]') || {}).value || '');
+    uploadFiles(el.files, cid); el.value = '';
+  };
+  function uploadBox(cid, withPicker) {
+    var picker = '';
+    if (withPicker) {
+      var cl = fetchOnce('list:picker', 'campaigns/list', { status: 'ACTIVE' });
+      picker = '<label class="field" style="flex:1;min-width:180px"><span>Add to campaign</span><select class="input" data-smm-upcid>' + UI.options([['', 'No campaign yet']].concat(((cl.r || {}).items || []).map(function (c) { return [c.id, c.title]; })), (UI.route.query || {}).campaign || '') + '</select></label>';
+    }
+    var up = sm.up, prog = up ? '<div class="stack" style="gap:4px" role="status">' + (up.busy ? '<p class="small">Uploading ' + esc(up.done + 1) + ' of ' + esc(up.total) + ': ' + esc(up.current) + '…</p>' : '') +
+      up.notes.slice(-8).map(function (n) { return '<p class="small" style="margin:0' + (n[1] ? ';color:#D92532' : '') + '">' + esc(n[0]) + '</p>'; }).join('') + '</div>' : '';
+    return '<div class="card smm-card stack"><div class="row wrap" style="align-items:flex-end;gap:8px">' + picker +
+      '<label class="btn"' + (up && up.busy ? ' aria-disabled="true"' : '') + '>Upload photos or videos<input type="file" multiple accept="' + ACCEPT + '" data-change="smm-files"' + (cid ? ' data-cid="' + esc(cid) + '"' : '') + ' style="display:none"' + (up && up.busy ? ' disabled' : '') + '></label></div>' +
+      '<p class="muted small" style="margin:0">JPG, PNG, WebP or HEIC photos up to 25 MB; MP4 or MOV videos up to 100 MB. Files are private to the Social Media Manager. Exact copies are refused; look-alikes are flagged.</p>' + prog + '</div>';
+  }
+  function tile(a) {
+    var pic = a.thumbUrl ? '<img src="' + esc(a.thumbUrl) + '" alt="' + esc(a.title || 'Photo') + '" loading="lazy">' : '<div class="smm-ph">' + (a.kind === 'VIDEO' ? '▶ Video' : 'No preview') + '</div>';
+    var meta = [a.kind === 'VIDEO' && a.duration ? Math.round(a.duration) + ' s' : '', a.width ? a.width + '×' + a.height : '', mb(a.bytes), a.source === 'UPLOAD' ? '' : 'Linked event picture'].filter(Boolean).join(' · ');
+    var ai = a.aiScore != null ? '<p class="small" style="margin:2px 0"><b>AI ' + esc(a.aiScore.toFixed(1)) + '/10</b>' + (a.aiUse ? ' · ' + esc(USE_LABEL[a.aiUse] || a.aiUse) : '') + (a.aiNotes ? '<br><span class="muted">' + esc(a.aiNotes) + '</span>' : '') + '</p>' : '';
+    var edit = sm.editAsset === a.id ? editForm(a) : '<div class="row wrap" style="gap:4px"><button class="btn ghost small" data-act="smm-asset-edit" data-id="' + esc(a.id) + '">Edit</button>' +
+      '<button class="btn ghost small" data-act="smm-asset-archive" data-id="' + esc(a.id) + '" data-v="' + (a.archived ? 'restore' : 'archive') + '">' + (a.archived ? 'Restore' : 'Archive') + '</button>' +
+      (a.url ? '<a class="btn ghost small" href="' + esc(a.url) + '" target="_blank" rel="noopener">Open</a>' : '') + '</div>';
+    return '<div class="smm-tile">' + (a.kind === 'VIDEO' && a.url && !a.thumbUrl ? '<video src="' + esc(a.url) + '" preload="metadata" muted playsinline controls></video>' : pic) +
+      '<p style="margin:4px 0 0"><b>' + esc(a.title || 'Untitled') + '</b></p><p class="muted small" style="margin:0">' + esc(meta) + '</p>' +
+      (a.tags.length ? '<p class="small" style="margin:2px 0">' + a.tags.map(function (t) { return '#' + esc(t); }).join(' ') + '</p>' : '') + ai + edit + '</div>';
+  }
+  function editForm(a) {
+    var cl = fetchOnce('list:picker', 'campaigns/list', { status: 'ACTIVE' });
+    return '<form class="stack" style="gap:4px" data-form="smmAsset" data-id="' + esc(a.id) + '">' +
+      '<input class="input" name="title" maxlength="120" value="' + esc(a.title) + '" aria-label="Title" placeholder="Title">' +
+      '<input class="input" name="tags" value="' + esc(a.tags.join(', ')) + '" aria-label="Tags" placeholder="Tags, comma separated">' +
+      '<select class="input" name="campaignId" aria-label="Campaign">' + UI.options([['', 'No campaign']].concat(((cl.r || {}).items || []).map(function (c) { return [c.id, c.title]; })), a.campaignId) + '</select>' +
+      '<div class="row" style="gap:4px"><button class="btn small" type="submit">Save</button><button class="btn ghost small" type="button" data-act="smm-asset-edit" data-id="">Cancel</button></div></form>';
+  }
+  A['smm-asset-edit'] = function (el) { sm.editAsset = el.dataset.id || ''; UI.render(true); };
+  F.smmAsset = function (form, d) {
+    return S.smm('media/update', { id: form.dataset.id, fields: { title: d.title || '', tags: d.tags || '', campaignId: d.campaignId || '' } }).then(function (r) {
+      if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not save.', true); return; }
+      sm.editAsset = ''; forget('media:'); UI.toast('Saved.'); UI.render(true);
+    });
+  };
+  A['smm-asset-archive'] = function (el) {
+    var archived = el.dataset.v === 'archive'; el.disabled = true;
+    S.smm('media/archive', { id: el.dataset.id, archived: archived }).then(function (r) {
+      el.disabled = false;
+      if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not save.', true); return; }
+      forget('media:'); forget('dash'); UI.toast(archived ? 'Archived.' : 'Restored.'); UI.render(true);
+    });
+  };
+  A['smm-import'] = function (el) {
+    el.disabled = true;
+    S.smm('media/importEvent', { campaignId: el.dataset.id }).then(function (r) {
+      el.disabled = false;
+      if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not import.', true); return; }
+      forget('media:'); UI.toast(r.added ? r.added + ' event picture' + (r.added === 1 ? '' : 's') + ' added.' : 'No new event pictures.'); UI.render(true);
+    });
+  };
+  function grid(d) {
+    if (d.loading || d.error) return stateBox(d);
+    var items = d.r.items || [];
+    return items.length ? '<div class="smm-grid">' + items.map(tile).join('') + '</div>' + (d.r.total > items.length ? '<p class="muted small">Showing ' + items.length + ' of ' + d.r.total + '.</p>' : '') : UI.banner('No files here yet.');
+  }
+  function mediaPage() {
+    var q = (UI.route && UI.route.query) || {}, f = { campaignId: q.campaign || '', kind: q.kind || '', q: q.q || '', archived: q.archived === '1' };
+    var cl = fetchOnce('list:picker', 'campaigns/list', { status: 'ACTIVE' });
+    var d = fetchOnce('media:' + JSON.stringify(f), 'media/list', f);
+    var filters = '<form class="row wrap" data-form="smmMediaFilter" style="align-items:flex-end;gap:8px">' +
+      '<label class="field" style="flex:2;min-width:160px"><span>Search</span><input class="input" name="q" value="' + esc(f.q) + '" placeholder="Title or tag"></label>' +
+      '<label class="field" style="flex:2;min-width:160px"><span>Campaign</span><select class="input" name="campaign">' + UI.options([['', 'All files'], ['none', 'Not in a campaign']].concat(((cl.r || {}).items || []).map(function (c) { return [c.id, c.title]; })), f.campaignId) + '</select></label>' +
+      '<label class="field" style="flex:1;min-width:110px"><span>Type</span><select class="input" name="kind">' + UI.options([['', 'All'], ['PHOTO', 'Photos'], ['VIDEO', 'Videos']], f.kind) + '</select></label>' +
+      '<label class="field" style="flex:1;min-width:110px"><span>Show</span><select class="input" name="archived">' + UI.options([['0', 'Current'], ['1', 'Archived']], f.archived ? '1' : '0') + '</select></label>' +
+      '<button class="btn ghost" type="submit">Filter</button></form>';
+    return uploadBox('', true) + filters + grid(d);
+  }
+  F.smmMediaFilter = function (form, d) {
+    var q = []; ['q', 'campaign', 'kind'].forEach(function (k) { if (d[k]) q.push(k + '=' + encodeURIComponent(d[k])); }); if (d.archived === '1') q.push('archived=1');
+    UI.go(BASE + '/media' + (q.length ? '?' + q.join('&') : ''));
+  };
+
+  /* ---------------------------------------------------------------- v26bi: campaign media and the AI panel */
+  function campaignMedia(c) {
+    var f = { campaignId: c.id, kind: '', q: '', archived: false };
+    var d = fetchOnce('media:' + JSON.stringify(f), 'media/list', f);
+    return '<div class="card smm-card stack"><div class="row wrap" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Media</h2>' +
+      (c.tournamentId || c.leagueId ? '<button class="btn ghost small" data-act="smm-import" data-id="' + esc(c.id) + '">Add the event\'s pictures</button>' : '') + '</div>' +
+      uploadBox(c.id, false) + grid(d) + '</div>';
+  }
+  function issuesBox(list) {
+    if (!list || !list.length) return '';
+    return '<div class="banner bad"><b>Check before using:</b><ul style="margin:4px 0 0 18px;padding:0">' + list.map(function (i) { return '<li>' + esc(i.message || i.problem || i.text) + (i.by === 'qc' ? ' <span class="small">(Quality Controller)</span>' : '') + '</li>'; }).join('') + '</ul></div>';
+  }
+  function aiPanel(c) {
+    var fx = fetchOnce('facts:' + c.id, 'ai/facts', { campaignId: c.id }), st = sm.ai[c.id] || (sm.ai[c.id] = {});
+    if (fx.loading || fx.error) return '<div class="card smm-card"><h2>AI assistant</h2>' + stateBox(fx) + '</div>';
+    var r = { facts: fx.r.facts || [], questions: fx.r.questions || [], answers: fx.r.answers || {} }, on = !!fx.r.aiOn, busy = st.busy;
+    var facts = '<details' + (r.facts.length < 6 ? ' open' : '') + '><summary><b>Facts the AI may use</b> (' + r.facts.length + ')</summary><ul style="margin:6px 0 0 18px;padding:0">' +
+      r.facts.map(function (f) { return '<li><span class="muted">' + esc(f.label) + ':</span> ' + esc(f.value) + (f.source === 'organizer' ? ' <span class="small" style="color:#F5C928">(organizer)</span>' : '') + '</li>'; }).join('') + '</ul>' +
+      '<p class="muted small">Names, results, scores, dates and rankings come only from the app\'s records and your answers. The AI is told never to invent them, and every text it writes is checked against this list.</p></details>';
+    var qs = (st.analysis && st.analysis.questions) || r.questions || [];
+    var ask = qs.length ? '<form class="stack" data-form="smmAnswers" data-id="' + esc(c.id) + '" style="gap:6px"><b>Questions for you</b>' + qs.map(function (q, i) {
+      return '<label class="field"><span>' + esc(q) + '</span><input class="input" name="a' + i + '" maxlength="500" data-q="' + esc(q) + '" value="' + esc((r.answers || {})[q] || '') + '"></label>';
+    }).join('') + '<div><button class="btn ghost small" type="submit">Save answers</button></div></form>' : '';
+    var answered = Object.keys(r.answers || {}).length ? '<p class="small muted">' + Object.keys(r.answers).length + ' answer(s) saved on this campaign. They count as facts.</p>' : '';
+    var an = st.analysis ? '<div class="stack" style="gap:4px"><b>Event Analyst</b><p style="margin:0">' + esc(st.analysis.summary) + '</p>' +
+      (st.analysis.highlights.length ? '<p class="small" style="margin:0"><b>Highlights:</b> ' + st.analysis.highlights.map(esc).join(' · ') + '</p>' : '') +
+      (st.analysis.angles.length ? '<p class="small" style="margin:0"><b>Story ideas:</b> ' + st.analysis.angles.map(esc).join(' · ') + '</p>' : '') + issuesBox(st.analysis.issues) + '</div>' : '';
+    var cap = st.caption ? '<div class="stack" style="gap:4px"><b>Content Creator: ' + esc(st.caption.format.toLowerCase()) + ' draft</b>' + issuesBox(st.caption.issues) +
+      (st.caption.blocked ? '' : '<p class="small" style="margin:0;color:#3a9d5d">Passed the fact check and the Quality Controller.</p>') +
+      '<textarea class="input" rows="6" readonly aria-label="Caption draft">' + esc(st.caption.draft.caption + (st.caption.draft.hashtags.length ? '\n\n' + st.caption.draft.hashtags.map(function (h) { return '#' + h; }).join(' ') : '')) + '</textarea>' +
+      '<p class="muted small" style="margin:0">Alt text: ' + esc(st.caption.draft.altText) + '</p><p class="muted small" style="margin:0">Drafts are not saved or published yet. Post Studio (phase 5) turns them into posts for approval.</p></div>' : '';
+    var controls = on ? '<div class="row wrap" style="gap:6px"><button class="btn ghost small" data-act="smm-ai" data-v="analyse" data-id="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>Analyse the event</button>' +
+      '<button class="btn ghost small" data-act="smm-ai" data-v="curate" data-id="' + esc(c.id) + '"' + (busy ? ' disabled' : '') + '>Pick the best photos</button></div>' +
+      '<form class="row wrap" data-form="smmCaption" data-id="' + esc(c.id) + '" style="gap:6px;align-items:flex-end">' +
+      '<label class="field" style="min-width:120px"><span>Format</span><select class="input" name="format">' + UI.options([['POST', 'Photo post'], ['CAROUSEL', 'Carousel'], ['STORY', 'Story'], ['REEL', 'Reel']], 'POST') + '</select></label>' +
+      '<label class="field" style="min-width:120px"><span>Tone</span><select class="input" name="tone">' + UI.options([['FRIENDLY', 'Friendly'], ['HYPE', 'Energetic'], ['FORMAL', 'Professional']], 'FRIENDLY') + '</select></label>' +
+      '<label class="field" style="flex:1;min-width:180px"><span>Anything to add (optional)</span><input class="input" name="extra" maxlength="500" placeholder="e.g. mention registration closes Friday"></label>' +
+      '<button class="btn small" type="submit"' + (busy ? ' disabled' : '') + '>Write a caption</button></form>' : UI.banner('The AI is not switched on yet. An admin adds the Anthropic API key to the smm function (see the setup steps).');
+    return '<div class="card smm-card stack"><h2 style="margin:0">AI assistant</h2>' + facts + ask + answered + controls + (busy ? '<div class="loading" role="status">' + esc(busy) + '…</div>' : '') + an + cap + '</div>';
+  }
+  function aiRun(cid, label, action, args, done) {
+    var st = sm.ai[cid] || (sm.ai[cid] = {});
+    if (st.busy) return;
+    st.busy = label; rerender();
+    S.smm(action, Object.assign({ campaignId: cid }, args || {})).then(function (r) {
+      st.busy = '';
+      if (!r || !r.ok) UI.toast((r && r.error) || 'The AI could not answer.', true); else done(st, r);
+      rerender();
+    });
+  }
+  A['smm-ai'] = function (el) {
+    var cid = el.dataset.id;
+    if (el.dataset.v === 'analyse') aiRun(cid, 'The Event Analyst is reading the facts', 'ai/analyse', {}, function (st, r) { st.analysis = r; });
+    else aiRun(cid, 'The Photo Curator is looking at the photos', 'ai/curate', {}, function (st, r) { forget('media:'); UI.toast(r.photos.length + ' photo(s) scored.'); });
+  };
+  F.smmCaption = function (form, d) {
+    aiRun(form.dataset.id, 'The Content Creator is writing and the Quality Controller is checking', 'ai/caption', { format: d.format, tone: d.tone, extra: d.extra || '' }, function (st, r) { st.caption = r; });
+  };
+  F.smmAnswers = function (form) {
+    var answers = {};
+    Array.prototype.forEach.call(form.querySelectorAll('input[data-q]'), function (i) { answers[i.dataset.q] = i.value; });
+    return S.smm('ai/answer', { campaignId: form.dataset.id, answers: answers }).then(function (r) {
+      if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not save.', true); return; }
+      var st = sm.ai[form.dataset.id]; if (st && st.analysis) st.analysis.questions = [];
+      forget('facts:' + form.dataset.id); UI.toast('Answers saved.'); UI.render(true);
     });
   };
 
@@ -271,7 +489,7 @@
     if (!sm.me) return '<div class="stack smm">' + head('Social Media Manager') + '<div class="loading" role="status">Loading…</div></div>';
     if (!page) return '<div class="stack smm">' + head('Social Media Manager') + subNav('') + UI.empty('Page not found', 'That Social Media Manager page does not exist.', '<a class="btn" href="' + BASE + '">Dashboard</a>') + '</div>';
     var p = PAGES.filter(function (x) { return x[0] === page; })[0];
-    var body = page === 'settings' ? instagramCard() + brandCard() + accessCard() : page === 'dashboard' ? dashboardPage() : page === 'campaigns' ? campaignsPage(UI.route.parts[3] || '') : placeholder(p);
+    var body = page === 'settings' ? instagramCard() + brandCard() + accessCard() : page === 'dashboard' ? dashboardPage() : page === 'campaigns' ? campaignsPage(UI.route.parts[3] || '') : page === 'media' ? mediaPage() : placeholder(p);
     return '<div class="stack smm">' + head(p[1], page === 'dashboard' ? 'Create Instagram posts, Reels and stories from JVT tournaments, leagues and events. Every item needs approval before it is published.' : '') + subNav(page) + body + '</div>';
   };
 })();
