@@ -13,6 +13,8 @@
  * or by hand, rendering by the worker and a video preview. Settings gains the music library and the logo. Nothing is published.
  * v26bk (phase 6): Stories & Highlights (#/coach/social/stories[/<id>]): six story types drawn on a 1080x1920 canvas in the
  * browser (words from the app's facts or typed, fact-checked), highlight names and covers, and a download pack with manual steps.
+ * v26bl (phase 7): Approval Centre (#/coach/social/approvals): submit from every studio, approve, reject or request changes with a note,
+ * the decision history. Approvals are tied to the content fingerprint, so any change to what would be published cancels them.
  * The pages not built yet say which phase builds them.
  */
 (function () {
@@ -28,7 +30,7 @@
     ['reel', 'Reel Studio', 5, 'Automatic 1080x1920 Reels with storyboard, titles, music and JVT branding, previewed before approval.'],
     ['stories', 'Stories & Highlights', 6, 'Announcements, results, winners, league updates, training stories, recaps and highlight covers.'],
     ['approvals', 'Approval Centre', 7, 'Preview, approve, reject or request changes. Nothing is published without approval.'],
-    ['history', 'Publishing History', 7, 'Every publish attempt, its result and a link to the live Instagram post.'],
+    ['history', 'Publishing History', 8, 'Every publish attempt, its result and a link to the live Instagram post.'],
     ['settings', 'Settings', 2, 'Instagram connection, brand identity and which organizers may use the module.']
   ];
   var BASE = '#/coach/social';
@@ -53,7 +55,7 @@
       UI.render(true);
     });
   }
-  UI.socialReset = function () { sm.st = {}; sm.ed = {}; sm.qc = {}; sm.me = null; sm.meFor = ''; sm.denied = false; sm.meError = ''; sm.access = null; sm.brand = null; sm.data = {}; sm.draft = null; sm.up = null; sm.editAsset = ''; sm.ai = {}; };
+  UI.socialReset = function () { sm.notes = {}; sm.st = {}; sm.ed = {}; sm.qc = {}; sm.me = null; sm.meFor = ''; sm.denied = false; sm.meError = ''; sm.access = null; sm.brand = null; sm.data = {}; sm.draft = null; sm.up = null; sm.editAsset = ''; sm.ai = {}; };
 
   /* ---------------------------------------------------------------- v26bh: cached server reads, one per key */
   sm.data = {};
@@ -490,7 +492,7 @@
   sm.ed = {}; sm.poll = null; sm.qc = {};
   function draftRow(p, page) {
     return '<a class="pick" href="' + esc(BASE + '/' + page + '/' + encodeURIComponent(p.id)) + '"><span class="grow"><b>' + esc(p.title) + '</b><br><span class="muted small">' + esc(KIND_POST[p.kind] || p.kind) +
-      (p.campaignTitle ? ' · ' + esc(p.campaignTitle) : '') + (p.status === 'ARCHIVED' ? ' · Archived' : ' · Draft') + '</span>' +
+      (p.campaignTitle ? ' · ' + esc(p.campaignTitle) : '') + ' · ' + esc((STATUS[p.status] || [p.status])[0]) + '</span>' +
       (p.blocked ? '<br><span class="small" style="color:#D92532">Fact check: needs changes</span>' : '') + (p.videoStale ? '<br><span class="small" style="color:#D92532">Storyboard changed: render again</span>' : '') + '</span></a>';
   }
   function studioList(page) {
@@ -579,7 +581,7 @@
       : (a && a.thumbUrl ? '<img src="' + esc(a.thumbUrl) + '" alt="" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px">' : '<div class="smm-ph">Choose a photo</div>');
     return '<div class="card smm-card" style="max-width:360px"><p class="small" style="margin:0 0 6px"><b>@JVT.PAdel.Lovers</b>' + (p.kind === 'CAROUSEL' && e.items.length > 1 ? ' · 1/' + e.items.length : '') + '</p>' + media +
       '<p class="small" style="white-space:pre-wrap;margin:8px 0 0"><b>JVT.PAdel.Lovers</b> ' + esc(e.caption || '…') + (tags.length ? '\n' + esc(tags.map(function (t) { return '#' + t; }).join(' ')) : '') + '</p>' +
-      '<p class="muted small" style="margin:6px 0 0">Preview only. Publishing needs approval (phase 7) and the Instagram connection (phase 8).</p></div>';
+      '<p class="muted small" style="margin:6px 0 0">Preview only. Nothing is published without approval; publishing to Instagram arrives in phase 8.</p></div>';
   }
   function editorHead(p, page, c) {
     var e = edOf(p);
@@ -613,7 +615,7 @@
       '<div class="row wrap" style="gap:12px;align-items:flex-start"><div class="stack" style="flex:2;min-width:280px">' +
       '<div class="card smm-card stack"><h2 style="margin:0">' + (p.kind === 'CAROUSEL' ? 'Photos and videos, in order' : 'Photo') + '</h2>' + (chosen ? '<div class="row wrap" style="gap:6px">' + chosen + '</div>' : '<p class="muted">Nothing chosen yet.</p>') +
       '<details' + (e.items.length ? '' : ' open') + '><summary>Choose from the campaign</summary>' + pick + '</details></div>' +
-      '<div class="card smm-card stack"><h2 style="margin:0">Caption</h2>' + captionFields(p, e) + '</div>' + saveBar(p) + '</div>' +
+      '<div class="card smm-card stack"><h2 style="margin:0">Caption</h2>' + captionFields(p, e) + '</div>' + saveBar(p) + reviewCard(p) + '</div>' +
       '<div style="flex:1;min-width:260px">' + preview(p, e, assets) + '</div></div>';
   }
   function reelEditor(id) {
@@ -647,7 +649,7 @@
       '<div class="row wrap" style="gap:8px">' + musicSel + endSel + '</div>' +
       '<p class="muted small" style="margin:0">Reels are 15 to 30 seconds. Scene lengths are adjusted a little when the total falls outside that range.</p>' +
       '<div class="row wrap" style="gap:6px"><button class="btn ghost" data-act="smm-save" data-id="' + pid + '">Save storyboard</button><button class="btn" data-act="smm-render" data-id="' + pid + '"' + (running || !p.storyboard ? ' disabled' : '') + '>' + (p.videoUrl ? 'Render again' : 'Render the Reel') + '</button></div>' + status + '</div>' +
-      '<div class="card smm-card stack"><h2 style="margin:0">Caption</h2>' + captionFields(p, e) + '</div>' + saveBar(p) + '</div>' +
+      '<div class="card smm-card stack"><h2 style="margin:0">Caption</h2>' + captionFields(p, e) + '</div>' + saveBar(p) + reviewCard(p) + '</div>' +
       '<div style="flex:1;min-width:240px">' + preview(p, e, assets) + '</div></div>';
   }
   function fieldsOf(p, e) {
@@ -882,7 +884,7 @@
       '<details' + (e.backgroundId ? '' : ' open') + '><summary>Background photo</summary>' + bgs + '</details>' + issuesBox(p.issues) +
       '<div class="row wrap" style="gap:6px"><button class="btn ghost" data-act="smm-st-save" data-id="' + pid + '">Save words</button><button class="btn" data-act="smm-st-make" data-id="' + pid + '"' + (p.blocked || !p.story ? ' disabled' : '') + '>Make the picture</button>' +
       '<button class="btn ghost" data-act="smm-post-archive" data-id="' + pid + '" data-v="' + (p.status === 'ARCHIVED' ? 'restore' : 'archive') + '">' + (p.status === 'ARCHIVED' ? 'Restore' : 'Archive') + '</button></div>' + state + '</div>' +
-      '<div style="flex:1;min-width:220px"><canvas id="smm-story-canvas" width="1080" height="1920" style="width:100%;max-width:300px;border-radius:12px;background:#171717" aria-label="Story preview"></canvas><p class="muted small">Live preview. Instagram shows stories at 1080x1920.</p></div></div>';
+      '<div style="flex:1;min-width:220px"><canvas id="smm-story-canvas" width="1080" height="1920" style="width:100%;max-width:300px;border-radius:12px;background:#171717" aria-label="Story preview"></canvas><p class="muted small">Live preview. Instagram shows stories at 1080x1920.</p></div></div>' + reviewCard(p);
   }
   F.smmNewStory = function (form, d) {
     if (!d.campaignId) { UI.toast('Choose a campaign.', true); return; }
@@ -945,7 +947,7 @@
       '<b>Stories</b>' + (r.stories.length ? '<ol style="margin:0 0 0 18px;padding:0">' + r.stories.map(function (x) { return '<li>' + link(x) + ' <span class="muted small">' + esc(x.title) + '</span>' + (x.blocked ? ' <span class="small" style="color:#D92532">fact check: needs changes</span>' : '') + (x.stale ? ' <span class="small" style="color:#D92532">words changed: make the picture again</span>' : '') + '</li>'; }).join('') + '</ol>' : '<p class="muted small">No story pictures yet.</p>') +
       '<b>Highlight covers</b>' + (r.highlights.length ? '<ul style="margin:0 0 0 18px;padding:0">' + r.highlights.map(function (x) { return '<li>' + link(x) + ' <span class="muted small">' + esc(x.name) + (x.stories.length ? ': ' + esc(x.stories.join(', ')) : '') + '</span></li>'; }).join('') + '</ul>' : '<p class="muted small">No highlight covers yet.</p>') +
       '<b>Steps in the Instagram app</b><ol style="margin:0 0 0 18px;padding:0">' + r.steps.map(function (t) { return '<li class="small">' + esc(t) + '</li>'; }).join('') + '</ol>' +
-      '<p class="muted small" style="margin:0">Stories still need approval before posting (phase 7). Publishing stories directly through Instagram arrives in phase 8.</p></div>';
+      '<p class="muted small" style="margin:0">Post only approved stories (see the status in each story). Publishing stories directly through Instagram arrives in phase 8.</p></div>';
   }
   A['smm-pack'] = function () { forget('pack'); fetchOnce('pack', 'stories/pack', {}); rerender(); };
   function storiesPage() {
@@ -961,6 +963,108 @@
     return form + '<h2 style="margin:8px 0 0">Stories</h2>' + list + highlightsCard() + packCard();
   }
 
+
+  /* ---------------------------------------------------------------- v26bl: the approval workflow */
+  var STATUS = { DRAFT: ['Draft', ''], IN_REVIEW: ['Waiting for approval', 'gold'], APPROVED: ['Approved', 'ok'], CHANGES_REQUESTED: ['Changes requested', 'bad'], REJECTED: ['Rejected', 'bad'],
+    ARCHIVED: ['Archived', ''], PUBLISHING: ['Publishing', 'gold'], PUBLISHED: ['Published', 'ok'], FAILED: ['Publishing failed', 'bad'] };
+  var DECISION = { SUBMITTED: ['Submitted', 'gold'], APPROVED: ['Approved', 'ok'], REJECTED: ['Rejected', 'bad'], CHANGES_REQUESTED: ['Changes requested', 'bad'], INVALIDATED: ['Approval cancelled', ''] };
+  var PAGE_OF = { POST: 'post', CAROUSEL: 'post', REEL: 'reel', STORY: 'stories' };
+  sm.notes = {};
+  function statusPill(st) { var x = STATUS[st] || [st, '']; return UI.pill(x[0], x[1]); }
+  function when(at) { return esc(String(at || '').replace('T', ' ').slice(0, 16)) + ' UTC'; }
+  function decisionLine(a) {
+    if (!a) return '';
+    var x = DECISION[a.decision] || [a.decision, ''];
+    return '<p class="small" style="margin:0">' + UI.pill(x[0], x[1]) + ' ' + (a.by ? 'by ' + esc(a.by) + ' · ' : '') + when(a.at) + (a.note ? '<br><span class="muted">“' + esc(a.note) + '”</span>' : '') + '</p>';
+  }
+  function editLink(p) { return BASE + '/' + (PAGE_OF[p.kind] || 'post') + '/' + encodeURIComponent(p.id); }
+  /** Status and the submit form, shown under every studio editor. */
+  function reviewCard(p) {
+    if (!p || p.status === 'ARCHIVED') return '';
+    var rv = p.review || {}, ready = p.ready || [], pid = esc(p.id), body;
+    if (p.status === 'IN_REVIEW') body = '<p style="margin:0">Waiting for approval in the <a href="' + BASE + '/approvals">Approval Centre</a>. Changing what would be published sends it back to draft.</p>';
+    else if (p.status === 'APPROVED') body = '<p style="margin:0">Approved. Publishing to Instagram arrives in phase 8. Changing what would be published cancels the approval.</p>';
+    else if (['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'].indexOf(p.status) >= 0) {
+      body = (ready.length ? '<div class="banner"><b>Before it can be submitted:</b><ul style="margin:4px 0 0 18px;padding:0">' + ready.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div>' : '') +
+        '<form class="row wrap" data-form="smmSubmit" data-id="' + pid + '" style="gap:6px;align-items:flex-end"><label class="field" style="flex:1;min-width:180px"><span>Note for the reviewer (optional)</span><input class="input" name="note" maxlength="500"></label>' +
+        '<button class="btn" type="submit"' + (ready.length ? ' disabled' : '') + '>Submit for approval</button></form>';
+    } else body = '';
+    return '<div class="card smm-card stack"><div class="row wrap" style="gap:8px;align-items:center"><h2 style="margin:0">Approval</h2>' + statusPill(p.status) + '</div>' +
+      (rv.last ? decisionLine(rv.last) : '<p class="muted small" style="margin:0">Not submitted yet. Nothing is published without approval.</p>') + body + '</div>';
+  }
+  function dirty(id) { return (sm.ed[id] && sm.ed[id].dirty) || (sm.st[id] && sm.st[id].dirty); }
+  function reviewDone(id, r, msg) {
+    if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not save.', true); if (r && r.conflict) { forget('p:' + id); forget('aq'); rerender(); } return; }
+    delete sm.notes[id]; forget('p:' + id); forget('posts:'); forget('aq'); forget('ah'); forget('dash');
+    UI.toast(msg); rerender();
+  }
+  F.smmSubmit = function (form, d) {
+    var id = form.dataset.id, p = current(id); if (!p) return;
+    if (dirty(id)) { UI.toast('Save your changes first.', true); return; }
+    return S.smm('approval/submit', { id: id, contentHash: p.contentHash, note: d.note || '' }).then(function (r) { reviewDone(id, r, 'Sent for approval.'); });
+  };
+  C['smm-note'] = function (el) { sm.notes[el.dataset.id] = el.value; };
+  A['smm-approve'] = function (el) {
+    var id = el.dataset.id; el.disabled = true;
+    S.smm('approval/approve', { id: id, contentHash: el.dataset.hash, note: sm.notes[id] || '' }).then(function (r) { el.disabled = false; reviewDone(id, r, 'Approved.'); });
+  };
+  A['smm-decide'] = function (el) {
+    var id = el.dataset.id, note = String(sm.notes[id] || '').trim(), reject = el.dataset.v === 'reject';
+    if (note.length < 3) { UI.toast('Write a note so the author knows what to change.', true); return; }
+    el.disabled = true;
+    S.smm(reject ? 'approval/reject' : 'approval/requestChanges', { id: id, contentHash: el.dataset.hash, note: note }).then(function (r) { el.disabled = false; reviewDone(id, r, reject ? 'Rejected.' : 'Changes requested.'); });
+  };
+  /** What the reviewer looks at: exactly what would be published. */
+  function reviewPreview(p) {
+    var media = p.kind === 'REEL' ? (p.videoUrl ? '<video src="' + esc(p.videoUrl) + '" poster="' + esc(p.videoCoverUrl || '') + '" controls playsinline style="width:100%;max-width:240px;aspect-ratio:9/16;background:#171717;border-radius:8px"></video>' : '')
+      : p.kind === 'STORY' ? (p.imageUrl ? '<img src="' + esc(p.imageUrl) + '" alt="Story picture" style="width:100%;max-width:200px;aspect-ratio:9/16;object-fit:cover;border-radius:8px">' : '')
+        : '<div class="row wrap" style="gap:6px">' + (p.media || []).map(function (a, i) { return '<div class="smm-tile" style="width:120px">' + thumb(a, 108) + '<p class="small" style="margin:2px 0">' + (i + 1) + (a.id === p.coverId ? ' · Cover' : '') + (a.kind === 'VIDEO' ? ' · Video' : '') + '</p></div>'; }).join('') + '</div>';
+    var tags = (p.hashtags || []).map(function (t) { return '#' + t; }).join(' ');
+    return media + (p.kind === 'STORY' ? '' : '<p class="small" style="white-space:pre-wrap;margin:0"><b>JVT.PAdel.Lovers</b> ' + esc(p.caption || '') + (tags ? '\n' + esc(tags) : '') + '</p>' +
+      (p.altText ? '<p class="muted small" style="margin:0">Alt text: ' + esc(p.altText) + '</p>' : ''));
+  }
+  function approvalsPage() {
+    var d = fetchOnce('aq', 'approval/queue', {}), h = fetchOnce('ah', 'approval/history', {});
+    if (d.loading || d.error) return stateBox(d);
+    var me = S.session && S.session.userId, self = d.r.selfApprove !== false;
+    var waiting = (d.r.items || []).map(function (p) {
+      var pid = esc(p.id), hash = esc(p.contentHash), sub = (p.review || {}).submitted, own = !self && sub && sub.byId === me;
+      return '<div class="card smm-card stack"><div class="row wrap" style="gap:8px;align-items:center;justify-content:space-between"><h2 style="margin:0">' + esc(p.title) + '</h2>' + statusPill(p.status) + '</div>' +
+        '<p class="muted small" style="margin:0">' + esc(KIND_POST[p.kind] || p.kind) + (p.campaignTitle ? ' · ' + esc(p.campaignTitle) : '') + ' · <a href="' + esc(editLink(p)) + '">Open in the studio</a></p>' +
+        (sub ? decisionLine(sub) : '') + issuesBox(p.issues) +
+        ((p.ready || []).length ? UI.banner('Not complete: ' + p.ready.join(' '), 'bad') : '') + reviewPreview(p) +
+        '<label class="field"><span>Note (needed to reject or request changes)</span><textarea class="input" rows="2" maxlength="500" data-change="smm-note" data-id="' + pid + '">' + esc(sm.notes[p.id] || '') + '</textarea></label>' +
+        '<div class="row wrap" style="gap:6px"><button class="btn" data-act="smm-approve" data-id="' + pid + '" data-hash="' + hash + '"' + (own || p.blocked || (p.ready || []).length ? ' disabled' : '') + '>Approve</button>' +
+        '<button class="btn ghost" data-act="smm-decide" data-v="changes" data-id="' + pid + '" data-hash="' + hash + '">Request changes</button>' +
+        '<button class="btn ghost" data-act="smm-decide" data-v="reject" data-id="' + pid + '" data-hash="' + hash + '">Reject</button></div>' +
+        (own ? '<p class="muted small" style="margin:0">Someone else has to approve your own submission.</p>' : '') + '</div>';
+    }).join('');
+    var approved = (d.r.approved || []).map(function (p) { return '<a class="pick" href="' + esc(editLink(p)) + '"><span class="grow"><b>' + esc(p.title) + '</b><br><span class="muted small">' + esc(KIND_POST[p.kind] || p.kind) + (p.campaignTitle ? ' · ' + esc(p.campaignTitle) : '') + '</span></span>' + statusPill(p.status) + '</a>'; }).join('');
+    var hist = h.loading || h.error ? stateBox(h) : ((h.r.items || []).length ? '<div class="stack" style="gap:6px">' + h.r.items.map(function (a) {
+      return '<div style="border-bottom:1px solid rgba(127,127,127,.25);padding:4px 0"><p class="small" style="margin:0"><b>' + esc(a.postTitle) + '</b> <span class="muted">' + esc(KIND_POST[a.kind] || a.kind) + '</span></p>' + decisionLine(a) + '</div>';
+    }).join('') + '</div>' : '<p class="muted small">No decisions yet.</p>');
+    return '<h2 style="margin:0">Waiting for approval</h2>' + (waiting || UI.banner('Nothing is waiting for approval.')) +
+      '<div class="card smm-card stack"><h2 style="margin:0">Approved</h2><p class="muted small" style="margin:0">Publishing to Instagram arrives in phase 8. Any change to an approved draft cancels its approval.</p>' + (approved || '<p class="muted">None yet.</p>') + '</div>' +
+      '<div class="card smm-card stack"><h2 style="margin:0">Decision history</h2>' + hist + '</div>';
+  }
+  /** Settings: may people approve their own submissions (admin decides; everyone sees the rule). */
+  function approvalRuleCard() {
+    var d = fetchOnce('set:approval', 'settings/get', {});
+    if (d.loading || d.error) return '';
+    var on = !d.r.approval || d.r.approval.selfApprove !== false;
+    return '<div class="card smm-card"><h2>Approval rules</h2>' + (isAdmin() ? '<label class="pick" style="cursor:default"><span class="switch"><input type="checkbox" data-change="smm-self"' + (on ? ' checked' : '') + ' aria-label="People may approve their own submissions"><i></i></span><span class="grow"><b>People may approve their own submissions</b><br><span class="muted small">Switch off to require a second person for every approval.</span></span></label>'
+      : '<p class="small">' + (on ? 'Admins and organizers may approve their own submissions.' : 'Someone else has to approve your own submissions.') + '</p>') +
+      '<p class="muted small" style="margin:0">Admins and organizers approve, reject and request changes. Nothing is published without approval, and any change after approval cancels it.</p></div>';
+  }
+  C['smm-self'] = function (el) {
+    var on = el.checked; el.disabled = true;
+    S.smm('settings/approval/set', { selfApprove: on }).then(function (r) {
+      el.disabled = false;
+      if (!r || !r.ok) { el.checked = !on; UI.toast((r && r.error) || 'Could not save.', true); return; }
+      forget('set:approval'); forget('aq'); UI.toast('Approval rule saved.'); rerender();
+    });
+  };
+
   /* ---------------------------------------------------------------- the module's single view */
   V.coach_social = function () {
     if (!allowedRole()) return denied();
@@ -972,7 +1076,7 @@
     if (!sm.me) return '<div class="stack smm">' + head('Social Media Manager') + '<div class="loading" role="status">Loading…</div></div>';
     if (!page) return '<div class="stack smm">' + head('Social Media Manager') + subNav('') + UI.empty('Page not found', 'That Social Media Manager page does not exist.', '<a class="btn" href="' + BASE + '">Dashboard</a>') + '</div>';
     var p = PAGES.filter(function (x) { return x[0] === page; })[0];
-    var body = page === 'settings' ? instagramCard() + brandCard() + logoCard() + musicCard() + accessCard() : page === 'post' || page === 'reel' ? studioPage(page) : page === 'stories' ? storiesPage() : page === 'dashboard' ? dashboardPage() : page === 'campaigns' ? campaignsPage(UI.route.parts[3] || '') : page === 'media' ? mediaPage() : placeholder(p);
+    var body = page === 'settings' ? instagramCard() + brandCard() + logoCard() + musicCard() + approvalRuleCard() + accessCard() : page === 'post' || page === 'reel' ? studioPage(page) : page === 'stories' ? storiesPage() : page === 'approvals' ? approvalsPage() : page === 'dashboard' ? dashboardPage() : page === 'campaigns' ? campaignsPage(UI.route.parts[3] || '') : page === 'media' ? mediaPage() : placeholder(p);
     return '<div class="stack smm">' + head(p[1], page === 'dashboard' ? 'Create Instagram posts, Reels and stories from JVT tournaments, leagues and events. Every item needs approval before it is published.' : '') + subNav(page) + body + '</div>';
   };
 })();

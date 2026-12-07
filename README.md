@@ -807,6 +807,21 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bl — Social Media Manager, phase 7: Approval Centre
+
+Nothing reaches Instagram without approval, and an approval covers exactly the content that was approved. Publishing itself arrives in phase 8. Tournaments, leagues and players are unchanged.
+- **Submit for approval** at the bottom of every post, carousel, Reel and story. The server first runs the fact check again and checks the draft is complete: a caption, the right number of photos, a current rendered video, a current story picture, and no HEIC photos for Instagram.
+- **Approval Centre** (`#/coach/social/approvals`): every submission with exactly what would be published (photos in order and cover, the video or story picture, caption, hashtags, alt text) and the author's note. **Approve**, **Request changes** or **Reject**; the last two need a note for the author. Below it are the approved drafts and the decision history.
+- **Tied to the content fingerprint**: each submission and approval stores the draft's `content_hash`. Approving needs the fingerprint the reviewer saw (409 if the draft changed meanwhile). Any change to what would be published (caption, hashtags, alt text, photos, cover, a new video or story picture), or archiving, sends a waiting or approved draft back to Draft and records "Approval cancelled". A title change does not count.
+- Admins and organizers can both decide (your decision 1). **Approval rules** in Settings: an admin can require a second person, so nobody approves their own submission.
+- **Alerts**: a submission adds "Content waiting for approval" to the organizers' existing alert list, linking to the Approval Centre; it disappears once decided.
+- Ready for phase 8: `publish/check` answers 409 unless the draft is approved for its current fingerprint, and a database trigger refuses to mark anything as publishing or published without a matching approval.
+- Server: new `smm` actions `approval/queue`, `history`, `submit`, `approve`, `reject`, `requestChanges`, `publish/check` and the admin-only `settings/approval/set`; players get HTTP 403.
+- New migration 48: table `smm_approvals` (append-only: updates and deletes are refused), the review states on `smm_posts`, the publish guard trigger and the approval rule setting. No existing app table is changed; the only engine change is the link for the new alert type.
+- New tests: `tests/v26bl.test.js`, five server tests and twelve database tests.
+
+Deploy: run `supabase/48_social_approvals.sql` (after 47); `supabase functions deploy api` and `supabase functions deploy smm --no-verify-jwt`; upload the inner folder to Netlify.
+
 ## Update 26bk — Social Media Manager, phase 6: Stories and Highlights
 
 Instagram Stories and Highlight covers in the JVT style. Still nothing is published (approval is phase 7, Instagram phase 8). Tournaments, leagues and players are unchanged.

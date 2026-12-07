@@ -31,7 +31,7 @@ const MOCK = `
   grant select on storage.buckets to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 `;
-const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql'];
+const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql'];
 
 const U = { admin: '00000000-0000-0000-0000-0000000000a1', org: '00000000-0000-0000-0000-0000000000a2',
             p3: '00000000-0000-0000-0000-000000000003', p4: '00000000-0000-0000-0000-000000000004', p5: '00000000-0000-0000-0000-000000000005' };
@@ -111,6 +111,23 @@ async function checks(db) {
   await throws(db.query(`update notification_audit set action = 'X' where id = 'na_t'`), /append-only/, 'the audit trail cannot be edited');
   await db.exec(`delete from notification_audit where id = 'na_t'; delete from notification_queue where id = 'nq_t'`);
   await db.exec(`delete from players where id in ('px', 'pt')`);
+  // ---- v26bl: Social Media Manager approvals: append-only, bound to the content fingerprint, closed to browsers
+  await db.exec(`insert into smm_campaigns (id, kind, title) values ('cmp_t', 'COMMUNITY', 'T');
+    insert into smm_posts (id, campaign_id, kind, content_hash) values ('pst_t', 'cmp_t', 'POST', 'h1')`);
+  await throws(db.query(`update smm_posts set status = 'LIVE' where id = 'pst_t'`), /check/, 'post status is checked');
+  await throws(db.query(`update smm_posts set status = 'PUBLISHING' where id = 'pst_t'`), /not approved/, 'nothing is published without an approval');
+  await db.exec(`insert into smm_approvals (id, post_id, content_hash, decision) values ('apr_1', 'pst_t', 'h1', 'SUBMITTED'), ('apr_2', 'pst_t', 'h1', 'APPROVED')`);
+  await throws(db.query(`update smm_approvals set decision = 'REJECTED' where id = 'apr_1'`), /append-only/, 'approval history cannot be edited');
+  await throws(db.query(`delete from smm_approvals where id = 'apr_1'`), /append-only/, 'approval history cannot be deleted');
+  await throws(db.query(`insert into smm_approvals (id, post_id, content_hash, decision) values ('apr_x', 'pst_t', 'h1', 'MAYBE')`), /check/, 'decisions are checked');
+  await db.exec(`update smm_posts set content_hash = 'h2' where id = 'pst_t'`);
+  await throws(db.query(`update smm_posts set status = 'PUBLISHING' where id = 'pst_t'`), /not approved/, 'content changed after approval cannot be published');
+  await db.exec(`update smm_posts set content_hash = 'h1' where id = 'pst_t'`);
+  ok((await db.query(`update smm_posts set status = 'PUBLISHING' where id = 'pst_t'`)).affectedRows === 1, 'approved content of the same fingerprint can move to publishing');
+  await db.exec(`insert into smm_approvals (id, post_id, content_hash, decision) values ('apr_3', 'pst_t', 'h1', 'INVALIDATED')`);
+  await throws(db.query(`update smm_posts set status = 'PUBLISHED' where id = 'pst_t'`), /not approved/, 'a later invalidation wins over an older approval');
+  for (const who of ['anon', 'p3', 'admin']) await as(db, who, async () => { await throws(db.query('select * from smm_approvals'), /permission denied/, who + ' cannot read approvals'); });
+  ok((await q(db, `select value from smm_settings where id = 'approval'`))[0].value === '{"selfApprove":true}', 'approving your own submission starts allowed');
   // ---- a player
   await as(db, 'p3', async () => {
     ok((await q(db, 'select "firstName" from players')).length === 5, 'player reads the player list');

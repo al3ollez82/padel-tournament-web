@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -1792,6 +1792,109 @@ console.log('store.js in Supabase mode');
       }
       assert.equal((await rows(`select relrowsecurity r from pg_class where relname = 'smm_highlights'`))[0].r, true);
       assert.equal((await rows(`select count(*)::int c from information_schema.role_table_grants where table_name = 'smm_highlights' and grantee in ('anon', 'authenticated')`))[0].c, 0);
+    });
+
+    // ---- v26bl: the approval workflow
+    const hist = async (id) => (await smm5.handle({ action: 'approval/history', token: so.token, postId: id })).body.items.map((a) => a.decision).reverse();
+    const getP = async (id) => (await smm5.handle({ action: 'posts/get', token: so.token, id })).body.post;
+    const socialAlerts = async () => (await rows(`select id from alerts where kind = 'SOCIAL'`)).map((r) => r.id);
+    await test('v26bl smm: submit binds to the content fingerprint; a change while waiting cancels the submission; alerts for the team', async () => {
+      const photos = (await camAssets('PHOTO')).filter((a) => !/hei[cf]/.test(a.mime)), videos = await camAssets('VIDEO');
+      await smm5.handle({ action: 'posts/update', token: so2.token, id: car.id, fields: { items: [photos[0].id, videos[0].id] } });
+      let c = await getP(car.id);
+      assert.deepEqual(c.ready, []); assert.equal(c.review.last, null);
+      assert.equal((await smm5.handle({ action: 'approval/submit', token: so2.token, id: car.id, contentHash: 'old' })).status, 409, 'what the author saw must be what is submitted');
+      const s1 = await smm5.handle({ action: 'approval/submit', token: so2.token, id: car.id, contentHash: c.contentHash, note: 'Ready <b>' }); assert.equal(s1.status, 200, JSON.stringify(s1.body));
+      assert.equal(s1.body.post.status, 'IN_REVIEW'); assert.equal(s1.body.post.review.submitted.note, 'Ready <b>');
+      assert.equal((await smm5.handle({ action: 'approval/submit', token: so2.token, id: car.id, contentHash: c.contentHash })).status, 409, 'already waiting');
+      assert.equal((await socialAlerts()).length, 1, 'the team gets a "waiting for approval" alert');
+      const q = await smm5.handle({ action: 'approval/queue', token: so.token }); assert.equal(q.status, 200);
+      const it = q.body.items.find((x) => x.id === car.id); assert.ok(it && it.media.length === 2 && it.campaignTitle === cmpT.title && it.review.submitted.by);
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so2.token, id: car.id, fields: { title: 'Team-only title' } })).body.post.status, 'IN_REVIEW', 'a title is not published: no change');
+      const e = await smm5.handle({ action: 'posts/update', token: so2.token, id: car.id, fields: { caption: 'The SMM Winter Cup is coming!' } });
+      assert.equal(e.body.post.status, 'DRAFT', 'a change to the published content cancels the submission'); assert.equal(e.body.post.review.last.decision, 'INVALIDATED');
+      assert.deepEqual(await socialAlerts(), [], 'its alert goes too');
+      assert.deepEqual(await hist(car.id), ['SUBMITTED', 'INVALIDATED']);
+    });
+    await test('v26bl smm: approve only what was submitted and seen; publish/check passes, then any change cancels the approval (409)', async () => {
+      let c = await getP(car.id);
+      assert.equal((await smm5.handle({ action: 'approval/approve', token: so.token, id: car.id, contentHash: c.contentHash })).status, 409, 'not submitted');
+      await smm5.handle({ action: 'approval/submit', token: so2.token, id: car.id, contentHash: c.contentHash });
+      assert.equal((await smm5.handle({ action: 'publish/check', token: so.token, id: car.id })).status, 409, 'waiting is not approved');
+      assert.equal((await smm5.handle({ action: 'approval/approve', token: so.token, id: car.id, contentHash: 'stale' })).status, 409, 'the reviewer must have seen this content');
+      const a = await smm5.handle({ action: 'approval/approve', token: so.token, id: car.id, contentHash: c.contentHash, note: 'Lovely' }); assert.equal(a.status, 200, JSON.stringify(a.body));
+      assert.equal(a.body.post.status, 'APPROVED'); assert.deepEqual(await socialAlerts(), []);
+      const pc = await smm5.handle({ action: 'publish/check', token: so.token, id: car.id }); assert.equal(pc.status, 200); assert.equal(pc.body.contentHash, c.contentHash);
+      assert.equal((await smm5.handle({ action: 'approval/approve', token: so.token, id: car.id, contentHash: c.contentHash })).status, 409, 'already approved');
+      await db0.query(`update smm_posts set caption = 'Sneaky edit' where id = $1`, [car.id]);
+      assert.equal((await smm5.handle({ action: 'publish/check', token: so.token, id: car.id })).status, 409, 'content changed behind the server\'s back is caught by the fingerprint');
+      await db0.query(`update smm_posts set caption = 'The SMM Winter Cup is coming!' where id = $1`, [car.id]);
+      assert.equal((await smm5.handle({ action: 'publish/check', token: so.token, id: car.id })).status, 200);
+      const e = await smm5.handle({ action: 'posts/update', token: so.token, id: car.id, fields: { hashtags: 'JVTPadel, WinterCup' } });
+      assert.equal(e.body.post.status, 'DRAFT'); assert.equal(e.body.post.review.last.note, 'Changed after it was approved.');
+      const pc2 = await smm5.handle({ action: 'publish/check', token: so.token, id: car.id }); assert.equal(pc2.status, 409); assert.match(pc2.body.error, /approved/);
+      assert.deepEqual(await hist(car.id), ['SUBMITTED', 'INVALIDATED', 'SUBMITTED', 'APPROVED', 'INVALIDATED']);
+      c = await getP(car.id);
+      await smm5.handle({ action: 'approval/submit', token: so2.token, id: car.id, contentHash: c.contentHash });
+      await smm5.handle({ action: 'approval/approve', token: adm, id: car.id, contentHash: c.contentHash });
+      assert.equal((await smm5.handle({ action: 'posts/archive', token: so.token, id: car.id, archived: true })).status, 200);
+      assert.equal((await hist(car.id)).pop(), 'INVALIDATED', 'archiving cancels the approval');
+      await smm5.handle({ action: 'posts/archive', token: so.token, id: car.id, archived: false });
+      assert.equal((await getP(car.id)).status, 'DRAFT');
+    });
+    await test('v26bl smm: incomplete or fact-check-blocked drafts cannot be submitted; request changes and reject need a note', async () => {
+      const r = await getP(reel.id);
+      const s = await smm5.handle({ action: 'approval/submit', token: so.token, id: reel.id, contentHash: r.contentHash }); assert.equal(s.status, 422); assert.match(s.body.error, /Render the Reel again/);
+      assert.ok(r.ready.length > 0);
+      const blocked = await smm5.handle({ action: 'posts/update', token: so.token, id: car.id, fields: { caption: 'Champions crowned 7-5!' } });
+      const b = await smm5.handle({ action: 'approval/submit', token: so.token, id: car.id, contentHash: blocked.body.post.contentHash }); assert.equal(b.status, 422); assert.match(b.body.error, /fact check/);
+      await smm5.handle({ action: 'posts/update', token: so.token, id: car.id, fields: { caption: 'The SMM Winter Cup is coming!' } });
+      let st = await getP(story.id); assert.deepEqual(st.ready, []);
+      assert.equal((await smm5.handle({ action: 'approval/submit', token: so.token, id: story.id, contentHash: st.contentHash })).status, 200);
+      assert.equal((await smm5.handle({ action: 'approval/requestChanges', token: so2.token, id: story.id, contentHash: st.contentHash })).status, 422, 'a note is needed');
+      const rc = await smm5.handle({ action: 'approval/requestChanges', token: so2.token, id: story.id, contentHash: st.contentHash, note: 'Use the red headline' }); assert.equal(rc.status, 200);
+      assert.equal(rc.body.post.status, 'CHANGES_REQUESTED'); assert.equal(rc.body.post.review.last.note, 'Use the red headline');
+      assert.equal((await smm5.handle({ action: 'approval/reject', token: so2.token, id: story.id, contentHash: st.contentHash, note: 'No' })).status, 409, 'not waiting any more');
+      assert.equal((await smm5.handle({ action: 'approval/submit', token: so.token, id: story.id, contentHash: st.contentHash })).status, 200, 'resubmitted');
+      const rj = await smm5.handle({ action: 'approval/reject', token: so2.token, id: story.id, contentHash: st.contentHash, note: 'Not this week' }); assert.equal(rj.body.post.status, 'REJECTED');
+      assert.deepEqual(await hist(story.id), ['SUBMITTED', 'CHANGES_REQUESTED', 'SUBMITTED', 'REJECTED']);
+      const all = await smm5.handle({ action: 'approval/history', token: so.token }); assert.ok(all.body.items.length >= 9 && all.body.items[0].postTitle);
+    });
+    await test('v26bl smm: an admin can stop people approving their own submissions; organizers cannot change the rule', async () => {
+      assert.equal((await smm5.handle({ action: 'settings/approval/set', token: so.token, selfApprove: false })).status, 403);
+      assert.equal((await smm5.handle({ action: 'settings/approval/set', token: adm, selfApprove: false })).status, 200);
+      assert.equal((await smm5.handle({ action: 'settings/get', token: so.token })).body.approval.selfApprove, false);
+      const st = await getP(story.id);
+      await smm5.handle({ action: 'approval/submit', token: so.token, id: story.id, contentHash: st.contentHash });
+      assert.equal((await smm5.handle({ action: 'approval/approve', token: so.token, id: story.id, contentHash: st.contentHash })).status, 403, 'not your own');
+      assert.equal((await smm5.handle({ action: 'approval/approve', token: so2.token, id: story.id, contentHash: st.contentHash })).status, 200, 'someone else may');
+      await smm5.handle({ action: 'settings/approval/set', token: adm, selfApprove: true });
+      const d = await smm5.handle({ action: 'dashboard', token: so.token }); assert.equal(d.body.approvals.approved, 1);
+    });
+    await test('v26bl smm: a newly rendered video cancels an approval; players get 403; the approvals table is closed and append-only', async () => {
+      const r0 = await getP(reel.id);
+      await smm5.handle({ action: 'posts/update', token: so.token, id: reel.id, fields: { storyboard: r0.storyboard } });
+      const q = await smm5.handle({ action: 'reel/render', token: so.token, id: reel.id }); assert.equal(q.status, 200, JSON.stringify(q.body));
+      const job = (await smm5.handle({ action: 'worker/claim', workerSecret: 'w-secret-123' })).body.job;
+      const base = job.upload.videoUrl.replace(/^https:\/\/store\.test\/upload\/social-media\//, '').replace(/\?.*$/, '').replace(/\.mp4$/, '');
+      objects.set('social-media/' + base + '.mp4', { size: 4000000, mime: 'video/mp4' }); objects.set('social-media/' + base + '.jpg', { size: 90000, mime: 'image/jpeg' });
+      await smm5.handle({ action: 'worker/finish', workerSecret: 'w-secret-123', jobId: job.id, ok: true, duration: 19.5 });
+      let r = await getP(reel.id); assert.deepEqual(r.ready, []);
+      await smm5.handle({ action: 'approval/submit', token: so.token, id: reel.id, contentHash: r.contentHash });
+      assert.equal((await smm5.handle({ action: 'approval/approve', token: so2.token, id: reel.id, contentHash: r.contentHash })).status, 200);
+      await smm5.handle({ action: 'reel/render', token: so.token, id: reel.id });
+      const job2 = (await smm5.handle({ action: 'worker/claim', workerSecret: 'w-secret-123' })).body.job;
+      const base2 = job2.upload.videoUrl.replace(/^https:\/\/store\.test\/upload\/social-media\//, '').replace(/\?.*$/, '').replace(/\.mp4$/, '');
+      objects.set('social-media/' + base2 + '.mp4', { size: 4000000, mime: 'video/mp4' }); objects.set('social-media/' + base2 + '.jpg', { size: 90000, mime: 'image/jpeg' });
+      await smm5.handle({ action: 'worker/finish', workerSecret: 'w-secret-123', jobId: job2.id, ok: true, duration: 19.5 });
+      r = await getP(reel.id); assert.equal(r.status, 'DRAFT', 'a new video is new content'); assert.equal(r.review.last.by, 'Render worker');
+      for (const action of ['approval/queue', 'approval/history', 'approval/submit', 'approval/approve', 'approval/reject', 'approval/requestChanges', 'publish/check', 'settings/approval/set']) {
+        assert.equal((await smm5.handle({ action, token: sp.token, id: car.id, contentHash: 'x', note: 'xxx' })).status, 403, action);
+      }
+      assert.equal((await rows(`select relrowsecurity r from pg_class where relname = 'smm_approvals'`))[0].r, true);
+      assert.equal((await rows(`select count(*)::int c from information_schema.role_table_grants where table_name = 'smm_approvals' and grantee in ('anon', 'authenticated')`))[0].c, 0);
+      await assert.rejects(db0.query(`delete from smm_approvals`), /append-only/);
+      await assert.rejects(db0.query(`update smm_posts set status = 'PUBLISHED' where id = $1`, [reel.id]), /not approved/, 'the database refuses to publish what is not approved');
     });
   }
   console.log(`\n${passed} tests passed in total`);

@@ -19,7 +19,7 @@
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26bk-1';
+  var APP_VERSION = '26bl-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -5765,6 +5765,7 @@
     var L = function (href, label) { return { href: href, label: label, state: 'ok' }; };
     var gone = function (why) { return { href: '', label: why, state: 'gone' }; };
     if (!a) return { href: '', label: '', state: 'none' };
+    if (a.kind === 'SOCIAL') return admin ? L('#/coach/social/approvals', 'Open Approval Centre') : { href: '', label: '', state: 'none' };      // v26bl: Social Media Manager approvals
     var title = String(a.title || ''), viewer = viewerId ? playerById(s, viewerId) : null;
     if (a.matchId && /^pm/.test(a.matchId)) return pmById(s, a.matchId) ? L('#/match/' + a.matchId, 'Open match') : gone('This match no longer exists.');
     var t = a.tournamentId ? tournamentById(s, a.tournamentId) : null;
