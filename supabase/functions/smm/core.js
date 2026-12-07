@@ -50,6 +50,17 @@ export const PERMISSIONS = {
   'music/archive': ROLE.ADMIN,
   'settings/logo/uploadUrl': ROLE.ADMIN,
   'settings/logo/set': ROLE.ADMIN,
+  'stories/suggest': ROLE.ORG,          // v26bk: phase 6, Stories and Highlights
+  'stories/imageUrl': ROLE.ORG,
+  'stories/setImage': ROLE.ORG,
+  'stories/pack': ROLE.ORG,
+  'highlights/list': ROLE.ORG,
+  'highlights/suggest': ROLE.ORG,
+  'highlights/create': ROLE.ORG,
+  'highlights/update': ROLE.ORG,
+  'highlights/archive': ROLE.ORG,
+  'highlights/coverUrl': ROLE.ORG,
+  'highlights/setCover': ROLE.ORG,
   'worker/claim': ROLE.WORKER,
   'worker/finish': ROLE.WORKER,
 };
@@ -287,13 +298,13 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
   const cleanHashtags = (v) => [...new Set((Array.isArray(v) ? v : String(v || '').split(',')).map((x) => String(x).trim().replace(/[^\p{L}\p{N}_]/gu, '').slice(0, 60)).filter(Boolean))];
 
   // ------------------------------------------------------------ v26bj: posts, carousels and Reels
-  const POST_KINDS = ['POST', 'CAROUSEL', 'REEL'];
+  const POST_KINDS = ['POST', 'CAROUSEL', 'REEL', 'STORY'];      // v26bk: STORY
   const MOTIONS = ['ZOOM_IN', 'ZOOM_OUT', 'PAN_LEFT', 'PAN_RIGHT', 'NONE'], TRANSITIONS = ['CUT', 'FADE'];
   const END_SECONDS = 2.5, REEL_MIN = 15, REEL_MAX = 30;
   const J = (v, d) => { try { const x = JSON.parse(v || ''); return x == null ? d : x; } catch (_e) { return d; } };
   async function sha256(text) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''); }
   /** Fingerprint of everything that would be published. Phase 7 binds each approval to it. */
-  const contentHash = (p) => sha256(JSON.stringify([p.kind, p.caption, p.hashtags, p.alt_text, p.items, p.cover_id, p.video_path]));
+  const contentHash = (p) => sha256(JSON.stringify([p.kind, p.caption, p.hashtags, p.alt_text, p.items, p.cover_id, p.video_path, p.image_path || '', p.kind === 'STORY' ? p.storyboard : '']));
   async function postRow(id) { return id ? must(await db.from('smm_posts').select('*').eq('id', String(id)).maybeSingle()) : null; }
   const noPost = () => reply(404, { ok: false, error: 'That draft does not exist.' });
   async function campaignAssets(cid) { return must(await db.from('smm_assets').select('*').eq('campaign_id', cid)).filter((a) => !a.archived); }
@@ -333,7 +344,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     if (endText.length > 40) return { error: 'Keep the closing line under 40 characters.' };
     return { sb: { scenes, musicId, endText, total: Math.round(total * 10) / 10 } };
   }
-  const sbText = (sb) => (sb ? sb.scenes.map((x) => x.text).concat(sb.endText).filter(Boolean).join('\n') : '');
+  const sbText = (sb) => (!sb ? '' : sb.headline != null ? [sb.headline].concat(sb.lines || []).join('\n') : sb.scenes.map((x) => x.text).concat(sb.endText).filter(Boolean).join('\n'));
 
   /** Runs the code fact check on a post's current words and stores what it found. */
   async function recheck(p, c) {
@@ -347,10 +358,11 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     const out = { id: p.id, campaignId: p.campaign_id, kind: p.kind, title: p.title, caption: p.caption, hashtags: cleanHashtags(p.hashtags), altText: p.alt_text,
       items, coverId: p.cover_id, storyboard: sb, musicId: p.music_id, issues: J(p.issues, []), blocked: !!p.blocked, status: p.status, contentHash: p.content_hash,
       updatedAt: p.updated_at, createdAt: p.created_at };
+    if (p.kind === 'STORY') { out.story = sb; out.imageStale = !!p.image_path && p.rendered_hash !== (await sha256(p.storyboard)); }
     if (p.kind === 'REEL') out.videoStale = !!p.video_path && !!sb && p.rendered_hash !== (await sha256(JSON.stringify(sb)));
     if (!full) return out;
-    const paths = [p.video_path, p.video_cover_path].filter(Boolean), signed = paths.length && storage ? await storage.signUrls(BUCKET, paths, signSeconds) : {};
-    out.videoUrl = signed[p.video_path] || ''; out.videoCoverUrl = signed[p.video_cover_path] || '';
+    const paths = [p.video_path, p.video_cover_path, p.image_path].filter(Boolean), signed = paths.length && storage ? await storage.signUrls(BUCKET, paths, signSeconds) : {};
+    out.imageUrl = signed[p.image_path] || ''; out.videoUrl = signed[p.video_path] || ''; out.videoCoverUrl = signed[p.video_cover_path] || '';
     out.job = null;
     if (p.render_job_id) { const j = must(await db.from('smm_render_jobs').select('id,status,log,attempts,created_at,finished_at,duration').eq('id', p.render_job_id).maybeSingle()); if (j) out.job = { id: j.id, status: j.status, log: j.status === 'FAILED' ? String(j.log || '').slice(0, 600) : '', duration: j.duration, createdAt: j.created_at, finishedAt: j.finished_at }; }
     return out;
@@ -360,9 +372,95 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     Object.assign(next, await recheck(next, c));
     next.issues = JSON.stringify(next.issues);
     next.content_hash = await contentHash(next);
-    const cols = ['title', 'caption', 'hashtags', 'alt_text', 'items', 'cover_id', 'storyboard', 'music_id', 'video_path', 'video_cover_path', 'rendered_hash', 'render_job_id', 'issues', 'blocked', 'status', 'content_hash', 'updated_by', 'updated_at'];
+    const cols = ['title', 'caption', 'hashtags', 'alt_text', 'items', 'cover_id', 'storyboard', 'music_id', 'image_path', 'video_path', 'video_cover_path', 'rendered_hash', 'render_job_id', 'issues', 'blocked', 'status', 'content_hash', 'updated_by', 'updated_at'];
     must(await db.from('smm_posts').update(Object.fromEntries(cols.map((k) => [k, next[k]]))).eq('id', p.id));
     return next;
+  }
+
+  // ------------------------------------------------------------ v26bk: Stories and Highlights
+  const STORY_KINDS = ['ANNOUNCEMENT', 'RESULTS', 'WINNERS', 'LEAGUE_UPDATE', 'TRAINING', 'RECAP'];
+  const ACCENTS = ['yellow', 'red'];
+  const GLYPHS = ['🏆', '🎾', '📅', '⭐', '🔥', '📣', '🏅', '💪', '📸', '❤️', 'J'];
+  const BRAND_HEX = ['#171717', '#D92532', '#F5C928', '#FFFFFF'];
+  const STORY_W = 1080, STORY_H = 1920, STORY_MAX_BYTES = 8 * 1024 * 1024;
+  /** Width and height of a JPEG from its frame header, or null when the bytes are not a JPEG. */
+  function jpegSize(b) {
+    if (!b || b.length < 4 || b[0] !== 0xFF || b[1] !== 0xD8) return null;
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xFF) { i++; continue; }
+      const m = b[i + 1];
+      if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7)) { i += 2; continue; }
+      const len = (b[i + 2] << 8) | b[i + 3];
+      if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) return { height: (b[i + 5] << 8) | b[i + 6], width: (b[i + 7] << 8) | b[i + 8] };
+      i += 2 + len;
+    }
+    return null;
+  }
+  /** Checks a finished 1080x1920 JPEG in the bucket. Returns '' when fine, or what is wrong. */
+  async function checkStoryImage(path) {
+    const st = await storage.stat(BUCKET, path);
+    if (!st) return 'The picture did not arrive. Please try again.';
+    if (st.size > STORY_MAX_BYTES) return 'The picture is larger than 8 MB.';
+    const sz = jpegSize(await storage.read(BUCKET, path));
+    if (!sz) return 'Stories must be JPEG pictures.';
+    if (sz.width !== STORY_W || sz.height !== STORY_H) return `Stories must be 1080x1920 (this one is ${sz.width}x${sz.height}).`;
+    return '';
+  }
+  function checkStory(raw, assets) {
+    const x = raw && typeof raw === 'object' ? raw : null;
+    if (!x) return { error: 'The story is empty.' };
+    if (STORY_KINDS.indexOf(x.template) < 0) return { error: 'Choose a story type.' };
+    const headline = String(x.headline || '').replace(/\s+/g, ' ').trim();
+    if (!headline || headline.length > 40) return { error: 'Give the story a headline under 40 characters.' };
+    const lines = (Array.isArray(x.lines) ? x.lines : []).map((l) => String(l || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    if (lines.length > 5) return { error: 'A story holds up to 5 lines.' };
+    if (lines.some((l) => l.length > 60)) return { error: 'Keep each line under 60 characters.' };
+    const bg = String(x.backgroundId || '');
+    if (bg) { const a = assets.find((y) => y.id === bg); if (!a || a.kind !== 'PHOTO') return { error: 'Choose a background photo from this campaign.' }; }
+    const accent = ACCENTS.indexOf(x.accent) >= 0 ? x.accent : 'yellow';
+    return { story: { template: x.template, headline, lines, backgroundId: bg, accent } };
+  }
+  /** Story words from the fact sheet only. Returns { headline, lines } or { missing }. */
+  function storyFromFacts(kind, sh, c) {
+    const f = (k) => (sh.facts.find((x) => x.key === k) || {}).value || '';
+    const pre = (p) => sh.facts.filter((x) => x.key.indexOf(p) === 0);
+    const when = f('date') || f('day') || f('start') || c.event_date || '';
+    const name = f('event') || c.title;
+    if (kind === 'ANNOUNCEMENT') return { headline: name.slice(0, 40), lines: [when, f('location'), [f('category'), f('format')].filter(Boolean).join(' · ')].filter(Boolean) };
+    if (kind === 'WINNERS') {
+      if (!sh.hasResult) return { missing: 'The app has no winners for this event yet.' };
+      const ch = pre('champion');
+      return { headline: 'Champions', lines: ch.map((x) => (ch.length > 1 ? x.label.replace(/ winners$/, '') + ': ' : '') + x.value).concat([name]).slice(0, 5) };
+    }
+    if (kind === 'RESULTS') {
+      if (!sh.hasResult && !sh.hasRanking) return { missing: 'The app has no results for this event yet.' };
+      const out = [];
+      pre('champion').forEach((x) => out.push('🥇 ' + x.value)); pre('runnerup').forEach((x) => out.push('🥈 ' + x.value));
+      pre('final_').forEach((x) => out.push(x.label + ': ' + x.value)); ['second', 'third'].forEach((k) => { if (f(k)) out.push((k === 'second' ? '🥈 ' : '🥉 ') + f(k)); });
+      pre('top_').forEach((x) => out.push(x.label.replace(': top of the day', '') + ': ' + x.value));
+      return { headline: 'Results', lines: out.map((l) => l.slice(0, 60)).slice(0, 5) };
+    }
+    if (kind === 'LEAGUE_UPDATE') {
+      if (c.kind !== 'LEAGUE' && c.kind !== 'LEAGUE_DAY') return { missing: 'League updates are for league campaigns.' };
+      return { headline: name.slice(0, 40), lines: [f('day') || f('start'), f('status') ? 'Status: ' + f('status') : '', f('divisions')].concat(pre('top_').map((x) => x.value)).filter(Boolean).map((l) => l.slice(0, 60)).slice(0, 5) };
+    }
+    if (kind === 'TRAINING') return { headline: (c.kind === 'TRAINING' ? c.title : 'Training').slice(0, 40), lines: [when].concat(String(c.notes || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 2)).map((l) => l.slice(0, 60)) };
+    // RECAP
+    return { headline: name.slice(0, 40), lines: [when, f('matches') ? f('matches') + ' matches played' : ''].concat(sh.hasResult ? pre('champion').map((x) => '🏆 ' + x.value) : []).filter(Boolean).map((l) => l.slice(0, 60)).slice(0, 5) };
+  }
+  async function highlightRow(id) { return id ? must(await db.from('smm_highlights').select('*').eq('id', String(id)).maybeSingle()) : null; }
+  function checkHighlight(f, cur) {
+    const out = {};
+    if ('name' in f || !cur) { const n = String(f.name || '').trim(); if (!n || [...n].length > 15) return { error: 'Highlight names have 1 to 15 characters.' }; out.name = n; }
+    if ('glyph' in f || !cur) { const g = String(f.glyph || GLYPHS[0]); if (GLYPHS.indexOf(g) < 0) return { error: 'Choose one of the symbols.' }; out.glyph = g; }
+    if ('color' in f || !cur) { const c = String(f.color || '#F5C928').toUpperCase(); if (BRAND_HEX.indexOf(c) < 0) return { error: 'Use a JVT brand colour.' }; out.color = c; }
+    if ('sort' in f) out.sort = Math.max(0, Math.min(99, Number(f.sort) || 0)) | 0;
+    return { set: out };
+  }
+  async function presentHighlights(rows) {
+    const paths = rows.map((h) => h.cover_path).filter(Boolean), signed = paths.length && storage ? await storage.signUrls(BUCKET, paths, signSeconds) : {};
+    return rows.map((h) => ({ id: h.id, name: h.name, glyph: h.glyph, color: h.color, coverUrl: signed[h.cover_path] || '', storyIds: J(h.story_ids, []), sort: h.sort, archived: !!h.archived }));
   }
   const isWorker = (req) => !!workerSecret && typeof req.workerSecret === 'string' && req.workerSecret.length === workerSecret.length &&
     [...req.workerSecret].reduce((d, ch, i) => d | (ch.charCodeAt(0) ^ workerSecret.charCodeAt(i)), 0) === 0;
@@ -661,8 +759,8 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       const kind = String(req.kind || '');
       if (POST_KINDS.indexOf(kind) < 0) return invalid('Choose a photo post, a carousel or a Reel.');
       const at = new Date().toISOString();
-      const row = { id: newId('pst_'), campaign_id: c.id, kind, title: String(req.title || '').trim().slice(0, 120) || `${c.title}: ${kind === 'REEL' ? 'Reel' : kind === 'CAROUSEL' ? 'carousel' : 'post'}`,
-        caption: '', hashtags: 'JVTPadel', alt_text: '', items: '[]', cover_id: '', storyboard: '', music_id: '', video_path: '', video_cover_path: '', rendered_hash: '', render_job_id: '',
+      const row = { id: newId('pst_'), campaign_id: c.id, kind, title: String(req.title || '').trim().slice(0, 120) || `${c.title}: ${kind === 'REEL' ? 'Reel' : kind === 'CAROUSEL' ? 'carousel' : kind === 'STORY' ? 'story' : 'post'}`,
+        caption: '', hashtags: kind === 'STORY' ? '' : 'JVTPadel', alt_text: '', items: '[]', cover_id: '', storyboard: '', music_id: '', image_path: '', video_path: '', video_cover_path: '', rendered_hash: '', render_job_id: '',
         issues: '[]', blocked: false, status: 'DRAFT', content_hash: '', created_by: who.userId, created_at: at, updated_by: who.userId, updated_at: at };
       row.content_hash = await contentHash(row);
       must(await db.from('smm_posts').insert(row));
@@ -678,7 +776,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       if ('hashtags' in f) { const h = cleanHashtags(f.hashtags); if (h.length > 30) return invalid('Instagram allows up to 30 hashtags.'); set.hashtags = h.join(','); }
       if ('altText' in f) { const t = String(f.altText || '').trim(); if (t.length > 300) return invalid('Keep the alt text under 300 characters.'); set.alt_text = t; }
       const assets = await campaignAssets(p.campaign_id), A = new Map(assets.map((a) => [a.id, a]));
-      if ('items' in f && p.kind !== 'REEL') {
+      if ('items' in f && (p.kind === 'POST' || p.kind === 'CAROUSEL')) {
         const ids = [...new Set((Array.isArray(f.items) ? f.items : []).map(String))];
         if (ids.some((id) => !A.has(id))) return invalid('Only photos and videos of this campaign can be used.');
         if (p.kind === 'POST' && ids.length > 1) return invalid('A photo post has one photo. Use a carousel for more.');
@@ -691,6 +789,12 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
         const cov = String(f.coverId || '');
         if (cov && !A.has(cov)) return invalid('Choose a cover from this campaign.');
         set.cover_id = cov;
+      }
+      if ('story' in f && p.kind === 'STORY') {
+        const chk = checkStory(f.story, assets);
+        if (chk.error) return invalid(chk.error);
+        const next = JSON.stringify(chk.story);
+        if (next !== p.storyboard) { set.storyboard = next; set.image_path = ''; set.rendered_hash = ''; }      // new words: the picture must be made again
       }
       if ('storyboard' in f && p.kind === 'REEL') {
         if (f.storyboard === null || f.storyboard === '') set.storyboard = '';
@@ -712,6 +816,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       if (p.status === 'ARCHIVED') return invalid('Restore the draft before editing it.');
       const extra = String(req.extra || '').trim();
       if (extra.length > 500) return invalid('Keep the extra instructions under 500 characters.');
+      if (p.kind === 'STORY') return invalid('Stories have no caption: their words are on the picture.');
       const c = await campaignRow(p.campaign_id);
       const gate = await aiGate(who); if (gate) return gate;
       const w = await writeCaption(c, p.kind, req.tone, extra, who);
@@ -765,6 +870,114 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       return ok({ job: { id: job.id, status: 'QUEUED' }, started });
     },
 
+    // ---- v26bk: Stories and Highlights. The browser draws the 1080x1920 picture; the server checks its size, type and words.
+    'stories/suggest': async (req) => {
+      const c = await campaignRow(req.campaignId);
+      if (!c) return notFound();
+      if (STORY_KINDS.indexOf(req.kind) < 0) return invalid('Choose a story type.');
+      const s = storyFromFacts(req.kind, await sheetFor(c), c);
+      if (s.missing) return invalid(s.missing);
+      return ok({ story: { template: req.kind, headline: s.headline, lines: s.lines, backgroundId: '', accent: req.kind === 'WINNERS' || req.kind === 'RESULTS' ? 'yellow' : 'red' } });
+    },
+    'stories/imageUrl': async (req) => {
+      if (!storage) return noStorage();
+      const p = await postRow(req.id);
+      if (!p || p.kind !== 'STORY') return noPost();
+      const path = `stories/${p.id}/${crypto.randomUUID()}.jpg`;
+      return ok({ path, uploadUrl: (await storage.signUpload(BUCKET, path)).url });
+    },
+    'stories/setImage': async (req, who) => {
+      if (!storage) return noStorage();
+      const p = await postRow(req.id);
+      if (!p || p.kind !== 'STORY') return noPost();
+      const path = String(req.path || '');
+      if (!new RegExp(`^stories/${p.id}/[0-9a-f-]{36}\\.jpg$`).test(path)) return invalid('Unknown upload.');
+      if (!p.storyboard) return invalid('Write the story first.');
+      if (String(req.storyHash || '') !== (await sha256(p.storyboard))) return reply(409, { ok: false, error: 'The story changed while the picture was made. Please make it again.' });
+      const bad = await checkStoryImage(path);
+      if (bad) { await storage.remove(BUCKET, [path]); return invalid(bad); }
+      const next = await savePost(p, { image_path: path, rendered_hash: await sha256(p.storyboard) }, who, await campaignRow(p.campaign_id));
+      return ok({ post: await presentPost(next, true) });
+    },
+    'stories/pack': async () => {
+      const stories = must(await db.from('smm_posts').select('*')).filter((p) => p.kind === 'STORY' && p.status !== 'ARCHIVED' && p.image_path);
+      const hs = must(await db.from('smm_highlights').select('*')).filter((h) => !h.archived && h.cover_path).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+      const signed = storage ? await storage.signUrls(BUCKET, stories.map((p) => p.image_path).concat(hs.map((h) => h.cover_path)), 24 * 3600) : {};
+      const safe = (t) => String(t || '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 40) || 'file';
+      const byId = new Map(stories.map((p) => [p.id, p]));
+      const items = [];
+      for (const [i, p] of stories.entries()) items.push({ id: p.id, title: p.title, url: signed[p.image_path] || '', file: `story-${String(i + 1).padStart(2, '0')}-${safe(p.title)}.jpg`, blocked: !!p.blocked, stale: p.rendered_hash !== (await sha256(p.storyboard)) });
+      return ok({
+        stories: items,
+        highlights: hs.map((h, i) => ({ id: h.id, name: h.name, url: signed[h.cover_path] || '', file: `highlight-${String(i + 1).padStart(2, '0')}-${safe(h.name)}.jpg`, stories: J(h.story_ids, []).filter((id) => byId.has(id)).map((id) => byId.get(id).title) })),
+        steps: [
+          'On your phone, save the story pictures and highlight covers from this pack.',
+          'In Instagram (@JVT.PAdel.Lovers), tap + then Story, pick a story picture and share it. Repeat in the order shown.',
+          'To keep a story on the profile, open it, tap Highlight and choose the highlight named in this pack (or create it with that name).',
+          'To set a cover: open the highlight on the profile, tap More, Edit highlight, Edit cover, and pick the highlight cover picture.',
+          'Instagram does not let apps manage highlights, so these steps stay manual.',
+        ],
+      });
+    },
+    'highlights/list': async () => {
+      const rows = must(await db.from('smm_highlights').select('*')).filter((h) => !h.archived).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
+      return ok({ items: await presentHighlights(rows), glyphs: GLYPHS, colors: BRAND_HEX });
+    },
+    'highlights/suggest': async () => {
+      const kinds = new Set(must(await db.from('smm_campaigns').select('kind,status')).filter((c) => c.status === 'ACTIVE').map((c) => c.kind));
+      const have = new Set(must(await db.from('smm_highlights').select('name,archived')).filter((h) => !h.archived).map((h) => h.name.toLowerCase()));
+      const all = [['Tournaments', '🏆', 'TOURNAMENT'], ['Leagues', '🎾', 'LEAGUE'], ['League days', '📅', 'LEAGUE_DAY'], ['Winners', '🏅', 'TOURNAMENT'], ['Training', '💪', 'TRAINING'], ['Community', '❤️', 'COMMUNITY'], ['Events', '📣', '']];
+      return ok({ names: all.filter(([n, , k]) => (!k || kinds.has(k)) && !have.has(n.toLowerCase())).map(([name, glyph]) => ({ name, glyph })) });
+    },
+    'highlights/create': async (req, who) => {
+      const chk = checkHighlight(req.fields || {}, null);
+      if (chk.error) return invalid(chk.error);
+      const at = new Date().toISOString();
+      const row = Object.assign({ id: newId('hl_'), cover_path: '', story_ids: '[]', sort: 0, archived: false, created_by: who.userId, created_at: at, updated_by: who.userId, updated_at: at }, chk.set);
+      must(await db.from('smm_highlights').insert(row));
+      return ok({ highlight: (await presentHighlights([row]))[0] });
+    },
+    'highlights/update': async (req, who) => {
+      const h = await highlightRow(req.id);
+      if (!h) return reply(404, { ok: false, error: 'That highlight does not exist.' });
+      const f = req.fields || {}, chk = checkHighlight(f, h);
+      if (chk.error) return invalid(chk.error);
+      const set = Object.assign(chk.set, { updated_by: who.userId, updated_at: new Date().toISOString() });
+      if ('storyIds' in f) {
+        const ids = [...new Set((Array.isArray(f.storyIds) ? f.storyIds : []).map(String))];
+        const ok2 = new Set(must(await db.from('smm_posts').select('id,kind')).filter((p) => p.kind === 'STORY').map((p) => p.id));
+        if (ids.some((id) => !ok2.has(id))) return invalid('Only stories can go into a highlight.');
+        set.story_ids = JSON.stringify(ids);
+      }
+      if (('glyph' in f || 'color' in f || 'name' in f) && (set.glyph !== h.glyph || set.color !== h.color)) set.cover_path = '';     // the cover shows the symbol and colour: make it again
+      must(await db.from('smm_highlights').update(set).eq('id', h.id));
+      return ok({ highlight: (await presentHighlights([Object.assign({}, h, set)]))[0] });
+    },
+    'highlights/archive': async (req, who) => {
+      const h = await highlightRow(req.id);
+      if (!h) return reply(404, { ok: false, error: 'That highlight does not exist.' });
+      if (typeof req.archived !== 'boolean') return invalid('Say whether to remove or restore the highlight.');
+      must(await db.from('smm_highlights').update({ archived: req.archived, updated_by: who.userId, updated_at: new Date().toISOString() }).eq('id', h.id));
+      return ok({ id: h.id, archived: req.archived });
+    },
+    'highlights/coverUrl': async (req) => {
+      if (!storage) return noStorage();
+      const h = await highlightRow(req.id);
+      if (!h) return reply(404, { ok: false, error: 'That highlight does not exist.' });
+      const path = `highlights/${h.id}/${crypto.randomUUID()}.jpg`;
+      return ok({ path, uploadUrl: (await storage.signUpload(BUCKET, path)).url });
+    },
+    'highlights/setCover': async (req, who) => {
+      if (!storage) return noStorage();
+      const h = await highlightRow(req.id);
+      if (!h) return reply(404, { ok: false, error: 'That highlight does not exist.' });
+      const path = String(req.path || '');
+      if (!new RegExp(`^highlights/${h.id}/[0-9a-f-]{36}\\.jpg$`).test(path)) return invalid('Unknown upload.');
+      const bad = await checkStoryImage(path);
+      if (bad) { await storage.remove(BUCKET, [path]); return invalid(bad); }
+      must(await db.from('smm_highlights').update({ cover_path: path, updated_by: who.userId, updated_at: new Date().toISOString() }).eq('id', h.id));
+      return ok({ highlight: (await presentHighlights([Object.assign({}, h, { cover_path: path })]))[0] });
+    },
     // ---- v26bj: music library (admins add licensed tracks; everyone with access can choose them) and the logo.
     'music/list': async () => {
       const rows = await musicRows(), signed = rows.length && storage ? await storage.signUrls(BUCKET, rows.map((m) => m.path), signSeconds) : {};

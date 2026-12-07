@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -1480,6 +1480,7 @@ console.log('store.js in Supabase mode');
       async signUrls(bucket, paths, sec) { return Object.fromEntries(paths.filter((p) => objects.has(bucket + '/' + p)).map((p) => [p, `https://store.test/sign/${bucket}/${p}?exp=${sec}`])); },
       async stat(bucket, path) { return objects.get(bucket + '/' + path) || null; },
       async remove(bucket, paths) { paths.forEach((p) => { objects.delete(bucket + '/' + p); removedObjs.push(p); }); },
+      async read(bucket, path) { const o = objects.get(bucket + '/' + path); return (o && o.bytes) || new Uint8Array(); },
     };
     const aiCalls = [];
     let script = {};                    // agent -> function(call) returning data
@@ -1627,7 +1628,7 @@ console.log('store.js in Supabase mode');
       const photos = await camAssets('PHOTO'), videos = await camAssets('VIDEO');
       const c1 = await smm5.handle({ action: 'posts/create', token: so.token, campaignId: cmpT.id, kind: 'POST' }); assert.equal(c1.status, 200, JSON.stringify(c1.body)); post = c1.body.post;
       assert.equal(post.status, 'DRAFT'); assert.deepEqual(post.hashtags, ['JVTPadel']); assert.ok(post.contentHash.length === 64);
-      assert.equal((await smm5.handle({ action: 'posts/create', token: so.token, campaignId: cmpT.id, kind: 'STORY' })).status, 422);
+      assert.equal((await smm5.handle({ action: 'posts/create', token: so.token, campaignId: cmpT.id, kind: 'HIGHLIGHT' })).status, 422);
       assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: post.id, fields: { items: [photos[0].id, photos[1].id] } })).status, 422, 'one photo per post');
       assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: post.id, fields: { items: [videos[0].id] } })).status, 422, 'a post needs a photo');
       assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: post.id, fields: { items: ['ast_other'] } })).status, 422);
@@ -1721,6 +1722,76 @@ console.log('store.js in Supabase mode');
         assert.equal((await rows(`select count(*)::int c from information_schema.role_table_grants where table_name = $1 and grantee in ('anon', 'authenticated')`, [t]))[0].c, 0, t);
       }
       assert.ok((await rows(`select status from smm_posts`)).every((r) => r.status === 'DRAFT' || r.status === 'ARCHIVED'), 'drafts only');
+    });
+
+    // ---- v26bk: Stories and Highlights
+    const jpeg = (w, h) => new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xFF, 0xC0, 0x00, 0x11, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xFF, 0xD9]);
+    const putImage = async (urlAction, setAction, id, bytes, extra) => {
+      const u = await smm5.handle({ action: urlAction, token: so.token, id }); assert.equal(u.status, 200, JSON.stringify(u.body));
+      objects.set('social-media/' + u.body.path, { size: bytes.length, mime: 'image/jpeg', bytes });
+      return smm5.handle(Object.assign({ action: setAction, token: so.token, id, path: u.body.path }, extra || {}));
+    };
+    const sha256hex = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    let story;
+    await test('v26bk smm: story words come from the app facts; winners need a result', async () => {
+      const w = await smm5.handle({ action: 'stories/suggest', token: so.token, campaignId: cmpDone.id, kind: 'WINNERS' }); assert.equal(w.status, 200, JSON.stringify(w.body));
+      const champ = (await smm5.handle({ action: 'ai/facts', token: so.token, campaignId: cmpDone.id })).body.facts.find((x) => x.key === 'champion_MAIN').value;
+      assert.equal(w.body.story.headline, 'Champions'); assert.ok(w.body.story.lines.some((l) => l.indexOf(champ) >= 0));
+      const r = await smm5.handle({ action: 'stories/suggest', token: so.token, campaignId: cmpDone.id, kind: 'RESULTS' }); assert.ok(r.body.story.lines.some((l) => /🥇/.test(l)));
+      assert.equal((await smm5.handle({ action: 'stories/suggest', token: so.token, campaignId: cmpT.id, kind: 'WINNERS' })).status, 422, 'no result yet');
+      const a = await smm5.handle({ action: 'stories/suggest', token: so.token, campaignId: cmpT.id, kind: 'ANNOUNCEMENT' }); assert.equal(a.body.story.headline, 'SMM Winter Cup'); assert.ok(a.body.story.lines.includes('2026-12-20'));
+      assert.equal((await smm5.handle({ action: 'stories/suggest', token: so.token, campaignId: cmpT.id, kind: 'LEAGUE_UPDATE' })).status, 422);
+      assert.equal((await smm5.handle({ action: 'stories/suggest', token: so.token, campaignId: cmpT.id, kind: 'SELFIE' })).status, 422);
+    });
+    await test('v26bk smm: a story draft: checked words, fact check, 1080x1920 JPEG only, picture tied to the words', async () => {
+      story = (await smm5.handle({ action: 'posts/create', token: so.token, campaignId: cmpT.id, kind: 'STORY' })).body.post;
+      assert.equal(story.kind, 'STORY'); assert.deepEqual(story.hashtags, []);
+      const bg = (await camAssets('PHOTO'))[0].id;
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: story.id, fields: { story: { template: 'ANNOUNCEMENT', headline: '' } } })).status, 422);
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: story.id, fields: { story: { template: 'ANNOUNCEMENT', headline: 'Hi', lines: ['x'.repeat(61)] } } })).status, 422);
+      assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: story.id, fields: { story: { template: 'ANNOUNCEMENT', headline: 'Hi', backgroundId: 'ast_nope' } } })).status, 422);
+      const bad = await smm5.handle({ action: 'posts/update', token: so.token, id: story.id, fields: { story: { template: 'WINNERS', headline: 'Champions', lines: ['Won 6-0'], backgroundId: bg } } });
+      assert.equal(bad.status, 200); assert.equal(bad.body.post.blocked, true, 'invented winner words on a story are caught');
+      const u = await smm5.handle({ action: 'posts/update', token: so.token, id: story.id, fields: { story: { template: 'ANNOUNCEMENT', headline: 'SMM Winter Cup', lines: ['2026-12-20'], backgroundId: bg, accent: 'red' } } });
+      assert.equal(u.body.post.blocked, false); assert.equal(u.body.post.story.accent, 'red');
+      const h = await sha256hex((await rows(`select storyboard from smm_posts where id = $1`, [story.id]))[0].storyboard);
+      assert.match((await putImage('stories/imageUrl', 'stories/setImage', story.id, jpeg(1080, 1350), { storyHash: h })).body.error, /1080x1920/);
+      assert.match((await putImage('stories/imageUrl', 'stories/setImage', story.id, new Uint8Array([0x89, 0x50, 0x4E, 0x47]), { storyHash: h })).body.error, /JPEG/);
+      assert.equal((await putImage('stories/imageUrl', 'stories/setImage', story.id, jpeg(1080, 1920), { storyHash: 'old' })).status, 409, 'a picture of older words is refused');
+      const okr = await putImage('stories/imageUrl', 'stories/setImage', story.id, jpeg(1080, 1920), { storyHash: h });
+      assert.equal(okr.status, 200, JSON.stringify(okr.body)); assert.match(okr.body.post.imageUrl, /stories\//); assert.equal(okr.body.post.imageStale, false);
+      const e = await smm5.handle({ action: 'posts/update', token: so.token, id: story.id, fields: { story: { template: 'ANNOUNCEMENT', headline: 'SMM Winter Cup!', lines: ['2026-12-20'], backgroundId: bg } } });
+      assert.equal(e.body.post.imageUrl, '', 'new words: the picture must be made again');
+      assert.equal((await smm5.handle({ action: 'posts/generate', token: so.token, id: story.id })).status, 422, 'stories have no caption');
+      const h2 = await sha256hex((await rows(`select storyboard from smm_posts where id = $1`, [story.id]))[0].storyboard);
+      assert.equal((await putImage('stories/imageUrl', 'stories/setImage', story.id, jpeg(1080, 1920), { storyHash: h2 })).status, 200);
+    });
+    await test('v26bk smm: highlights: names up to 15, brand colours, symbols, covers checked, stories only, suggestions, pack with manual steps', async () => {
+      const sug = await smm5.handle({ action: 'highlights/suggest', token: so.token }); assert.ok(sug.body.names.some((n) => n.name === 'Tournaments'));
+      assert.equal((await smm5.handle({ action: 'highlights/create', token: so.token, fields: { name: 'A name that is too long' } })).status, 422);
+      assert.equal((await smm5.handle({ action: 'highlights/create', token: so.token, fields: { name: 'Cups', color: '#00FF00' } })).status, 422, 'brand colours only');
+      assert.equal((await smm5.handle({ action: 'highlights/create', token: so.token, fields: { name: 'Cups', glyph: '🍕' } })).status, 422);
+      const h = (await smm5.handle({ action: 'highlights/create', token: so.token, fields: { name: 'Tournaments', glyph: '🏆', color: '#d92532' } })).body.highlight;
+      assert.equal(h.color, '#D92532');
+      assert.ok(!(await smm5.handle({ action: 'highlights/suggest', token: so.token })).body.names.some((n) => n.name === 'Tournaments'), 'an existing name is not suggested again');
+      assert.equal((await smm5.handle({ action: 'highlights/update', token: so.token, id: h.id, fields: { storyIds: [reel.id] } })).status, 422, 'only stories');
+      assert.equal((await smm5.handle({ action: 'highlights/update', token: so.token, id: h.id, fields: { storyIds: [story.id] } })).status, 200);
+      assert.match((await putImage('highlights/coverUrl', 'highlights/setCover', h.id, jpeg(1080, 1080))).body.error, /1080x1920/);
+      const c = await putImage('highlights/coverUrl', 'highlights/setCover', h.id, jpeg(1080, 1920)); assert.equal(c.status, 200); assert.match(c.body.highlight.coverUrl, /highlights\//);
+      const u = await smm5.handle({ action: 'highlights/update', token: so.token, id: h.id, fields: { color: '#F5C928' } }); assert.equal(u.body.highlight.coverUrl, '', 'a new colour needs a new cover');
+      await putImage('highlights/coverUrl', 'highlights/setCover', h.id, jpeg(1080, 1920));
+      const pk = await smm5.handle({ action: 'stories/pack', token: so.token }); assert.equal(pk.status, 200);
+      assert.ok(pk.body.stories.some((x) => x.id === story.id && /^story-\d\d-/.test(x.file) && x.stale === false));
+      assert.deepEqual(pk.body.highlights.map((x) => [x.name, x.stories.length]), [['Tournaments', 1]]); assert.ok(pk.body.steps.some((t) => /Edit cover/.test(t)));
+      assert.equal((await smm5.handle({ action: 'highlights/archive', token: so.token, id: h.id, archived: true })).status, 200);
+      assert.equal((await smm5.handle({ action: 'highlights/list', token: so.token })).body.items.length, 0);
+    });
+    await test('v26bk smm: players get 403 on the story actions; the highlights table is closed', async () => {
+      for (const action of ['stories/suggest', 'stories/imageUrl', 'stories/setImage', 'stories/pack', 'highlights/list', 'highlights/suggest', 'highlights/create', 'highlights/update', 'highlights/archive', 'highlights/coverUrl', 'highlights/setCover']) {
+        assert.equal((await smm5.handle({ action, token: sp.token, id: story.id, campaignId: cmpT.id })).status, 403, action);
+      }
+      assert.equal((await rows(`select relrowsecurity r from pg_class where relname = 'smm_highlights'`))[0].r, true);
+      assert.equal((await rows(`select count(*)::int c from information_schema.role_table_grants where table_name = 'smm_highlights' and grantee in ('anon', 'authenticated')`))[0].c, 0);
     });
   }
   console.log(`\n${passed} tests passed in total`);
