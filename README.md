@@ -807,6 +807,23 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bi — Social Media Manager, phase 4: Media Library and AI assistant
+
+Photos, videos and AI help for each campaign. Still nothing is posted to Instagram, and tournaments, leagues, players and the tournament gallery are unchanged.
+- **Media Library** (`#/coach/social/media`): upload JPG, PNG, WebP or HEIC photos (up to 25 MB) and MP4 or MOV videos (up to 100 MB). Files go straight from the browser into a new **private** Supabase bucket `social-media` through one-time signed links; they are shown through links that expire after an hour. The browser makes a small JPEG preview and a fingerprint: an exact copy of a file already in the library is refused, a look-alike is flagged. Filter by campaign, type and archived; edit title, tags and campaign; archive and restore.
+- **Campaign page**: the campaign's media, an upload button, and **Add the event's pictures** (links the tournament or league picture and the tournament gallery without copying them).
+- **AI assistant** on every campaign page (Anthropic Claude, model `claude-opus-5-5` by default):
+  - **Facts the AI may use**: built by the server from the app's own records with the rules engine (players taking part, final winners and final score of a finished tournament, league champion and top three, a finished league day's top three per division). Test players and guests are never named. What the app does not know becomes a **question for the organizer**; answers are saved on the campaign and count as facts.
+  - **Event Analyst** (summary, highlights, story ideas), **Photo Curator** (scores the campaign's photos 0-10 and suggests cover / carousel / story / skip; it never names people), **Content Creator** (caption, hashtags and alt text for a post, carousel, story or Reel) and **Quality Controller** (a second AI read against the facts).
+  - Every AI text passes a **code fact check**: player names not in this event, scores, dates, and winner or ranking words the app cannot back are listed, and the draft is marked "check before using". Drafts are not saved or published yet (Post Studio, phase 5).
+  - Each AI call is logged (role, model, tokens, who) in `smm_ai_runs`; each person can use the AI 40 times an hour.
+- **Dashboard**: number of photos and videos, and whether the AI is on.
+- Server: new `smm` actions `media/uploadUrl`, `register`, `list`, `importEvent`, `update`, `archive` and `ai/facts`, `answer`, `analyse`, `curate`, `caption`, all admin and organizer only (HTTP 403 for players).
+- New migration 45: private bucket `social-media`, tables `smm_assets` and `smm_ai_runs`, closed to browsers. No existing table is changed.
+- New test `tests/v26bi.test.js` and eleven server tests with a fake AI (including one that invents a winner, which must be caught) and fake storage.
+
+Deploy: in Supabase run `supabase/45_social_media_assets.sql` (after 44); the `smm` function uses the same `ANTHROPIC_API_KEY` secret as `api` (optional `SMM_AI_MODEL`, `SMM_AI_EFFORT`); run `supabase functions deploy smm --no-verify-jwt`; upload the inner folder to Netlify.
+
 ## Update 26bh — Social Media Manager, phase 3: dashboard and campaigns
 
 The Dashboard and Campaigns pages of the Social Media Manager now work. Still nothing is created or published on Instagram, and tournaments, leagues and players are unchanged.
