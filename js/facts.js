@@ -1,6 +1,6 @@
 /* v26ba: the Statistics / Facts tab of every tournament and league. The numbers come from js/stats.js (PadelStats);
    this file only draws them: hero, Hall of Fame, podiums, record cards, court score cards, charts, fun facts,
-   filters, export to PDF (print) and to an image, and sharing. Read only: no action, no stored data. */
+   filters, export to PDF (print) and to an image; v26be: ℹ explanations and the +N breakdown popups (the Share buttons were removed). Read only: no action, no stored data. */
 (function () {
   'use strict';
   var UI = window.PadelUI, E = UI.E, S = UI.S, esc = UI.esc, A = UI.acts;
@@ -46,29 +46,140 @@
 
   function filterFromRoute() { var q = UI.route.query || {}; return { group: q.fg || '', entity: q.fe || '', stage: q.fs || '' }; }
   function isMine(r, me) { return !!(me && me.length && r.holders && r.holders.some(function (h) { return me.indexOf(h.id) >= 0; })); }
-  function shareBtn(text, label) {
-    return '<button type="button" class="fx-share" data-act="fx-share" data-text="' + esc(text) + '" aria-label="' + esc(label || 'Share this fact') + '" title="Share">' + ico('share', 16) + '</button>';
+  /**
+   * v26be: the ℹ next to every statistic. key -> [what it means, how it is worked out, why it matters]. Record keys come from js/stats.js;
+   * a match record is 'match:<key>', a top tile 'tile:<key>', a Top 3 podium 'pod:<key>'. "Side" = the player (Americano, league) or the team.
+   */
+  var INFO = {
+    champion: ['The winner of the event.', 'The winner of the final (tournaments) or the leader of the final ranking (leagues). Shown once the event has a champion.', 'The title everybody plays for.'],
+    runnerUp: ['The side that finished second.', 'The loser of the final (tournaments) or second place in the final ranking (leagues).', 'Second place is a result to be proud of too.'],
+    mostWins: ['The side that won the most matches.', 'Counts every finished match each side won in this view. A tie is not a win.', 'Shows who wins most often, whatever the score.'],
+    fewestLosses: ['The side that lost the fewest matches.', 'Counts losses for every side that played at least half the usual number of matches (at least 2), so a side with one match cannot win it.', 'Hard to beat: the steadiest side of the event.'],
+    winPct: ['The best share of matches won.', 'Wins plus half the ties, divided by matches played, as a percentage. Only sides with enough matches (at least half the usual number, minimum 2) count.', 'Compares sides fairly even when they played a different number of matches.'],
+    bestDiff: ['The best game difference.', 'Games won minus games lost over all finished matches.', 'Shows who wins their games most clearly, not just their matches.'],
+    avgMargin: ['The best average margin per match.', 'Game difference divided by matches played, for sides with enough matches.', 'Like game difference, but fair when sides played a different number of matches.'],
+    mostGames: ['The side that won the most games.', 'Adds up every game the side won in finished matches.', 'A sign of a strong attack over the whole event.'],
+    fewestConceded: ['The side that lost the fewest games.', 'Adds up every game the side lost, for sides with enough matches.', 'A sign of a strong defence.'],
+    undefeated: ['Sides that have not lost a match.', 'Every side with at least 2 finished matches and no loss (ties allowed).', 'Unbeaten records are rare and worth noticing.'],
+    longestWin: ['The longest winning streak.', 'The most matches won one after another, in schedule order, with no tie or loss in between. At least 2 in a row.', 'Shows who can keep winning under pressure.'],
+    longestUnbeaten: ['The longest run without a loss.', 'The most matches in a row, in schedule order, that ended in a win or a tie. At least 2.', 'Rewards steady sides that are hard to beat.'],
+    currentWin: ['The longest winning streak that is still going.', 'Wins in a row counted back from the side\'s latest match. At least 2.', 'Tells you who is in form right now.'],
+    consecutiveGames: ['The most games won one after another.', 'Needs the score game by game, which is not stored, so this stays empty.', 'Would show momentum inside a match.'],
+    improvement: ['The biggest improvement during the event.', 'The average margin in the second half of the side\'s matches minus the average margin in the first half (needs at least 4 matches).', 'Shows who got better as the event went on.'],
+    comeback: ['Wins after losing the first set.', 'Counts matches played in sets that the side won after losing set 1.', 'Comebacks show fighting spirit.'],
+    silentAssassin: ['Reached the knockout without winning their group.', 'Among knockout qualifiers who did not finish first in their group, the one with the most wins.', 'Proof that second place can go far.'],
+    luckyEscape: ['Qualified by the smallest margin.', 'The qualifier whose lead over the best non-qualifier of the same group was the smallest (points, then game difference).', 'Every point in the group stage counts.'],
+    iron: ['The side that played the most matches.', 'Counts finished matches played in this view.', 'Rewards stamina and staying in the event the longest.'],
+    roadWarrior: ['Beat the strongest opponents.', 'For each side, the average win rate of the opponents it beat. Only sides with enough matches and at least one win count.', 'A win against a strong side is worth more than it looks.'],
+    mostImproved: ['The biggest climb in the table.', 'Places gained from the table halfway through the matches to the table now.', 'Shows who finished much stronger than they started.'],
+    consistency: ['The steadiest scores.', 'The smallest spread (standard deviation) of game margins across the side\'s matches, for sides with at least 3 matches.', 'Consistent sides are predictable and reliable.'],
+    giantKiller: ['The biggest upset.', 'Needs player rankings. The win where the gap between the lower ranked winner and the higher ranked loser was the largest.', 'Celebrates the surprise results.'],
+    sos: ['The toughest schedule.', 'The average win rate of all the side\'s opponents in this view.', 'Puts results in context: a hard draw makes wins harder.'],
+    expected: ['Who should have won, and who did.', 'Compares the best ranked side before the event with the actual champion (or leader).', 'Shows whether the favourites delivered.'],
+    relSeed: ['The best finish compared with the starting ranking.', 'Seed position before the event minus finishing position now. Needs player rankings.', 'Rewards sides that beat their ranking.'],
+    over: ['Won more than the ranking expected.', 'For each match the better ranked side is expected to win (a tie counts half). Adds actual minus expected wins. Needs player rankings.', 'Finds the sides playing above their level.'],
+    under: ['Won less than the ranking expected.', 'Same sum as Most Overperforming, lowest total. Needs player rankings.', 'Shows who has not reached their usual level yet.'],
+    efficient: ['The best share of all games.', 'Games won divided by all games played (won plus lost), for sides with enough matches.', 'Shows dominance game by game.'],
+    avgGamesWon: ['Games a side wins in an average match.', 'All games won by all sides divided by the number of sides that played a match.', 'Gives a feel for how matches go in this event.'],
+    avgDiff: ['The usual gap between winner and loser.', 'Average of the winner\'s margin over every match that was not a tie.', 'Small numbers mean close, competitive matches.'],
+    legend: ['The standout side of the event.', 'The champion, or while there is none, the top of the table by results (wins, then game difference, then games won).', 'The side everybody will remember.'],
+    teamOfEvent: ['The best record over the whole event.', 'Highest win percentage, then game difference, among sides with enough matches.', 'Rewards the most complete performance.'],
+    dominant: ['The most dominant side.', 'The best average game margin per match, for sides with enough matches.', 'Wins by big margins, match after match.'],
+    surprise: ['The side that did better than expected.', 'With rankings: the most wins over what the ranking predicted. Without: the biggest climb since halfway.', 'The story of the event.'],
+    offense: ['The best attack.', 'Most games won per match, for sides with enough matches.', 'Scores games quickly and often.'],
+    defense: ['The best defence.', 'Fewest games conceded per match, for sides with enough matches.', 'Hard to score against.'],
+    clutch: ['Wins in tight matches.', 'Counts wins by 2 games or fewer (the number in brackets is all their matches that close).', 'Shows who keeps their nerve when it is close.'],
+    recordBreaker: ['The side holding the most records.', 'Counts the records a side holds in Performance Records, Winning Streaks and Special Awards (not Champion or Runner-up).', 'The all-round record holder.'],
+    firstWinner: ['The first side to win a match.', 'The winner of the first decided match, in schedule order.', 'A fun first.'],
+    lastWinner: ['The last side to win a match.', 'The winner of the last decided match, in schedule order.', 'A fun last.'],
+    firstQualified: ['The first side to reach the knockout.', 'The qualifier whose group finished its matches first (by schedule).', 'A fun first.'],
+    lastQualified: ['The last side to reach the knockout.', 'The qualifier whose group finished its matches last.', 'A fun last.'],
+    firstEntered: ['The first result entered.', 'Needs the time a result was saved, which is not stored, so this stays empty.', 'Would show who reports fastest.'],
+    lastEntered: ['The last result entered.', 'Needs the time a result was saved, which is not stored, so this stays empty.', 'Would show who reports last.'],
+    competitiveGroup: ['The closest group.', 'The smallest average margin of victory over the group\'s finished matches.', 'Shows where every match was a fight.'],
+    strongestGroup: ['The strongest group.', 'With rankings: the best (lowest) average ranking of its players. Otherwise: the most knockout wins by its sides.', 'The group of death.'],
+    highestGroup: ['The highest scoring group.', 'The most games per match on average over the group\'s finished matches.', 'Where the long, high scoring matches were.'],
+    'match:highestScoring': ['The match where one side reached the highest score.', 'Highest score by one side, then the most total games.', 'A match to remember.'],
+    'match:closest': ['The closest decided match.', 'The smallest margin between winner and loser, then the most games.', 'Every game counted.'],
+    'match:biggestWin': ['The biggest win.', 'The largest margin between winner and loser, then the most games.', 'The most one-sided result.'],
+    'match:mostCompetitive': ['The most balanced match.', 'The loser\'s score as a share of the winner\'s score: the higher, the closer the match for the games played.', 'Close matches make the best stories.'],
+    'match:longest': ['The longest match.', 'Needs match start and finish times, which are not stored yet.', 'Would show the marathon match.'],
+    'match:fastest': ['The fastest match.', 'Needs match start and finish times, which are not stored yet.', 'Would show the quickest result.'],
+    'match:mostGames': ['The match with the most games.', 'Most total games, then the most sets.', 'The longest match by games played.'],
+    'match:firstMatch': ['The first match of the event.', 'The first finished match in schedule order (date, time, round).', 'Where it all started.'],
+    'match:lastMatch': ['The latest match of the event.', 'The last finished match in schedule order.', 'The most recent result.'],
+    'tile:teams': ['How many sides take part.', 'Players (Americano, league) or teams in the event, or in the filtered view.', 'The size of the event.'],
+    'tile:matches': ['Finished matches.', 'Matches with a final result, out of all scheduled matches.', 'Shows how far the event has gone.'],
+    'tile:games': ['All games played.', 'Adds up both scores of every finished match.', 'The amount of padel played.'],
+    'tile:gamesWon': ['Games won by match winners.', 'Adds up the winner\'s score of every decided match.', 'Compare with total games to see how one-sided matches were.'],
+    'tile:avgDuration': ['Average match duration.', 'Needs match start and finish times, which are not stored yet.', 'Would help plan court time.'],
+    'tile:avgGames': ['Games in an average match.', 'Total games divided by finished matches.', 'Shows how long matches usually are.'],
+    'tile:avgMargin': ['The usual winning margin.', 'Average difference between winner and loser over decided matches.', 'Small numbers mean balanced matches.'],
+    'pod:wins': ['Top 3 by matches won.', 'Wins in finished matches.', 'The most successful sides.'],
+    'pod:diff': ['Top 3 by game difference.', 'Games won minus games lost.', 'Who wins their games most clearly.'],
+    'pod:winPct': ['Top 3 by win percentage.', 'Wins plus half the ties, divided by matches played, for sides with enough matches.', 'Fair even with different numbers of matches.']
+  };
+  function infoBtn(key, title) {
+    if (!INFO[key]) return '';
+    return '<button type="button" class="fx-info" data-act="fx-info" data-key="' + esc(key) + '" data-title="' + esc(title) + '" aria-label="What is ' + esc(title) + '?" title="What does this mean?">ℹ</button>';
   }
-  function factText(r, ev) { return r.title + ' · ' + ev.name + ': ' + (r.holder ? r.holder + (r.value ? ' (' + r.value + ')' : '') : r.value || ''); }
+  function moreBtn(r) {
+    var n = (r.detail || r.holders || []).length - 3;
+    return n > 0 && r.detail ? ' <button type="button" class="fx-more" data-act="fx-more" data-key="' + esc(r.key) + '" aria-label="Show all ' + (n + 3) + ' for ' + esc(r.title) + '">+' + n + '</button>' : '';
+  }
+  function holderHtml(r) { return r.detail && r.detail.length > 3 ? esc(String(r.holder || '').replace(/ \+\d+$/, '')) + moreBtn(r) : esc(r.holder); }
+  /** Finds a record of the last drawn report by its key. */
+  function recordOf(key) {
+    if (!last) return null;
+    var secs = last.sections, found = null;
+    Object.keys(secs).forEach(function (k) { (secs[k] || []).forEach(function (r) { if (!found && r.key === key && !r.match) found = r; }); });
+    return found;
+  }
+  // ---- the popup (bottom sheet on a phone, centred on a wide screen)
+  var fxHost = null;
+  function fxModal(inner, label) {
+    if (!fxHost || !document.body.contains(fxHost)) { fxHost = document.createElement('div'); fxHost.id = 'fx-modal-host'; document.body.appendChild(fxHost); }
+    fxHost.innerHTML = '<div class="modal-back fx-sheet-back" data-fx-back="1"><div class="modal fx-sheet" role="dialog" aria-modal="true" aria-label="' + esc(label) + '"><button class="modal-x" data-act="fx-close" aria-label="Close">&times;</button>' + inner + '</div></div>';
+    document.body.classList.add('modal-open');
+    var x = fxHost.querySelector('.modal-x'); if (x) x.focus();
+  }
+  function fxClose() { if (fxHost) fxHost.innerHTML = ''; document.body.classList.remove('modal-open'); }
+  A['fx-close'] = fxClose;
+  document.addEventListener('click', function (ev) { if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-fx-back')) fxClose(); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && fxHost && fxHost.innerHTML) fxClose(); });
+  UI.factsInfoHtml = function (key, title) {
+    var x = INFO[key];
+    if (!x) return '';
+    return '<h2>' + esc(title) + '</h2><dl class="fx-def"><dt>What it means</dt><dd>' + esc(x[0]) + '</dd><dt>How it is calculated</dt><dd>' + esc(x[1]) + '</dd><dt>Why it matters</dt><dd>' + esc(x[2]) + '</dd></dl>';
+  };
+  UI.factsDetailHtml = function (r) {
+    if (!r || !r.detail) return '';
+    return '<h2>' + esc(r.title) + '</h2><p class="muted small">' + r.detail.length + ' share this record' + (r.value ? ' (' + esc(r.value) + ')' : '') + '.</p><div class="stack-s fx-detail">' + r.detail.map(function (d) {
+      return '<details class="card flat"' + (r.detail.length <= 3 ? ' open' : '') + '><summary><b>' + esc(d.name) + '</b> <span class="fx-value">' + esc(d.value) + '</span><br><small class="muted">' + d.played + ' played · ' + d.wins + 'W ' + d.losses + 'L' + (d.ties ? ' ' + d.ties + 'T' : '') + ' · games ' + d.gf + '-' + d.ga + '</small></summary>' +
+        (d.matches.length ? '<ol class="fx-mlist">' + d.matches.map(function (m) { return '<li class="r' + esc(m.result) + '"><span class="fx-res">' + esc(m.result) + '</span><span class="grow">' + esc(m.home) + ' <b>' + esc(m.score) + '</b> ' + esc(m.away) + '<br><small class="muted">' + esc(m.where) + '</small></span></li>'; }).join('') + '</ol>' : '<p class="muted small">No matches in this view.</p>') + '</details>';
+    }).join('') + '</div>';
+  };
+  A['fx-info'] = function (el) { fxModal(UI.factsInfoHtml(el.dataset.key, el.dataset.title || ''), el.dataset.title || 'About this statistic'); };
+  A['fx-more'] = function (el) { var r = recordOf(el.dataset.key); if (r) fxModal(UI.factsDetailHtml(r), r.title); };
 
   /** One record card. Empty records keep their place, with the reason in quiet text. */
   function card(r, ev, me, opts) {
     opts = opts || {};
-    if (r.empty) return '<article class="fx-card is-empty"><div class="fx-ico">' + ico(r.icon) + '</div><div class="fx-body"><span class="fx-title">' + esc(r.title) + '</span><p class="fx-why">' + esc(r.empty) + '</p></div></article>';
+    if (r.empty) return '<article class="fx-card is-empty"><div class="fx-ico">' + ico(r.icon) + '</div><div class="fx-body"><span class="fx-title">' + esc(r.title) + infoBtn(r.key, r.title) + '</span><p class="fx-why">' + esc(r.empty) + '</p></div></article>';
     if (r.match) return matchCard(r, ev, me);
     var mine = isMine(r, me);
     return '<article class="fx-card' + (r.gold ? ' gold' : '') + (mine ? ' fx-me' : '') + (r.stat ? ' fx-stat' : '') + '"><div class="fx-ico">' + ico(r.icon) + '</div><div class="fx-body">' +
-      '<span class="fx-title">' + esc(r.title) + (mine ? ' ' + UI.pill('You', 'gold') : '') + '</span>' +
-      (r.stat ? '<b class="fx-big">' + esc(r.value) + '</b>' : '<b class="fx-holder">' + esc(r.holder) + '</b>' + (r.value ? '<span class="fx-value">' + esc(r.value) + '</span>' : '')) +
+      '<span class="fx-title">' + esc(r.title) + infoBtn(r.key, r.title) + (mine ? ' ' + UI.pill('You', 'gold') : '') + '</span>' +
+      (r.stat ? '<b class="fx-big">' + esc(r.value) + '</b>' : '<b class="fx-holder">' + holderHtml(r) + '</b>' + (r.value ? '<span class="fx-value">' + esc(r.value) + '</span>' : '')) +
       (r.desc ? '<span class="fx-note">' + esc(r.desc) + '</span>' : r.note ? '<span class="fx-note">' + esc(r.note) + '</span>' : '') +
-      (opts.podium && r.podium && r.podium.length > 1 ? miniPodium(r.podium, me) : '') + '</div>' + (r.stat ? '' : shareBtn(factText(r, ev))) + '</article>';
+      (opts.podium && r.podium && r.podium.length > 1 ? miniPodium(r.podium, me) : '') + '</div></article>';      // v26be: no share button
   }
   /** A match record drawn as a court: one side | the scoreboard on the net | the other side. */
   function matchCard(r, ev, me) {
     var m = r.match, mine = isMine(r, me);
-    return '<article class="fx-card fx-matchcard' + (mine ? ' fx-me' : '') + '"><div class="fx-mhead"><span class="fx-ico">' + ico(r.icon) + '</span><span class="fx-title">' + esc(r.title) + '</span><span class="fx-value">' + esc(r.value) + '</span></div>' +
+    return '<article class="fx-card fx-matchcard' + (mine ? ' fx-me' : '') + '"><div class="fx-mhead"><span class="fx-ico">' + ico(r.icon) + '</span><span class="fx-title">' + esc(r.title) + infoBtn('match:' + r.key, r.title) + '</span><span class="fx-value">' + esc(r.value) + '</span></div>' +
       '<div class="fx-court"><span class="fx-side">' + esc(m.home) + '</span><span class="fx-net"><span class="fx-score">' + esc(m.score) + '</span></span><span class="fx-side">' + esc(m.away) + '</span></div>' +
-      '<div class="row between"><span class="fx-note">' + esc(r.note || m.where) + '</span>' + shareBtn(r.title + ' · ' + ev.name + ': ' + m.line + ' (' + r.value + ')') + '</div></article>';
+      '<div class="row between"><span class="fx-note">' + esc(r.note || m.where) + '</span>' + '</div></article>';
   }
   function miniPodium(rows, me) {
     return '<ol class="fx-mini">' + rows.map(function (p, i) { return '<li class="' + (me && me.indexOf(p.id) >= 0 ? 'fx-me' : '') + '"><span class="fx-pos p' + (i + 1) + '">' + (i + 1) + '</span><span class="grow"><span class="fx-mn">' + esc(p.name) + '</span><small>' + esc(p.value) + '</small></span></li>'; }).join('') + '</ol>';
@@ -77,7 +188,7 @@
   function podium(p, me) {
     if (!p.rows.length) return '';
     var order = [p.rows[1], p.rows[0], p.rows[2]], cls = ['p2', 'p1', 'p3'], lab = ['2', '1', '3'];
-    return '<div class="fx-podium card"><div class="fx-phead">' + ico(p.icon, 18) + '<b>' + esc(p.title) + '</b></div><div class="fx-steps">' + order.map(function (x, i) {
+    return '<div class="fx-podium card"><div class="fx-phead">' + ico(p.icon, 18) + '<b>' + esc(p.title) + '</b>' + infoBtn('pod:' + p.key, p.title) + '</div><div class="fx-steps">' + order.map(function (x, i) {
       if (!x) return '<div class="fx-step ' + cls[i] + ' is-void"></div>';
       return '<div class="fx-step ' + cls[i] + (me && me.indexOf(x.id) >= 0 ? ' fx-me' : '') + '"><span class="fx-pname">' + esc(x.name) + '</span><span class="fx-pval">' + esc(x.value) + '</span><span class="fx-block"><i>' + lab[i] + '</i></span></div>';
     }).join('') + '</div></div>';
@@ -107,10 +218,10 @@
       (op.entities.length ? select(ev.unitLabel, 'fe', f.entity, op.entities.map(function (x) { return [x.id, x.name]; })) : '') +
       (op.stages.length > 1 ? select(ev.kind === 'league' ? 'League day' : 'Stage', 'fs', f.stage, op.stages.map(function (x) { return [x.id, x.label]; })) : '') +
       (f.group || f.stage || f.entity ? '<button type="button" class="btn ghost small" data-act="fx-reset">Clear filters</button>' : '') + '</div>';
-    var tools = '<div class="fx-tools"><button type="button" class="btn ghost small" data-act="fx-pdf">' + ico('pdf', 16) + ' Export PDF</button><button type="button" class="btn ghost small" data-act="fx-image">' + ico('image', 16) + ' Save image</button><button type="button" class="btn small" data-act="fx-share-all">' + ico('share', 16) + ' Share</button></div>';
+    var tools = '<div class="fx-tools"><button type="button" class="btn ghost small" data-act="fx-pdf">' + ico('pdf', 16) + ' Export PDF</button><button type="button" class="btn ghost small" data-act="fx-image">' + ico('image', 16) + ' Save image</button></div>';      // v26be: Share removed
     var hero = '<header class="fx-hero"><div class="fx-hero-art" aria-hidden="true">' + ico('trophy', 56) + '</div><div><span class="fx-kicker">Statistics / Facts</span><h2>' + esc(ev.name) + '</h2><p class="muted small">' + UI.pill('Live', 'gold') + ' Worked out from every finished result, so it changes as soon as a score is entered or corrected.</p></div></header>';
     var tiles = '<div class="fx-tiles">' + report.analytics.map(function (t) {
-      return '<div class="fx-tile' + (t.empty ? ' is-empty' : '') + '"' + (t.empty ? ' title="' + esc(t.empty) + '"' : '') + '>' + ico(t.icon, 18) + '<b>' + esc(t.value) + '</b><span>' + esc(t.label) + '</span>' + (t.empty ? '<small>Not recorded</small>' : '') + '</div>';
+      return '<div class="fx-tile' + (t.empty ? ' is-empty' : '') + '"' + (t.empty ? ' title="' + esc(t.empty) + '"' : '') + '>' + ico(t.icon, 18) + '<b>' + esc(t.value) + '</b><span>' + esc(t.label) + infoBtn('tile:' + t.key, t.label) + '</span>' + (t.empty ? '<small>Not recorded</small>' : '') + '</div>';
     }).join('') + '</div>';
     var head = '<div class="fx-top">' + hero + tools + '</div>' + filters;
     if (!report.hasData) return '<div class="fx-root' + (anim ? ' fx-anim' : '') + '">' + head + tiles +
@@ -122,7 +233,7 @@
     var pods = report.podiums.filter(function (p) { return p.rows.length >= 2; });
     if (pods.length && !f.entity) html += UI.sectionHead('Top 3') + '<div class="fx-podiums">' + pods.map(function (p) { return podium(p, me); }).join('') + '</div>';
     if (report.facts.length) html += UI.sectionHead('Fun facts', '<span class="fx-sicon">' + ico('party', 18) + '</span>') + '<ul class="fx-facts">' + report.facts.map(function (x) {
-      return '<li class="' + (x.gold ? 'gold' : '') + (x.ids.some(function (id) { return me.indexOf(id) >= 0; }) ? ' fx-me' : '') + '"><span class="fx-ico">' + ico(x.icon, 18) + '</span><span class="grow">' + esc(x.text) + '</span>' + shareBtn(x.text + ' · ' + ev.name) + '</li>';
+      return '<li class="' + (x.gold ? 'gold' : '') + (x.ids.some(function (id) { return me.indexOf(id) >= 0; }) ? ' fx-me' : '') + '"><span class="fx-ico">' + ico(x.icon, 18) + '</span><span class="grow">' + esc(x.text) + '</span>' + '</li>';
     }).join('') + '</ul>';
     SECTIONS.forEach(function (s) {
       html += UI.sectionHead(s[1], '<span class="fx-sicon">' + ico(s[2], 18) + '</span>') + '<div class="fx-grid' + (s[0] === 'matches' ? ' fx-grid-wide' : '') + '">' + sec[s[0]].map(function (r) { return card(r, ev, me, { podium: s[0] === 'performance' || s[0] === 'insights' }); }).join('') + '</div>';
@@ -159,19 +270,6 @@
   }
   UI.changes['fx-filter'] = function (el) { var c = {}; c[el.dataset.key] = el.value; UI.go(hashWith(c)); };
   A['fx-reset'] = function () { UI.go(hashWith({ fg: '', fe: '', fs: '' })); };
-  function share(text) {
-    var url = location.href;
-    if (navigator.share) { navigator.share({ title: 'JVT Padel · Statistics / Facts', text: text, url: url }).catch(function () {}); return; }
-    var all = text + '\n' + url;
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(all).then(function () { UI.toast('Copied. Paste it anywhere to share.'); }, function () { window.open('https://wa.me/?text=' + encodeURIComponent(all), '_blank', 'noopener'); });
-    else window.open('https://wa.me/?text=' + encodeURIComponent(all), '_blank', 'noopener');
-  }
-  A['fx-share'] = function (el) { share(el.dataset.text || ''); };
-  A['fx-share-all'] = function () {
-    if (!last) return;
-    var top = last.facts.slice(0, 4).map(function (f) { return '• ' + f.text; }).join('\n');
-    share(last.event.name + ' · Statistics / Facts\n' + top);
-  };
   A['fx-pdf'] = function () {
     document.body.classList.add('print-facts');
     var done = function () { document.body.classList.remove('print-facts'); window.removeEventListener('afterprint', done); };

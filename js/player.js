@@ -761,7 +761,7 @@
     else if (p.requested) btn = '<button class="btn ghost small" data-act="partner-withdraw" data-tid="' + esc(tid) + '" data-to="' + esc(p.id) + '">Request sent \u00b7 Cancel</button>';
     else if (p.requestedYou) btn = '<span class="pill gold">Asked you \u00b7 see Requests</span>';
     else btn = '<button class="btn small" data-act="partner-send" data-tid="' + esc(tid) + '" data-to="' + esc(p.id) + '"' + (left <= 0 ? ' disabled title="You already have ' + E.MAX_PARTNER_REQUESTS + ' active requests"' : '') + '>' + (enrolled ? 'Send Request' : 'Enroll and send request') + '</button>';
-    return '<div class="pick" style="cursor:default"><span class="grow"><b>' + esc(p.name) + '</b><br>' + meta + '</span>' + btn + '</div>';
+    return '<div class="pick" style="cursor:default"><span class="grow"><b>' + UI.orgMark(p.id) + esc(p.name) + '</b><br>' + meta + '</span>' + btn + '</div>';
   }
   function searchResultsHtml(tid, q, enrolled, left) {
     q = String(q || '').trim();
@@ -871,7 +871,7 @@
     S.selectPartner(el.dataset.tid, '').then(function (r) { el.disabled = false; if (!r.ok) UI.toast(r.error, true); else UI.toast('Requests cancelled. You are listed as No Partner.'); UI.render(true); });
   };
   function defaultPartners(s, tid, id) {
-    return E.partnerOptions(s, tid, id).filter(function (p) { return p.role !== 'admin'; }).map(function (p) {
+    return E.partnerOptions(s, tid, id).map(function (p) {
       return { id: p.id, name: E.fullName(p), level: p.level, gender: p.gender || '', preferredSide: p.preferredSide || '', waiting: E.isWaitingForPartner(s, tid, p.id) };
     });
   }
@@ -886,7 +886,7 @@
     return '<select class="input' + (open ? ' open-list' : '') + '"' + (open ? ' size="' + Math.min(list.length + 1, 6) + '"' : '') + ' data-change="partner-select" data-tid="' + esc(tid) + '" aria-label="Partner">' +
       '<option value="">No Partner</option>' + list.map(function (p) {
         var lock = tt && E.partnerLockReason(s, tt, p.id, uid());
-        return '<option value="' + esc(p.id) + '"' + (p.id === pick ? ' selected' : '') + (lock && p.id !== pick ? ' disabled' : '') + '>' + esc(p.name + ' · ' + E.LEVEL_LABEL[p.level] + (p.preferredSide ? ', ' + E.SIDE_LABEL[p.preferredSide] : '') + (p.phone ? ', ' + p.phone : '') + (lock ? ' · already in a confirmed team' : p.waiting ? ' · waiting' : '')) + '</option>';
+        return '<option value="' + esc(p.id) + '"' + (p.id === pick ? ' selected' : '') + (lock && p.id !== pick ? ' disabled' : '') + '>' + esc(UI.markText(E.playerById(s, p.id)) + p.name + ' · ' + E.LEVEL_LABEL[p.level] + (p.preferredSide ? ', ' + E.SIDE_LABEL[p.preferredSide] : '') + (p.phone ? ', ' + p.phone : '') + (lock ? ' · already in a confirmed team' : p.waiting ? ' · waiting' : '')) + '</option>';
       }).join('') + '</select>' + (hint ? '<p class="muted small partner-hint">' + esc(hint) + '</p>' : '');
   }
   var searchTimer = null;

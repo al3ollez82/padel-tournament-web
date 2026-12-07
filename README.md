@@ -807,6 +807,19 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26be — Admins play, league steps, statistics explained
+
+In Ali's priority order:
+1. **Admins can join any tournament as a player.** Admins now appear in every player search (Search all players, the partner dropdown search, enrolled-player search, player-match searches), in the Players page for everyone, and their player card opens for players. A player can pick an admin as partner and the admin approves like anyone; the admin joins with **Register as player** and keeps all admin rights. Organizers are still not offered in "Search all players" (unchanged).
+2. **League Matches & Groups, step by step.** Division buttons (start-time order, earliest selected) > Week buttons > two big round buttons: **Matches** and **Player Confirmations**. Matches shows Round 1, Round 2 ... side by side; picking a round shows its matches with court, time, teams and score entry (Save Round as before), then the day's ranking. Player Confirmations shows the week for every division (yes / no / not answered, with links), the names still to answer, an "All / Not answered" filter, and the Yes / No / Replacement cards. Open Week and Rebuild day stay above the two buttons. Replaces the 26bd folding list.
+3. **Statistics drill-down.** The "+N" after a record's names is a button: a popup (a bottom sheet on a phone) lists every holder with their value, record and the matches behind it; streak records list only the matches of the streak. `js/stats.js` adds `detail` to each record (read only).
+4. **ℹ beside every statistic** (records, match records, tiles, Top 3): what it means, how it is calculated, why it matters.
+5. **Red admin diamond.** Admins get a large red shining diamond (SVG, gently shining, still for reduced motion); organizers keep the blue 💎. Text-only places (pickers, score boxes) show 🔴💎. Notifications and e-mails are unchanged.
+6. **Share removed** from Statistics / Facts (the page button and the per-card icons). Export PDF and Save image stay.
+- New test `tests/v26be.test.js`; `tests/v26bd.test.js` and `tests/v26ba.test.js` updated for the new layout and the removed Share.
+
+Deploy: upload the inner folder to Netlify. No SQL change. Redeploy the edge function (`supabase functions deploy api`) so the server uses the same engine.
+
 ## Update 26bd — League fixes: Total Games, division order, Matches & Groups, organizer diamond
 
 1. **Total Games now takes effect at once.** Before, a league day kept the Total Games it had when it was opened, so changing 5 to 4 in Settings during a running week still checked scores against 5. Now saving a new Total Games updates every league day that is open or has matches (score entry, Save Round, the score boxes and "one side fills the other"). Finished days keep the total their saved scores were played to; days not opened yet already followed the league setting. No league or week reset needed.

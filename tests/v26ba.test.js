@@ -177,7 +177,7 @@ test('UI wiring: the tab on player and organizer tournament pages and on both le
 
 test('page: filters, export to PDF and image, sharing, gold records, podiums, empty states, reduced motion', () => {
   const f = rd('js/facts.js'), css = rd('css/styles.css');
-  ['fx-filter', 'fx-reset', 'fx-pdf', 'fx-image', 'fx-share', 'fx-share-all'].forEach((k) => assert.ok(f.indexOf("'" + k + "'") >= 0, k));
+  ['fx-filter', 'fx-reset', 'fx-pdf', 'fx-image'].forEach((k) => assert.ok(f.indexOf("'" + k + "'") >= 0, k));
   assert.ok(/data-key="' \+ key/.test(f) && /'fg'/.test(f) && /'fe'/.test(f) && /'fs'/.test(f));
   assert.ok(/Hall of Fame/.test(f) && /fx-podium/.test(f) && /is-empty/.test(f) && /fx-court/.test(f));
   assert.ok(/Update 26ba/.test(css) && /\.fx-card\.gold/.test(css) && /prefers-reduced-motion: no-preference/.test(css) && /body\.print-facts/.test(css));

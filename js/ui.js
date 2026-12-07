@@ -164,7 +164,12 @@
   UI.ORG_DIAMOND = '\ud83d\udc8e';
   UI.isOrgPlayer = function (p) { return !!p && E.isOrganizerRole(p.role); };
   UI.ORG_MARK = '<span class="org-mark" title="Organizer" aria-label="Organizer" role="img">' + UI.ORG_DIAMOND + '</span> ';
-  UI.orgMark = function (id) { return UI.isOrgPlayer(E.playerById(S.state, id)) ? UI.ORG_MARK : ''; };
+  /** v26be: admins get a large red shining diamond instead (SVG, so it is red on every phone); text-only places show the red dot + diamond. */
+  UI.ADMIN_TEXT = '\ud83d\udd34\ud83d\udc8e';
+  UI.ADMIN_MARK = '<span class="admin-mark" title="Admin" aria-label="Admin" role="img"><svg viewBox="0 0 24 24" width="1.35em" height="1.35em" aria-hidden="true" focusable="false"><defs><linearGradient id="adm-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8a8a"/><stop offset=".45" stop-color="#e3001b"/><stop offset="1" stop-color="#7a0010"/></linearGradient></defs><path d="M6 3h12l4 6-10 12L2 9z" fill="url(#adm-g)" stroke="#ffd0d0" stroke-width=".8"/><path d="M2 9h20M9 3 7.5 9 12 21 16.5 9 15 3" fill="none" stroke="#ffd6d6" stroke-opacity=".7" stroke-width=".7"/><path class="adm-shine" d="M8 5.2 9.6 8" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></svg></span> ';
+  UI.markForRole = function (role) { return role === 'admin' ? UI.ADMIN_MARK : E.isOrganizerRole(role) ? UI.ORG_MARK : ''; };
+  UI.orgMark = function (id) { var p = E.playerById(S.state, id); return p ? UI.markForRole(p.role) : ''; };
+  UI.markText = function (p) { return !p ? '' : p.role === 'admin' ? UI.ADMIN_TEXT + ' ' : E.isOrganizerRole(p.role) ? UI.ORG_DIAMOND + ' ' : ''; };
   UI.pn = function (p) { return p ? (UI.isOrgPlayer(p) ? UI.orgMark(p.id) : '') + esc(E.fullName(p)) : ''; };
   UI.ptId = function (id) { return UI.pt(E.playerById(S.state, id)); };
   UI.teamText = function (s, teamId) { var team = E.teamById(s, teamId); return team && team.playerIds.length ? team.playerIds.map(function (id) { return UI.pt(E.playerById(s, id)); }).filter(Boolean).join(' & ') || E.teamName(s, teamId) : E.teamName(s, teamId); };
@@ -172,11 +177,11 @@
   UI.sideName = function (s, m, side) { var names = E.sidePlayers(s, m, side).map(function (id) { return UI.pt(E.playerById(s, id)); }).filter(Boolean); return names.length ? names.join(' & ') : 'TBD'; };
   UI.teamShort = function (s, teamId) {
     var team = E.teamById(s, teamId); if (!team) return E.teamShortName(s, teamId);
-    var names = team.playerIds.map(function (id) { var p = E.playerById(s, id); return p ? (UI.isOrgPlayer(p) ? UI.ORG_DIAMOND + ' ' : '') + E.shortName(p) : null; }).filter(Boolean);
+    var names = team.playerIds.map(function (id) { var p = E.playerById(s, id); return p ? UI.markText(p) + E.shortName(p) : null; }).filter(Boolean);
     return names.length ? names.join(' / ') : 'TBD';
   };
   UI.pnId = function (id) { return UI.pn(E.playerById(S.state, id)); };
-  UI.pt = function (p) { return p ? (UI.isOrgPlayer(p) ? UI.ORG_DIAMOND + ' ' : '') + E.fullName(p) : ''; };
+  UI.pt = function (p) { return p ? UI.markText(p) + E.fullName(p) : ''; };
   UI.teamName = function (s, teamId) {
     var team = E.teamById(s, teamId);
     if (!team || !team.playerIds.some(function (id) { return UI.isOrgPlayer(E.playerById(s, id)); })) return esc(E.teamName(s, teamId));
@@ -446,7 +451,7 @@
   UI.rankingRows = function (rows, unit) {
     return '<div class="table-wrap"><table class="tbl"><thead><tr><th class="pos">#</th><th>' + 'Name' + '</th><th title="Matches played">MP</th><th title="Wins">W</th><th title="Losses">L</th><th title="Ties">T</th><th title="Points collected">Pts</th></tr></thead><tbody>' +
       rows.map(function (r) {
-        return '<tr' + (r.isMe ? ' class="me"' : '') + '><td class="pos">' + r.rank + '</td><td class="team">' + esc(r.name) + '</td><td>' + r.played + '</td><td>' + r.wins + '</td><td>' + r.losses + '</td><td>' + r.ties + '</td><td class="pts">' + r.points + '</td></tr>';
+        return '<tr' + (r.isMe ? ' class="me"' : '') + '><td class="pos">' + r.rank + '</td><td class="team">' + (E.playerById(S.state, r.id) ? UI.pnId(r.id) : E.teamById(S.state, r.id) ? UI.teamName(S.state, r.id) : esc(r.name)) + '</td><td>' + r.played + '</td><td>' + r.wins + '</td><td>' + r.losses + '</td><td>' + r.ties + '</td><td class="pts">' + r.points + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   };
 

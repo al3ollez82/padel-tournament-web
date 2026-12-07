@@ -20,7 +20,7 @@
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26bd-1';
+  var APP_VERSION = '26be-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -1869,7 +1869,7 @@
     if (!ctx || !ctx.userId) return fail('Sign in first.');
     var p = playerById(s, playerId);
     var staff = ctx.role === 'organizer' || ctx.role === 'admin';
-    if (!p || (p.role === 'admin' && !staff)) return fail('Player not found.');
+    if (!p) return fail('Player not found.');      // v26be: an admin's profile opens for everyone (they can be partners)
     var st = careerSummary(s, p.id);
     var tours = tournamentsFor(s, p.id).map(function (t) {
       return { id: t.id, name: t.name, type: t.type, typeLabel: TYPE_LABEL[t.type], level: t.level, levelLabel: LEVEL_LABEL[t.level], date: t.date, status: statusLabel(t) };
@@ -2863,7 +2863,7 @@
       if (tm.tournamentId !== tid) return;
       tm.playerIds.forEach(function (pid) {
         var p = playerById(s, pid);
-        if (!p || pid === viewerId || p.role === 'admin') return;
+        if (!p || pid === viewerId) return;      // v26be: admins can play and be picked as partners
         if (fullName(p).toLowerCase().indexOf(q) < 0 && String(p.username || '').toLowerCase().indexOf(q) < 0) return;
         if (viewerId && !checkPartnerEligible(s, t, viewerId, pid, false).ok) return;
         var conf = isPlayingTeam(tm);
@@ -2883,7 +2883,7 @@
     if (q.length < 2) return fail('Type at least 2 letters of the name.');
     var pend = pendingRequestsOf(t), list = [];
     s.players.forEach(function (p) {
-      if (p.id === viewerId || isOrganizerRole(p.role) || p.role === 'admin' || isBlocked(p) || !playerListable(p, playerRole(s, viewerId), 'REAL')) return;
+      if (p.id === viewerId || p.role === 'organizer' || isBlocked(p) || !playerListable(p, playerRole(s, viewerId), 'REAL')) return;
       if (fullName(p).toLowerCase().indexOf(q) < 0 && String(p.username || '').toLowerCase().indexOf(q) < 0) return;
       if (viewerId && !checkPartnerEligible(s, t, viewerId, p.id, false).ok) return;
       var tm = teamOf(s, tid, p.id), conf = !!(tm && isPlayingTeam(tm)), enrolled = !!tm, wl = !tm && isOnWaitlist(s, tid, p.id);
@@ -3801,7 +3801,7 @@
     var taken = [], waiting = [];
     if (tid) teamsOf(s, tid).forEach(function (tm) { if (isComplete(s, tm)) taken = taken.concat(tm.playerIds); else waiting = waiting.concat(tm.playerIds); });
     var list = s.players.filter(function (p) {
-      if (p.id === userId || p.role === 'admin' || taken.indexOf(p.id) >= 0 || !playerListable(p, playerRole(s, userId), source)) return false;      // v26av: test players only for an organizer who asks for them
+      if (p.id === userId || taken.indexOf(p.id) >= 0 || !playerListable(p, playerRole(s, userId), source)) return false;      // v26be: admins are found like any player      // v26av: test players only for an organizer who asks for them
       if (tid && tournamentById(s, tid) && !genderAllowed(tournamentById(s, tid), p.gender)) return false;
       if (!isOrganizerRole(playerRole(s, userId)) && isNonJvt(s, p.id)) return false;     // v26g: a player cannot pick a non-JVT partner
       var hay = [p.firstName, p.lastName, p.firstName + ' ' + p.lastName].map(function (x) { return String(x || '').toLowerCase(); });
@@ -6055,7 +6055,7 @@
   function matchPlayerSearch(s, q) {
     q = String(q || '').trim().toLowerCase();
     if (q.length < 2) return [];
-    return s.players.filter(function (p) { return p.role !== 'admin' && playerListable(p, '', 'REAL') && fullName(p).toLowerCase().indexOf(q) >= 0; }).map(function (p) { return Object.assign(pmPerson(s, p.id), { stats: playerMatchStats(s, p.id) }); }).sort(function (a, b) { return cmpStr(a.name, b.name); });
+    return s.players.filter(function (p) { return playerListable(p, '', 'REAL') && fullName(p).toLowerCase().indexOf(q) >= 0; }).map(function (p) { return Object.assign(pmPerson(s, p.id), { stats: playerMatchStats(s, p.id) }); }).sort(function (a, b) { return cmpStr(a.name, b.name); });
   }
   /** MatchHistory rows { matchId, type team|individual, result, winnerId, loserId, date, court }: the locked results. opts.type = TEAM | INDIVIDUAL. */
   function matchHistoryRows(s, opts) {
@@ -6073,7 +6073,7 @@
     var onlyNonJvt = scope === 'NONJVT', onlyJvt = scope === 'JVT';          // v26h/v26l tabs: JVT residents only (organizers count as residents) | Non-JVT only | everyone
     var qd = digitsOf(q), m = matchId ? pmById(s, matchId) : null, taken = m ? pmPlayers(m) : [];
     var list = s.players.filter(function (p) {
-      if (p.role === 'admin' || taken.indexOf(p.id) >= 0 || !playerListable(p, '', 'REAL')) return false;      // v26av
+      if (taken.indexOf(p.id) >= 0 || !playerListable(p, '', 'REAL')) return false;      // v26av; v26be: admins too
       if (onlyNonJvt && (isOrganizerRole(p.role) || isJvtResident(p))) return false;
       if (onlyJvt && !isOrganizerRole(p.role) && !isJvtResident(p)) return false;
       if (!q) return true;
