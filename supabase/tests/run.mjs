@@ -31,7 +31,7 @@ const MOCK = `
   grant select on storage.buckets to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 `;
-const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql'];
+const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql'];
 
 const U = { admin: '00000000-0000-0000-0000-0000000000a1', org: '00000000-0000-0000-0000-0000000000a2',
             p3: '00000000-0000-0000-0000-000000000003', p4: '00000000-0000-0000-0000-000000000004', p5: '00000000-0000-0000-0000-000000000005' };
@@ -97,6 +97,19 @@ async function checks(db) {
   await db.exec(`insert into "approvalLog" (id, action, "playerId") values ('ap_t', 'APPROVED', 'p3')`);
   await as(db, 'p3', async () => { ok((await q(db, 'select * from "approvalLog"')).length === 0, 'a player sees no approval log rows'); });
   await db.exec(`delete from "approvalLog" where id = 'ap_t'`);
+  // ---- v26bf: WhatsApp tables are server-only (the api function uses the service role); nobody reads them from a browser
+  await db.exec(`insert into notification_queue (id, event, player_id, recipient, body) values ('nq_t', 'test', 'p3', '971500000003', 'x') on conflict (id) do nothing`);
+  for (const who of ['anon', 'p3', 'admin']) {
+    await as(db, who, async () => {
+      for (const t of ['notification_queue', 'notification_audit', 'notification_prefs', 'notification_settings']) await throws(db.query(`select * from ${t}`), /permission denied/, who + ' cannot read ' + t);
+      await throws(db.query(`insert into notification_prefs (player_id, whatsapp_enabled) values ('p3', false)`), /permission denied/, who + ' cannot write preferences directly');
+    });
+  }
+  ok((await q(db, `select value from notification_settings where id = 'whatsapp'`))[0].value === '{"enabled":false}', 'WhatsApp sending starts switched off');
+  await throws(db.query(`update notification_queue set status = 'LOST' where id = 'nq_t'`), /check/, 'queue status is checked');
+  await db.exec(`insert into notification_audit (id, action) values ('na_t', 'SENT')`);
+  await throws(db.query(`update notification_audit set action = 'X' where id = 'na_t'`), /append-only/, 'the audit trail cannot be edited');
+  await db.exec(`delete from notification_audit where id = 'na_t'; delete from notification_queue where id = 'nq_t'`);
   await db.exec(`delete from players where id in ('px', 'pt')`);
   // ---- a player
   await as(db, 'p3', async () => {

@@ -8,7 +8,7 @@
  * - update: a new service worker activates immediately; the page reloads itself when it is safe (not while a score is being entered).
  * BUILD is rewritten by `node tools/build-pwa.js` (a hash of the shell files), so a changed file always means a new cache. */
 'use strict';
-var BUILD = 'v24-53be869efb';
+var BUILD = 'v24-1ae90c6c7c';
 var PREFIX = 'jvt-padel-';
 var SHELL_CACHE = PREFIX + 'shell-' + BUILD;
 var RUNTIME_CACHE = PREFIX + 'runtime-' + BUILD;
@@ -16,7 +16,7 @@ var MAX_RUNTIME = 80;
 var SHELL = [
   './', 'index.html', 'offline.html', 'manifest.json',
   'css/themes.css', 'css/styles.css', 'css/splash.css',
-  'js/splash.js', 'js/config.js', 'js/engine.js', 'js/stats.js', 'js/store.js', 'js/ui.js', 'js/profile.js', 'js/facts.js', 'js/player.js', 'js/coach.js', 'js/league.js', 'js/match.js', 'js/menu.js', 'js/themes.js', 'js/pwa.js', 'js/app.js',
+  'js/splash.js', 'js/config.js', 'js/engine.js', 'js/stats.js', 'js/store.js', 'js/ui.js', 'js/profile.js', 'js/facts.js', 'js/player.js', 'js/coach.js', 'js/league.js', 'js/match.js', 'js/menu.js', 'js/whatsapp.js', 'js/themes.js', 'js/pwa.js', 'js/app.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'
 ];
 

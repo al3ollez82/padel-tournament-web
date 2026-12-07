@@ -34,5 +34,8 @@ Action-level guards in `runAction`: unknown action; blocked/unapproved user; rol
 ## `ai/plan`
 Organizer-only, 8 s minimum gap per user, calls Anthropic Messages API (secrets `ANTHROPIC_API_KEY`, `AI_MODEL`, default `claude-sonnet-5-5`). The model only returns a JSON plan; the engine validates names/courts, previews on a cloned state, and only `applyAiSchedule` / `applyAiDraw` (organizer approval) change data, re-validating on the server. Errors surface Anthropic's message (e.g. 400 can mean no API credit).
 
+## `whatsapp/*` (v26bf)
+WhatsApp notifications through UltraMsg (secrets `ULTRAMSG_INSTANCE_ID`, `ULTRAMSG_TOKEN`, `WHATSAPP_CRON_SECRET`). Every successful `act` queues messages for what changed (see `docs/WHATSAPP.md`). Admin only: `status`, `settings`, `test`, `logs`, `failed`, `audit`, `retry`, `process`; `tick` also accepts the cron `secret`; any signed-in user: `prefs`, `prefs/set`.
+
 ## Conventions
 Snapshot/reads are role-filtered; writes go through `act`; the client never writes tables directly (RLS allows client reads only). New action = add to `ACTIONS` (+ `viaTid` if it targets a tournament), rebuild generated copies, add tests.

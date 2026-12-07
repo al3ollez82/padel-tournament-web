@@ -13,6 +13,8 @@ const { PGlite } = await import(process.env.PGLITE || '@electric-sql/pglite');
 const require = createRequire(import.meta.url);
 const E = require('../../js/engine.js');
 const { makeApi } = await import('../functions/api/core.js');
+const { makeNotificationService } = await import('../functions/api/notifications/service.js');
+const { makeMockProvider, ProviderError } = await import('../functions/api/notifications/providers.js');
 const sql = (f) => readFileSync(path.join(here, '..', f), 'utf8');
 
 // ---------- database with the real SQL files ----------
@@ -26,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -34,10 +36,10 @@ function builder(table) {
   const st = { op: 'select', cols: '*', where: [], order: null, range: null, limit: null, rows: null, set: null, conflict: 'id', single: false };
   const b = {
     select(c) { if (st.op === 'select') st.cols = c || '*'; st.returning = true; return b; },
-    order(c) { st.order = c; return b; }, range(a, z) { st.range = [a, z]; return b; }, limit(n) { st.limit = n; return b; },
-    eq(c, v) { st.where.push([c, '=', v]); return b; }, in(c, v) { st.where.push([c, 'in', v]); return b; }, ilike(c, v) { st.where.push([c, 'ilike', v]); return b; },
+    order(c, o) { st.order = c; st.desc = !!(o && o.ascending === false); return b; }, range(a, z) { st.range = [a, z]; return b; }, limit(n) { st.limit = n; return b; },
+    eq(c, v) { st.where.push([c, '=', v]); return b; }, lte(c, v) { st.where.push([c, '<=', v]); return b; }, in(c, v) { st.where.push([c, 'in', v]); return b; }, ilike(c, v) { st.where.push([c, 'ilike', v]); return b; },
     maybeSingle() { st.single = true; return b; },
-    upsert(rows, o) { st.op = 'upsert'; st.rows = rows; if (o && o.onConflict) st.conflict = o.onConflict; return b; },
+    upsert(rows, o) { st.op = 'upsert'; st.rows = Array.isArray(rows) ? rows : [rows]; if (o && o.onConflict) st.conflict = o.onConflict; return b; },
     insert(rows) { st.op = 'insert'; st.rows = Array.isArray(rows) ? rows : [rows]; return b; },
     update(set) { st.op = 'update'; st.set = set; return b; },
     delete() { st.op = 'delete'; return b; },
@@ -47,11 +49,11 @@ function builder(table) {
     try {
       const params = []; const p = (v) => { params.push(v); return '$' + params.length; };
       const where = st.where.length ? ' where ' + st.where.map(([c, o, v]) =>
-        o === 'in' ? `${q(c)} = any(${p(v)}::text[])` : o === 'ilike' ? `${q(c)} ilike ${p(v)}` : `${q(c)} = ${p(v)}`).join(' and ') : '';
+        o === 'in' ? `${q(c)} = any(${p(v)}::text[])` : o === 'ilike' ? `${q(c)} ilike ${p(v)}` : o === '<=' ? `${q(c)} <= ${p(v)}` : `${q(c)} = ${p(v)}`).join(' and ') : '';
       let text;
       const cols = st.cols === '*' ? '*' : st.cols.split(',').map((c) => q(c.trim())).join(',');
       if (st.op === 'select') {
-        text = `select ${cols} from public.${q(table)}${where}${st.order ? ' order by ' + q(st.order) : ''}`;
+        text = `select ${cols} from public.${q(table)}${where}${st.order ? ' order by ' + q(st.order) + (st.desc ? ' desc' : '') : ''}`;
         if (st.range) text += ` limit ${st.range[1] - st.range[0] + 1} offset ${st.range[0]}`; else if (st.limit) text += ` limit ${st.limit}`;
       } else if (st.op === 'insert' || st.op === 'upsert') {
         const keys = [...new Set(st.rows.flatMap((r) => Object.keys(r)))];
@@ -61,6 +63,7 @@ function builder(table) {
       } else if (st.op === 'update') {
         text = `update public.${q(table)} set ` + Object.keys(st.set).map((k) => `${q(k)} = ${p(st.set[k])}`).join(',') + where;
       } else text = `delete from public.${q(table)}${where}`;
+      if (st.op !== 'select' && st.returning) text += ' returning ' + cols;
       const r = await db0.query(text, params);
       if (st.single) { if (r.rows.length > 1) return { data: null, error: { message: 'multiple rows' } }; return { data: r.rows[0] || null, error: null }; }
       return { data: st.op === 'select' ? r.rows : (r.rows || null), error: null };
@@ -1221,5 +1224,118 @@ console.log('store.js in Supabase mode');
     const u = await call({ action: 'act', token: adminTok, name: 'setPlayerBlocked', args: { playerId: pl.id, blocked: false } }); assert.equal(u.ok, true, u.error);
     assert.equal((await call({ action: 'login', username: pl.username, password: 'padel123' })).ok, true);
   });
+
+  // ---------------------------------------------------------------- v26bf: WhatsApp notifications (mock provider only: nothing is ever sent)
+  {
+    const waFail = { fn: null };
+    let waNow = new Date();
+    const waMock = makeMockProvider({ fail: (m) => (waFail.fn ? waFail.fn(m) : null) });
+    const notifySvc = makeNotificationService({ db, provider: waMock, sendGapMs: 0, now: () => waNow, appUrl: 'https://jvt.test' });
+    const apiWa = makeApi({ db, auth, storage, mailer, engine: E, notify: notifySvc, cronSecret: 'cron-secret-xyz', now: () => waNow });
+    const wa = (body) => apiWa.handle(body);
+    const q = async (where = 'true') => rows(`select * from notification_queue where ${where} order by seq`);
+    const pls = await rows(`select id, username, "firstName", phone from players where role = 'player' and not is_test_player and approval_status = 'APPROVED' and not blocked and phone <> '' order by id limit 4`);
+    assert.equal(pls.length, 4, 'four real players with phones');
+    let wtid;
+    await test('v26bf: WhatsApp admin routes are for admins only; sending starts switched off', async () => {
+      assert.equal((await wa({ action: 'whatsapp/status' })).auth, true);
+      assert.match((await wa({ action: 'whatsapp/status', token: org.token })).error, /Only an admin/);
+      assert.match((await wa({ action: 'whatsapp/logs', token: player.token })).error, /Only an admin/);
+      assert.match((await wa({ action: 'whatsapp/tick', secret: 'wrong' })).error, /sign in/i);
+      const st = await wa({ action: 'whatsapp/status', token: adminTok });
+      assert.equal(st.ok, true, st.error); assert.equal(st.provider, 'mock'); assert.equal(st.connection.connected, true); assert.equal(st.settings.enabled, false);
+      assert.equal(st.events.length, 8);
+      assert.match((await call({ action: 'whatsapp/status', token: adminTok })).error, /not set up/, 'a server without the service says so');
+      const mk = await wa({ action: 'act', token: adminTok, name: 'createTournament', args: { type: 'GROUP_STAGE', name: 'WA Cup', category: 'MIX', level: 'OPEN', date: '2027-03-01', location: 'JVT', capacity: 8, fees: 0, isActive: true, enrollmentType: 'TEAM' } });
+      assert.equal(mk.ok, true, mk.error); wtid = mk.result.tournamentId;
+      assert.equal((await wa({ action: 'act', token: adminTok, name: 'addPair', args: { tid: wtid, a: pls[0].id, b: pls[1].id } })).ok, true);
+      assert.equal((await q()).length, 0, 'switched off: nothing queued, nothing sent'); assert.equal(waMock.sent.length, 0);
+    });
+    await test('v26bf: switched on, a registration is queued, sent through the provider and audited', async () => {
+      const set = await wa({ action: 'whatsapp/settings', token: adminTok, enabled: true });
+      assert.equal(set.ok, true, set.error); assert.equal(set.settings.enabled, true);
+      const r = await wa({ action: 'act', token: adminTok, name: 'addPair', args: { tid: wtid, a: pls[2].id, b: pls[3].id } });
+      assert.equal(r.ok, true, r.error);
+      const sent = await q(`event = 'registration'`);
+      assert.deepEqual(sent.map((x) => [x.player_id, x.status, x.attempts]).sort(), [[pls[2].id, 'SENT', 1], [pls[3].id, 'SENT', 1]].sort());
+      assert.equal(waMock.sent.length, 2); assert.match(waMock.sent[0].body, /WA Cup/); assert.match(waMock.sent[0].body, /https:\/\/jvt\.test/);
+      assert.ok(waMock.sent.every((m) => /^\d{8,15}$/.test(m.to)), 'international digits');
+      const au = await rows(`select action, recipient from notification_audit where queue_id = $1 order by seq`, [sent[0].id]);
+      assert.deepEqual(au.map((x) => x.action), ['QUEUED', 'SENT']); assert.match(au[0].recipient, /^\+\d{4}\*+\d{3}$/, 'phone masked in the audit');
+      assert.equal((await rows(`select count(*)::int c from notification_audit where action = 'SETTINGS'`))[0].c, 1);
+    });
+    await test('v26bf: a player can switch WhatsApp off in the profile; their messages are skipped and logged', async () => {
+      const lg = await call({ action: 'login', username: pls[0].username, password: 'padel123' }); assert.equal(lg.ok, true, lg.error);
+      assert.equal((await wa({ action: 'whatsapp/prefs', token: lg.token })).whatsappEnabled, true, 'on by default');
+      assert.equal((await wa({ action: 'whatsapp/prefs/set', token: lg.token, enabled: false })).whatsappEnabled, false);
+      assert.equal((await wa({ action: 'whatsapp/prefs', token: lg.token })).whatsappEnabled, false);
+      assert.equal((await wa({ action: 'act', token: adminTok, name: 'createGroups', args: { tid: wtid, count: 1 } })).ok, true);
+      const dr = await q(`event = 'draw_released'`);
+      assert.equal(dr.length, 4);
+      const mine = dr.find((x) => x.player_id === pls[0].id);
+      assert.equal(mine.status, 'SKIPPED'); assert.match(mine.last_error, /turned WhatsApp notifications off/);
+      assert.ok(dr.filter((x) => x !== mine).every((x) => x.status === 'SENT'));
+      assert.equal((await rows(`select count(*)::int c from notification_audit where action = 'OPT_OUT' and player_id = $1`, [pls[0].id]))[0].c, 1);
+    });
+    await test('v26bf: failed sends are retried with back-off, then marked FAILED; an admin can retry them', async () => {
+      if (!(await rows(`select id from matches where "tournamentId" = $1`, [wtid])).length) assert.equal((await wa({ action: 'act', token: adminTok, name: 'generateMatches', args: { tid: wtid } })).ok, true);
+      const m = (await rows(`select id from matches where "tournamentId" = $1 order by id limit 1`, [wtid]))[0];
+      waFail.fn = () => new ProviderError('instance busy', { retryable: true });
+      const sv = await wa({ action: 'act', token: adminTok, name: 'saveMatch', args: { matchId: m.id, mode: 'finish', home: 6, away: 3 } });
+      assert.equal(sv.ok, true, sv.error);
+      let res = await q(`event = 'results'`);
+      assert.equal(res.length, 4);
+      const live = res.filter((x) => x.status !== 'SKIPPED');
+      assert.ok(live.length === 3 && live.every((x) => x.status === 'RETRY' && x.attempts === 1 && new Date(x.next_attempt_at) > waNow), 'first try failed, next try in a minute');
+      assert.equal((await wa({ action: 'whatsapp/process', token: adminTok })).processed.sent, 0, 'not due yet');
+      for (let i = 0; i < 6; i++) { waNow = new Date(waNow.getTime() + 4 * 3600 * 1000); const t = await wa({ action: 'whatsapp/tick', secret: 'cron-secret-xyz' }); assert.equal(t.ok, true, t.error); }
+      res = await q(`event = 'results' and status <> 'SKIPPED'`);
+      assert.ok(res.every((x) => x.status === 'FAILED' && x.attempts === 5), JSON.stringify(res.map((x) => [x.status, x.attempts])));
+      const failed = await wa({ action: 'whatsapp/failed', token: adminTok });
+      assert.equal(failed.ok, true); assert.ok(failed.items.length >= 3 && failed.items.every((x) => x.status === 'FAILED' && /\*/.test(x.recipient)));
+      const au = await rows(`select action from notification_audit where queue_id = $1 order by seq`, [res[0].id]);
+      assert.deepEqual(au.map((x) => x.action), ['QUEUED', 'RETRY', 'RETRY', 'RETRY', 'RETRY', 'FAILED']);
+      waFail.fn = null;
+      const rt = await wa({ action: 'whatsapp/retry', token: adminTok, all: true }); assert.equal(rt.ok, true); assert.ok(rt.requeued >= 3);
+      assert.ok((await wa({ action: 'whatsapp/process', token: adminTok })).processed.sent >= 3);
+      assert.equal((await q(`event = 'results' and status = 'SENT'`)).length, 3);
+      assert.equal((await rows(`select count(*)::int c from notification_audit where action = 'REQUEUED'`))[0].c >= 3, true);
+    });
+    await test('v26bf: a final provider error is not retried; saving the same score again sends nothing', async () => {
+      const before = (await q()).length;
+      const m = (await rows(`select id from matches where "tournamentId" = $1 order by id limit 1`, [wtid]))[0];
+      assert.equal((await wa({ action: 'act', token: adminTok, name: 'saveMatch', args: { matchId: m.id, mode: 'finish', home: 6, away: 3 } })).ok, true);
+      assert.equal((await q()).length, before, 'no duplicate result messages');
+      waFail.fn = () => new ProviderError('invalid number', { retryable: false });
+      assert.equal((await wa({ action: 'act', token: adminTok, name: 'saveMatch', args: { matchId: m.id, mode: 'finish', home: 6, away: 4 } })).ok, true);
+      const fresh = await q(`event = 'results' and status = 'FAILED' and attempts = 1`);
+      assert.equal(fresh.length, 3, 'a corrected score is a new message, and a final error stops at once');
+      waFail.fn = null;
+    });
+    await test('v26bf: the schedule queues match reminders once, inside the reminder window', async () => {
+      const m = (await rows(`select id from matches where "tournamentId" = $1 order by id limit 1`, [wtid]))[0];
+      await db0.query(`update matches set status = 'NOT_STARTED', "homeScore" = null, "awayScore" = null where id = $1`, [m.id]);      // the only match of the group: make it unplayed again
+      const start = new Date(waNow.getTime() + 60 * 60000);
+      const local = new Date(start.getTime() + 4 * 3600000).toISOString();       // +04:00
+      await db0.query(`update matches set date = $1, time = $2 where id = $3`, [local.slice(0, 10), local.slice(11, 16), m.id]);
+      const t1 = await wa({ action: 'whatsapp/tick', secret: 'cron-secret-xyz' }); assert.equal(t1.ok, true, t1.error);
+      const rem = await q(`event = 'match_reminder'`);
+      assert.equal(rem.length, 4); assert.equal(rem.filter((x) => x.status === 'SENT').length, 3); assert.match(rem.find((x) => x.status === 'SENT').body, /reminder/i);
+      await wa({ action: 'whatsapp/tick', token: adminTok });
+      assert.equal((await q(`event = 'match_reminder'`)).length, 4, 'never twice');
+    });
+    await test('v26bf: test message works while sending is off; bad numbers are refused; logs and audit read back', async () => {
+      assert.equal((await wa({ action: 'whatsapp/settings', token: adminTok, enabled: false })).settings.enabled, false);
+      const n = waMock.sent.length;
+      const t = await wa({ action: 'whatsapp/test', token: adminTok, to: '+971 50 123 4567', message: 'Hello from the test' });
+      assert.equal(t.ok, true, t.error); assert.equal(waMock.sent.length, n + 1); assert.equal(waMock.sent[n].to, '971501234567'); assert.equal(waMock.sent[n].body, 'Hello from the test');
+      assert.match((await wa({ action: 'whatsapp/test', token: adminTok, to: '12' })).error, /valid phone/);
+      const logs = await wa({ action: 'whatsapp/logs', token: adminTok, status: 'SENT', limit: 5 });
+      assert.equal(logs.ok, true); assert.equal(logs.items.length, 5); assert.equal(logs.items[0].event, 'test'); assert.equal(logs.more, true);
+      const au = await wa({ action: 'whatsapp/audit', token: adminTok, queueId: t.id }); assert.deepEqual(au.items.map((x) => x.action).sort(), ['QUEUED', 'SENT']);
+      await assert.rejects(db0.query(`update notification_audit set detail = 'x'`), /append-only/);
+      const st = await wa({ action: 'whatsapp/status', token: adminTok }); assert.ok(st.counts.SENT > 0 && st.counts.SKIPPED > 0);
+    });
+  }
   console.log(`\n${passed} tests passed in total`);
 }

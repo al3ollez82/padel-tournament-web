@@ -19,6 +19,7 @@ Source of truth: `supabase/01_schema.sql` plus incremental migrations `02`..`38`
 | `"approvalLog"` | Audit log of registration approvals (v26av) |
 | `leagues`, `"leagueDivisions"`, `"leagueMembers"`, `"leagueWeeks"`, `"leagueEntries"`, `"leagueMatches"`, `"leagueRankings"` | League module |
 | `settings`, `themes`, `group_rankings` | Key/value settings, themes, stored group rankings (Americano) |
+| `notification_queue`, `notification_audit`, `notification_prefs`, `notification_settings` | WhatsApp queue + history, append-only audit, per-player opt-out, admin switches (v26bf, migration 42, service role only; see WHATSAPP.md) |
 
 ## Relationships (logical, mostly text ids, not all FK-enforced)
 ```

@@ -1,7 +1,7 @@
 # CLAUDE.md: JVT Padel Community (read this first)
 
 Padel tournament + league web app (design D layout in black/gold with padel motifs by default; light and other themes selectable; PWA). Vanilla JS, no framework, no bundler, no top-level package.json.
-Current version: `APP_VERSION` in `js/engine.js` (26be-1 at time of writing; next is 26bf-1).
+Current version: `APP_VERSION` in `js/engine.js` (26bf-1 at time of writing; next is 26bg-1).
 
 ## Golden rules
 1. **Do not change existing behaviour without explicit approval.** Rankings, qualification, draws, scheduling, courts, recorders and tournament settings are production business rules (see `docs/BUSINESS_RULES.md`).
@@ -13,18 +13,18 @@ Current version: `APP_VERSION` in `js/engine.js` (26be-1 at time of writing; nex
 - `js/engine.js` (~8,100 lines): ALL business logic. Pure functions on a `state` object. `ACTIONS` registry + `runAction(s, ctx, name, args)` is the single write entry point. Roles `O` (organizer) / `P` (player) / `ADMIN`.
 - `js/stats.js` Statistics / Facts numbers (pure, read only), `js/facts.js` its tab.
 - `js/coach.js` organizer UI, `js/player.js` player UI, `js/league.js` leagues, `js/match.js` live scoring, `js/store.js` data layer (demo / sheets / supabase), `js/ui.js` helpers.
-- `supabase/functions/api/core.js` API (`makeApi`), `index.ts` Deno wiring (Resend mail, Anthropic AI), `supabase/NN_*.sql` migrations.
+- `supabase/functions/api/core.js` API (`makeApi`), `index.ts` Deno wiring (Resend mail, Anthropic AI, WhatsApp), `notifications/` WhatsApp NotificationService (providers, templates, event detection; see `docs/WHATSAPP.md`), `supabase/NN_*.sql` migrations.
 - `apps-script/Code.template.gs` legacy Google Sheets backend. `azure-sql/` is on hold.
 - `tests/*.test.js` engine/UI tests, `supabase/tests/` PGlite SQL + API tests, `services/test.mjs`.
 
 ## Build and test (run all before delivering)
-Shortcut: `npm run check` does everything below (generated-file check, 48 test files, DB/API and service tests); `npm test` runs just `tests/*.test.js`; `npm run build` rebuilds the generated files. CI runs `.github/workflows/ci.yml` on every push.
+Shortcut: `npm run check` does everything below (generated-file check, all test files, DB/API and service tests); `npm test` runs just `tests/*.test.js`; `npm run build` rebuilds the generated files. CI runs `.github/workflows/ci.yml` on every push.
 ```
 node tools/build-pwa.js          # stamps service-worker.js
 node tools/build-appsscript.js   # Code.template.gs + engine -> apps-script/Code.gs
 node tools/build-edge.js         # engine.js -> supabase/functions/api/engine.generated.js
 for t in tests/*.test.js; do node $t | tail -1; done
-(cd supabase/tests && node run.mjs && node api.test.mjs)   # 156 and 47 expected
+(cd supabase/tests && node run.mjs && node api.test.mjs)   # 174 and 54 expected
 node services/test.mjs                                      # 20 expected
 ```
 ## Release convention (per update)
@@ -36,4 +36,4 @@ Deploy: Netlify static upload of the inner folder; Supabase: run new SQL, `supab
 - `generateDraw` needs every group match played. Brackets are `{MAIN:{size,slots},PLATE:{...}}` with tokens `'#n'`, `'@<groupId>:<pos>'`, `'BYE'`, `''`.
 - Hidden test tournaments/players and unapproved players are stripped for non-organizers in `publicState`.
 - `act()` in core.js is async, `runAction` is sync.
-- Full docs: `docs/` (ARCHITECTURE, DATABASE, API, BUSINESS_RULES, TOURNAMENT_ENGINE, TECHNICAL_DEBT, MIGRATION_SUMMARY, CLAUDE_CODE_ONBOARDING, STRUCTURE_IMPROVEMENTS, ROADMAP).
+- Full docs: `docs/` (ARCHITECTURE, DATABASE, API, BUSINESS_RULES, TOURNAMENT_ENGINE, TECHNICAL_DEBT, MIGRATION_SUMMARY, CLAUDE_CODE_ONBOARDING, STRUCTURE_IMPROVEMENTS, ROADMAP, WHATSAPP).

@@ -6,6 +6,8 @@
 // The engine runs HERE (trusted), with the service-role database client, and the role of the caller always comes
 // from the players table. Row-level security protects direct access; this code is the only thing that bypasses it.
 
+import { detectEvents, dueReminders, queueEvents } from './notifications/events.js';
+
 const PAGE = 1000;
 // Columns written back per table (everything the engine knows about). Password data is never part of this.
 const COLS = {
@@ -35,7 +37,7 @@ const COLS = {
 const ORDER = ['leagues', 'leagueDivisions', 'leagueMembers', 'leagueWeeks', 'leagueEntries', 'leagueMatches', 'leagueRankings', 'tournaments', 'courts', 'settings', 'playerMatches', 'teams', 'waitingList', 'groups', 'draws', 'drawTeams', 'matches', 'media', 'alerts', 'approvalLog'];
 const TABLE_OF = { drawTeams: 'drawTeams' };
 
-export function makeApi({ db, auth, storage, mailer, ai, aiMinGapMs = 8000, engine: E, emailDomain = 'players.jvtpadel.app', maxImageBytes = 2000000, maxGalleryBytes = 4000000 }) {
+export function makeApi({ db, auth, storage, mailer, ai, aiMinGapMs = 8000, engine: E, emailDomain = 'players.jvtpadel.app', maxImageBytes = 2000000, maxGalleryBytes = 4000000, notify = null, defer = null, cronSecret = '', notifyTz = '+04:00', now = () => new Date() }) {
   const ok = (o) => Object.assign({ ok: true }, o || {});
   const fail = (error, extra) => Object.assign({ ok: false, error }, extra || {});
   const emailFor = (u) => `${String(u).toLowerCase()}@${emailDomain}`;
@@ -280,6 +282,7 @@ export function makeApi({ db, auth, storage, mailer, ai, aiMinGapMs = 8000, engi
     const res = E.runAction(state, { userId: who.userId, role: who.role }, name, args);
     if (!res || !res.ok) return fail((res && res.error) || 'Nothing happened.');
     await persist(before, state);
+    await notifyChanges(before, state, who);
     if (name === 'deleteTournament' && res.files && storage.remove) await removeTournamentFiles(res.files);
     if (gone && gone.path && storage.remove) { try { await storage.remove([gone.path], GALLERY_BUCKET); } catch (_e) { /* the row is gone; a stray file is harmless */ } }
     const result = {};
@@ -620,6 +623,66 @@ export function makeApi({ db, auth, storage, mailer, ai, aiMinGapMs = 8000, engi
     return ok();
   }
 
+  // ------------------------------------------------------------ v26bf: WhatsApp notifications (see notifications/ and docs/WHATSAPP.md)
+  /**
+   * After every successful action: find what happened (new registration, partner request, draw, result, ...) and queue a
+   * WhatsApp message through the NotificationService. Sending happens after the reply when the runtime allows it (defer),
+   * so the person who pressed the button never waits for WhatsApp. A notification problem never fails the action.
+   */
+  async function notifyChanges(before, after, who) {
+    if (!notify) return;
+    const job = (async () => {
+      const r = await queueEvents(notify, detectEvents(E, before, after), { actorId: who.userId });
+      if (r.queued.length) await notify.processQueue({ ids: r.queued, limit: Math.min(60, r.queued.length) });
+    })().catch((e) => { try { console.error('whatsapp notify: ' + ((e && e.message) || e)); } catch (_e) { /* no console */ } });
+    if (defer) defer(job); else await job;
+  }
+  const NO_WA = 'WhatsApp notifications are not set up on this server.';
+  async function adminOnly(req) {
+    const who = await whoIs(req.token);
+    if (!who) return { error: fail('Please sign in again.', { auth: true }) };
+    if (who.role !== 'admin') return { error: fail('Only an admin can manage WhatsApp notifications.') };
+    if (!notify) return { error: fail(NO_WA) };
+    return { who };
+  }
+  /** Reminders for matches starting soon, stale sends released, then the queue worked through. Run by a schedule (pg_cron) or an admin. */
+  async function whatsappTick() {
+    const released = await notify.releaseStale();
+    const settings = await notify.getSettings();
+    let reminders = { queued: [], skipped: 0, duplicates: 0, ignored: 0 };
+    if (settings.enabled && settings.events.match_reminder !== false) {
+      const state = await readState(['tournaments', 'matches', 'teams', 'drawTeams', 'leagues', 'leagueMatches', 'courts']);
+      reminders = await queueEvents(notify, dueReminders(E, state, now().getTime(), settings.reminderMinutes, notifyTz), { settings });
+    }
+    const sent = await notify.processQueue({ limit: 40 });
+    return ok({ released, reminders: { queued: reminders.queued.length, skipped: reminders.skipped }, processed: sent });
+  }
+  async function whatsapp(req, what) {
+    if (what === 'prefs' || what === 'prefs/set') {
+      const who = await whoIs(req.token);
+      if (!who) return fail('Please sign in again.', { auth: true });
+      if (!notify) return fail(NO_WA);
+      return ok(what === 'prefs' ? await notify.getPref(who.userId) : await notify.setPref(who.userId, req.enabled === true || req.enabled === 'true'));
+    }
+    if (what === 'tick') {
+      const secretOk = !!cronSecret && typeof req.secret === 'string' && safeEqual(req.secret, cronSecret);
+      if (!secretOk) { const g = await adminOnly(req); if (g.error) return g.error; }
+      if (!notify) return fail(NO_WA);
+      return whatsappTick();
+    }
+    const g = await adminOnly(req); if (g.error) return g.error;
+    const actorId = g.who.userId;
+    if (what === 'status') return ok(await notify.status());
+    if (what === 'settings') return ok({ settings: await notify.saveSettings({ enabled: req.enabled, events: req.events, reminderMinutes: req.reminderMinutes }, actorId) });
+    if (what === 'test') return notify.sendTest({ to: req.to, body: req.message || req.body || '', actorId });
+    if (what === 'logs') return ok(await notify.logs({ status: req.status, event: req.event, limit: req.limit, offset: req.offset }));
+    if (what === 'failed') return ok(await notify.logs({ status: 'FAILED', limit: req.limit, offset: req.offset }));
+    if (what === 'audit') return ok(await notify.auditLog({ queueId: req.queueId, limit: req.limit, offset: req.offset }));
+    if (what === 'retry') return ok(await notify.retry({ ids: Array.isArray(req.ids) ? req.ids.map(String) : req.id ? [String(req.id)] : null, all: req.all === true, actorId }));
+    if (what === 'process') return ok({ processed: await notify.processQueue({ limit: 40 }) });
+    return fail('Unknown action.');
+  }
+
   async function handle(req) {
     try {
       var byTid = /^requests\/by-tournament\/(.+)$/.exec(String(req.action || ''));      // /api/requests/by-tournament/:id
@@ -727,6 +790,17 @@ export function makeApi({ db, auth, storage, mailer, ai, aiMinGapMs = 8000, engi
         case 'partners/assign': return await act({ token: req.token, name: 'addPair', args: { tid: req.tid, a: req.playerA || req.a, b: req.playerB || req.b } });
         case 'partners/reset': return await act({ token: req.token, name: 'resetPartner', args: { tid: req.tid, playerId: req.playerId } });
         case 'partner/respond': return await act({ token: req.token, name: 'respondPartnerRequest', args: { tid: req.tid, fromId: req.fromId, decision: req.decision } });
+        case 'whatsapp/status': return await whatsapp(req, 'status');
+        case 'whatsapp/settings': return await whatsapp(req, 'settings');
+        case 'whatsapp/test': return await whatsapp(req, 'test');
+        case 'whatsapp/logs': return await whatsapp(req, 'logs');
+        case 'whatsapp/failed': return await whatsapp(req, 'failed');
+        case 'whatsapp/audit': return await whatsapp(req, 'audit');
+        case 'whatsapp/retry': return await whatsapp(req, 'retry');
+        case 'whatsapp/process': return await whatsapp(req, 'process');
+        case 'whatsapp/tick': return await whatsapp(req, 'tick');
+        case 'whatsapp/prefs': return await whatsapp(req, 'prefs');
+        case 'whatsapp/prefs/set': return await whatsapp(req, 'prefs/set');
         default: return fail('Unknown action.');
       }
     } catch (e) {

@@ -7,6 +7,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import { makeApi } from './core.js';
 import engine from './engine.generated.js';
+import { makeNotificationService } from './notifications/service.js';
+import { providerFromEnv } from './notifications/providers.js';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -58,7 +60,31 @@ const ai = AI_KEY ? {
   },
 } : undefined;
 
+// v26bf: WhatsApp notifications. UltraMsg today (swap to Meta WhatsApp Cloud API with WHATSAPP_PROVIDER=meta, no code change).
+//   supabase secrets set ULTRAMSG_INSTANCE_ID=instance12345 ULTRAMSG_TOKEN=xxxx WHATSAPP_CRON_SECRET=<long random text>
+//   optional: WHATSAPP_PROVIDER=mock (dry run, nothing is sent)  APP_URL=https://your-site.netlify.app  WHATSAPP_TZ_OFFSET=+04:00
+//             WHATSAPP_DEFAULT_COUNTRY=971  WHATSAPP_SEND_GAP_MS=1200
+// The credentials stay here on the server. An admin switches sending on in the app (More > WhatsApp). See docs/WHATSAPP.md.
+const ENV = Deno.env.toObject();
+const notify = makeNotificationService({
+  db: admin,
+  provider: providerFromEnv(ENV),
+  brand: 'JVT Padel Community',
+  appUrl: ENV.APP_URL || '',
+  defaultCountry: ENV.WHATSAPP_DEFAULT_COUNTRY || '971',
+  sendGapMs: Number(ENV.WHATSAPP_SEND_GAP_MS || 1200),
+  log: (m: string) => console.log(m),
+});
+// Messages are sent after the reply has gone back to the browser (EdgeRuntime.waitUntil), so nobody waits for WhatsApp.
+// deno-lint-ignore no-explicit-any
+const edgeRuntime = (globalThis as any).EdgeRuntime;
+const defer = edgeRuntime && typeof edgeRuntime.waitUntil === 'function' ? (p: Promise<unknown>) => edgeRuntime.waitUntil(p) : null;
+
 const api = makeApi({
+  notify,
+  defer,
+  cronSecret: ENV.WHATSAPP_CRON_SECRET || '',
+  notifyTz: ENV.WHATSAPP_TZ_OFFSET || '+04:00',
   db: admin,
   mailer,
   ai,
