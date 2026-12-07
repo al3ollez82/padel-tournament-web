@@ -129,6 +129,8 @@
   UI.sectionHead = function (title, right) {
     return '<div class="section-head"><h2>' + esc(title) + '</h2>' + (right || '') + '</div>';
   };
+  /** 26bn: links to the public legal pages (real pages outside the app, open without signing in). */
+  UI.legalLinks = function () { return '<nav class="legal-links" aria-label="Legal"><a href="/privacy-policy">Privacy Policy</a><a href="/data-deletion">Data Deletion</a></nav>'; };
   UI.back = function (href, label) { return '<p><a href="' + esc(href) + '">&larr; ' + esc(label || 'Back') + '</a></p>'; };
   /** A player's picture, or their initials when they have none. */
   UI.avatar = function (p, cls) {

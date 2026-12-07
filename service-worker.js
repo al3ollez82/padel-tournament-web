@@ -8,7 +8,7 @@
  * - update: a new service worker activates immediately; the page reloads itself when it is safe (not while a score is being entered).
  * BUILD is rewritten by `node tools/build-pwa.js` (a hash of the shell files), so a changed file always means a new cache. */
 'use strict';
-var BUILD = 'v24-fa2e387003';
+var BUILD = 'v24-507893107a';
 var PREFIX = 'jvt-padel-';
 var SHELL_CACHE = PREFIX + 'shell-' + BUILD;
 var RUNTIME_CACHE = PREFIX + 'runtime-' + BUILD;
@@ -88,6 +88,7 @@ self.addEventListener('fetch', function (event) {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   if (url.origin === self.location.origin) {
     if (url.pathname.slice(-17) === 'service-worker.js') return;       // always fetched fresh so updates are noticed
+    if (/^\/(privacy-policy|data-deletion)(\.html|\/)?$/.test(url.pathname)) return;   // 26bn: public legal pages load straight from the site, never replaced by the app
     if (req.mode === 'navigate') { event.respondWith(pageRequest(event)); return; }
     if (/\.(js|css|json|html)$/.test(url.pathname)) event.respondWith(networkFirst(event)); else event.respondWith(staleWhileRevalidate(event));
     return;

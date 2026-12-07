@@ -36,3 +36,29 @@
   for = "/icons/*"
   [headers.values]
     Cache-Control = "public, max-age=604800"
+
+# 26bn: public legal pages for Meta App Review. Real static HTML (no sign-in, no JavaScript routing),
+# served at clean addresses. The .html files stay reachable too.
+[[redirects]]
+  from = "/privacy-policy"
+  to = "/privacy-policy.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/privacy-policy/"
+  to = "/privacy-policy.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/data-deletion"
+  to = "/data-deletion.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/data-deletion/"
+  to = "/data-deletion.html"
+  status = 200
+  force = true

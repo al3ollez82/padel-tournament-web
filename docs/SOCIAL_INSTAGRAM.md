@@ -13,7 +13,10 @@ The account must be a **Professional** account (Business or Creator). In the Ins
 3. Under *Set up Instagram business login*, add the **OAuth redirect URI**:
    `https://<project-ref>.supabase.co/functions/v1/smm` (exactly this, the `smm` function's address).
 4. Copy the **Instagram app ID** and **Instagram app secret** from that page.
-5. Permissions used: `instagram_business_basic` and `instagram_business_content_publish`. While the app is in
+5. In App settings > Basic, set the **Privacy Policy URL** to `https://jvtpadel.com/privacy-policy` and the
+   **User data deletion** option to *Data deletion instructions URL* with `https://jvtpadel.com/data-deletion`
+   (both are public static pages, 26bn; use your Netlify address instead if the domain is not connected yet).
+6. Permissions used: `instagram_business_basic` and `instagram_business_content_publish`. While the app is in
    development mode, add @JVT.PAdel.Lovers under App roles > Roles as an Instagram tester and accept the invite in the
    Instagram app (Settings > Apps and websites). For long-term use, submit the app for review with these two permissions.
 
