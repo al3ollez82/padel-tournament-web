@@ -106,7 +106,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26bb-1';
+  var APP_VERSION = '26bc-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -7530,7 +7530,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
       var weeks = div ? v.leagueWeeks.filter(function (w) { return w.divisionId === div.id; }).sort(function (a, b) { return a.weekNo - b.weekNo; }) : [];
       var w = weeks.filter(function (x) { return x.date >= today && x.status !== 'FINISHED'; })[0] || weeks.filter(function (x) { return x.date >= today; })[0] || weeks[weeks.length - 1] || null;
       var role = mem && mem.kind === 'WAITING' ? 'WAITING' : mem && mem.kind === 'MEMBER' ? 'MEMBER' : 'SUB';
-      return { id: l.id, name: l.name, imageUrl: l.imageUrl || '', code: l.code || '', role: role, divisionName: role === 'MEMBER' && div ? div.name : role === 'WAITING' ? 'Waiting list · ' + waitingPosition(s, l.id, userId) : 'Sub player', categoryLabel: l.gender === 'FEMALE' ? 'Ladies' : 'Mixed',
+      return { id: l.id, name: l.name, imageUrl: l.imageUrl || '', code: l.code || '', gender: l.gender, role: role, divisionName: role === 'MEMBER' && div ? div.name : role === 'WAITING' ? 'Waiting list · ' + waitingPosition(s, l.id, userId) : 'Sub player', categoryLabel: l.gender === 'FEMALE' ? 'Ladies' : 'Mixed',
         date: w ? w.date : l.startDate, weekNo: w ? w.weekNo : 0, weeks: l.weeks, status: w ? 'Week ' + w.weekNo + ' of ' + l.weeks + ' · ' + WEEK_STATUS_LABEL[w.status] : 'Starts ' + shortDay(l.startDate) };
     });
   }
@@ -7847,7 +7847,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
       groups.push({ key: 't:' + t.id, kind: 'TOURNAMENT', id: t.id, name: t.name, imageUrl: t.imageUrl || '', subtitle: TYPE_LABEL[t.type] + ' \u00b7 ' + shortDay(t.date), status: statusLabel(t), counts: counts(list) });
     });
     if (staff || leagueOpenForPlayer(s, userId)) {
-      leagueCardsFor(s, userId).filter(function (l) { return staff || l.code === 'LADIES'; }).forEach(function (l) {
+      leagueCardsFor(s, userId).filter(function (l) { return staff || isPlayerLeague(l); }).forEach(function (l) {
         var list = myLeagueMatches(s, userId, l.id), lg = leagueById(s, l.id);
         groups.push({ key: 'l:' + l.id, kind: 'LEAGUE', id: l.id, name: l.name, imageUrl: (lg && lg.imageUrl) || '', subtitle: 'League \u00b7 ' + l.divisionName, status: l.status, counts: counts(list) });
       });
@@ -7866,7 +7866,12 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
 
   /** The pages of the league module open to players only in the Ladies Beginners League for now (organizers are not affected). */
   function leagueOpenForPlayer(s, userId) {
-    return applyLeagueView(s, userId, 'player').leagues.some(function (l) { return l.code === 'LADIES'; });
+    return applyLeagueView(s, userId, 'player').leagues.some(isPlayerLeague);
+  }
+  /** v26bc: a league players may open: the Ladies Beginners League preset (code LADIES) or any later ladies league, such as a
+   *  new season created from the form (which has no preset code). Before, a "Season 2" had code '' and its link fell back to the old season. */
+  function isPlayerLeague(l) {
+    return !!l && (l.code === 'LADIES' || l.gender === 'FEMALE');
   }
   /**
    * What the player sees about himself in one league: role (MEMBER / SUB / WAITING), current and past division ("same as last week"),
@@ -8160,7 +8165,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
     leagueById: leagueById, divisionById: divisionById, weekById: weekById, leagueMatchById: leagueMatchById, divisionsOfLeague: divisionsOfLeague, membersOfDivision: membersOfDivision,
     replacementPool: replacementPool, weeksOf: weeksOf, entriesOfWeek: entriesOfWeek, leagueMatchesOfWeek: leagueMatchesOfWeek, leagueCourts: leagueCourts, entryParticipant: entryParticipant,
     waitlistOf: waitlistOf, waitlistEntryOf: waitlistEntryOf, isOnWaitlist: isOnWaitlist, waitlistPosition: waitlistPosition, tournamentFull: tournamentFull, promoteWaitlist: promoteWaitlist,
-    weekReadiness: weekReadiness, replacementOptions: replacementOptions, leagueWeekLock: leagueWeekLock, leagueWeekEndIso: leagueWeekEndIso, leagueHasResults: leagueHasResults, rebuildLeagueRankings: rebuildLeagueRankings, rebuildLeagueRankingsFrom: rebuildLeagueRankingsFrom, leagueNowIso: leagueNowIso, REGEN_ONLY_BEFORE_END: REGEN_ONLY_BEFORE_END, divisionRanking: divisionRanking, leagueRankingGrid: leagueRankingGrid, leagueCardsFor: leagueCardsFor, leaguePlayerInfo: leaguePlayerInfo, leagueUpcomingMatches: leagueUpcomingMatches, organizerStats: organizerStats, setDivOrganizer: setDivOrganizer, leagueOpenForPlayer: leagueOpenForPlayer, leagueAwardPoints: leagueAwardPoints, leaguePointsRange: leaguePointsRange, LEAGUE_POINTS: LEAGUE_POINTS, weekdayLabel: weekdayLabel, timeLabel: timeLabel, eligibleForLeague: eligibleForLeague, weekTotalGames: weekTotalGames,
+    weekReadiness: weekReadiness, replacementOptions: replacementOptions, leagueWeekLock: leagueWeekLock, leagueWeekEndIso: leagueWeekEndIso, leagueHasResults: leagueHasResults, rebuildLeagueRankings: rebuildLeagueRankings, rebuildLeagueRankingsFrom: rebuildLeagueRankingsFrom, leagueNowIso: leagueNowIso, REGEN_ONLY_BEFORE_END: REGEN_ONLY_BEFORE_END, divisionRanking: divisionRanking, leagueRankingGrid: leagueRankingGrid, leagueCardsFor: leagueCardsFor, leaguePlayerInfo: leaguePlayerInfo, leagueUpcomingMatches: leagueUpcomingMatches, organizerStats: organizerStats, setDivOrganizer: setDivOrganizer, leagueOpenForPlayer: leagueOpenForPlayer, isPlayerLeague: isPlayerLeague, leagueAwardPoints: leagueAwardPoints, leaguePointsRange: leaguePointsRange, LEAGUE_POINTS: LEAGUE_POINTS, weekdayLabel: weekdayLabel, timeLabel: timeLabel, eligibleForLeague: eligibleForLeague, weekTotalGames: weekTotalGames,
     createLeague: createLeague, setupLeagues: setupLeagues, updateLeague: updateLeague, updateLeagueDivision: updateLeagueDivision, deleteLeague: deleteLeague,
     addLeagueMember: addLeagueMember, removeLeagueMember: removeLeagueMember, moveLeagueMember: moveLeagueMember, addLeagueReplacement: addLeagueReplacement, addLeagueWaiting: addLeagueWaiting, DIV_ORG_MSG: DIV_ORG_MSG, MATCH_FULL_MSG: MATCH_FULL_MSG, pmIsTie: pmIsTie, removeLeagueReplacement: removeLeagueReplacement,
     leagueOfPlayer: leagueOfPlayer, waitingOf: waitingOf, waitingPosition: waitingPosition, defaultMovement: defaultMovement, leagueMovementPlan: leagueMovementPlan, duplicateLeagueRows: duplicateLeagueRows, rebuildLeagueDay: rebuildLeagueDay, movementMarks: movementMarks, setLeagueMovement: setLeagueMovement, removeLeagueWaiting: removeLeagueWaiting, fillDivisionFromWaiting: fillDivisionFromWaiting,

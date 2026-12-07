@@ -683,7 +683,9 @@
   };
   function playerLeague() {
     var s = S.state, id = uid();
-    var ladies = E.leagueStateFor(s, id, 'player').leagues.filter(function (x) { return S.isOrganizer() || x.code === 'LADIES'; });
+    // v26bc: a new ladies season (no preset code) counts too, and the default is the running league, newest first, not the closed old season
+    var ladies = E.leagueStateFor(s, id, 'player').leagues.filter(function (x) { return S.isOrganizer() || E.isPlayerLeague(x); })
+      .slice().sort(function (a, b) { return (a.status === 'closed') - (b.status === 'closed') || String(b.startDate || '').localeCompare(String(a.startDate || '')); });
     var pick = ladies.filter(function (x) { return x.id === q().league; })[0] || ladies[0];
     var d = E.leagueDashboard(s, id, { leagueId: pick && pick.id, divisionId: q().div, weekNo: q().week });
     var head = '<div class="row lg-title">' + (pick ? UI.circleImg(pick.imageUrl, pick.name, 'lg') : '') + '<div><h1>' + (pick ? esc(pick.name) : 'League') + '</h1><p class="muted">Your league days, rankings and results.</p></div></div>';

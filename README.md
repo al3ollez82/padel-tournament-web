@@ -807,6 +807,17 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bc — New ladies league season opens itself
+
+Fix: a player clicking **Ladies Beginner League Season 2** on the dashboard was taken to the closed **Ladies Beginner League Season** instead.
+- Cause: a league made from the "New league" form has no preset code (`code: ''`), while the player's league page only accepted the `LADIES` preset code. Season 2 was dropped from that list, so the page fell back to the first ladies league it had: the old, closed one.
+- Now a league counts for players when it is the Ladies preset **or** a ladies (`FEMALE`) league (`E.isPlayerLeague`). Used by the dashboard cards, League matches, My Games, the league page and the "league open for players" check. Mixed leagues are unchanged (still organizer only for players).
+- Opening the league page without a league picked now shows the running season first (newest start date), not a closed one. The old season stays in the league picker and in History.
+- Not changed: a league made from the form still has no preset code, so it pays the default ranking points (48 down) and uses "Div n" names, not the Ladies preset's 24 to 1. Tell us if Season 2 should pay the Ladies points.
+- New test `tests/v26bc.test.js`.
+
+Deploy: upload the inner folder to Netlify. No SQL change. Redeploy the edge function (`supabase functions deploy api`) so the server uses the same engine.
+
 ## Update 26bb — Statistics / Facts for old and closed events
 
 The 26ba Statistics / Facts tab now also covers finished and closed tournaments and leagues, for the players who took part as well as organizers.
