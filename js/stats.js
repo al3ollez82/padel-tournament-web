@@ -223,6 +223,8 @@
     });
     return list;
   }
+  /** v26be: the positions of the longest run (the first one when two are as long). */
+  function runIdx(seq, ok) { var best = [], cur = []; seq.forEach(function (r, i) { if (ok(r)) { cur.push(i); if (cur.length > best.length) best = cur.slice(); } else cur = []; }); return best; }
   function run(seq, ok) { var best = 0, cur = 0; seq.forEach(function (r) { if (ok(r)) { cur++; if (cur > best) best = cur; } else cur = 0; }); return best; }
   function perfSort(list, ev) {
     var champ = ev.champion ? ev.champion.ids : [], ru = ev.runnerUp ? ev.runnerUp.ids : [];
@@ -266,10 +268,22 @@
       o.holder = listNames(l.holders.slice(0, 3).map(nm)) + (l.holders.length > 3 ? ' +' + (l.holders.length - 3) : '');
       o.value = fmt(l.best, l.holders[0]);
       o.podium = l.podium.map(function (e) { return { id: e.id, name: e.name, value: fmt(lastVal(l, e), e) }; });
+      o.detail = l.holders.map(function (e) { return detailOf(e, key, fmt(lastVal(l, e), e)); });      // v26be: the breakdown behind "+N"
       if (extra) for (var k in extra) o[k] = extra[k];
       return o;
     }
     var lastVal = function (l, e) { return l._val(e); };
+    /**
+     * v26be: one holder of a record with the matches behind it, for the drill-down popup. Streak records list only the matches of
+     * the streak; every other record lists all of the holder's matches in this view. result: W, L or T for the holder.
+     */
+    function detailOf(e, key, value) {
+      var idx = e.matches.map(function (m, i) { return i; });
+      if (key === 'longestWin' || key === 'longestUnbeaten') idx = runIdx(e.seq, key === 'longestWin' ? function (r) { return r === 'W'; } : function (r) { return r !== 'L'; });
+      else if (key === 'currentWin') idx = idx.slice(idx.length - e.currentWin);
+      return { id: e.id, name: e.name, value: value, played: e.played, wins: e.wins, losses: e.losses, ties: e.ties, gf: e.gf, ga: e.ga,
+        matches: idx.map(function (i) { var m = e.matches[i], d = describe(m); return { id: m.id, line: d.line, home: d.home, away: d.away, score: d.score, where: d.where, result: e.seq[i] }; }) };
+    }
     function L(val, dir, okFn) { return lead(list, val, dir, okFn); }
     var played1 = function (e) { return e.played >= 1; }, played2 = function (e) { return e.played >= 2; }, played3 = function (e) { return e.played >= 3; };
     var minMs = Math.max(2, Math.ceil(median(list.map(function (e) { return e.played; })) / 2));
@@ -306,7 +320,7 @@
     perf.push(rec('mostGames', 'Most Games Won', 'ball', L(function (e) { return e.gf; }, 1, played1), function (v) { return plural(v, 'game'); }));
     perf.push(rec('fewestConceded', 'Fewest Games Conceded', 'shield', L(function (e) { return e.ga; }, -1, regular), function (v, e) { return v + ' in ' + plural(e.played, 'match', 'matches'); }));
     var unbeaten = list.filter(function (e) { return e.played >= 2 && e.losses === 0; });
-    perf.push(unbeaten.length ? { key: 'undefeated', title: 'Undefeated ' + U, icon: 'star', holder: listNames(unbeaten.slice(0, 3).map(nm)) + (unbeaten.length > 3 ? ' +' + (unbeaten.length - 3) : ''), holders: unbeaten.map(function (e) { return { id: e.id, name: e.name }; }), value: unbeaten.length === 1 ? unbeaten[0].wins + '-0' + (unbeaten[0].ties ? '-' + unbeaten[0].ties : '') : unbeaten.length + ' unbeaten', note: 'No match lost', gold: true }
+    perf.push(unbeaten.length ? { key: 'undefeated', title: 'Undefeated ' + U, icon: 'star', holder: listNames(unbeaten.slice(0, 3).map(nm)) + (unbeaten.length > 3 ? ' +' + (unbeaten.length - 3) : ''), holders: unbeaten.map(function (e) { return { id: e.id, name: e.name }; }), detail: unbeaten.map(function (e) { return detailOf(e, 'undefeated', e.wins + '-0' + (e.ties ? '-' + e.ties : '')); }), value: unbeaten.length === 1 ? unbeaten[0].wins + '-0' + (unbeaten[0].ties ? '-' + unbeaten[0].ties : '') : unbeaten.length + ' unbeaten', note: 'No match lost', gold: true }
       : emptyRec('undefeated', 'Undefeated ' + U, 'star', ms.length ? 'Every ' + U.toLowerCase() + ' has lost at least one match.' : WHY.none));
 
     // ---- 🔥 streaks

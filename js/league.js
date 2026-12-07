@@ -186,27 +186,6 @@
         return wrap ? wrap(r, body, dn === r.items.length, weekId) : body;
       })() + '</div>';
   }
-  /**
-   * v26bd: the rounds of an organizer's league day as folding sections (Round 1, Round 2 ...), each holding its matches and its Save
-   * Round form. The round in play (picked, else the first with an unfinished match) starts open; any other can be opened too.
-   */
-  function roundsAcc(weekId, list, isDone, render, wrap) {
-    var rounds = groupRounds(list);
-    if (!rounds.length) return '';
-    var cur = roundSel[weekId];
-    if (!rounds.some(function (r) { return r.no === cur; })) cur = (rounds.filter(function (r) { return r.items.some(function (x) { return !isDone(x.m); }); })[0] || rounds[0]).no;
-    return '<div class="lg-rounds lg-round-accs stack-s">' + rounds.map(function (r) {
-      var dn = r.items.filter(function (x) { return isDone(x.m); }).length, all = dn === r.items.length;
-      var body = '<div class="stack-s lg-round-body">' + r.items.map(function (x) { return render(x.m, x.n, all); }).join('') + '</div>';
-      return '<details class="acc lg-round-acc' + (all ? ' done' : '') + '" data-key="' + esc(weekId) + '" data-round="' + r.no + '"' + (r.no === cur ? ' open' : '') + '><summary class="acc-h"><span class="acc-t"><b>Round ' + r.no + '</b><small class="muted">' + esc(T(r.time)) + ' · ' + r.items.length + ' match' + (r.items.length === 1 ? '' : 'es') + (dn ? ' · ' + dn + ' played' : '') + '</small></span>' + (all ? UI.pill('Saved', 'ok') : '') + '</summary>' +
-        '<div class="acc-b">' + (wrap ? wrap(r, body, all, weekId) : body) + '</div></details>';
-    }).join('') + '</div>';
-  }
-  // opening a round remembers it, so it stays open when the page is drawn again (after a save, the next round opens instead)
-  document.addEventListener('toggle', function (ev) {
-    var d = ev.target;
-    if (d && d.classList && d.classList.contains('lg-round-acc') && d.open) roundSel[d.dataset.key] = Number(d.dataset.round);
-  }, true);
   /** v26bd: a side's names with the organizer diamond (the ids come with the engine's match views; older data falls back to the names). */
   function sideText(ids, names) { return (ids && ids.length ? ids.map(function (id, i) { return UI.ptId(id) || names[i]; }) : names).join(' & '); }
   function matchLine(m, n) {
@@ -280,30 +259,33 @@
       '<div class="seg" role="tablist">' + tabs.map(function (t) { return '<a role="tab" href="' + base + '?tab=' + t[0] + '" aria-selected="' + (t[0] === tab) + '">' + t[1] + '</a>'; }).join('') + '</div>' + body + '</div>';
   }
 
-  // ---- v26bd: Matches & Groups tab (was Weekly). Division (earliest start time first) > league week > rounds of matches; every level
-  // folds open and closed. Only the open week of the open division draws its lists and matches, so the page stays light on a phone.
-  function accHead(href, open, title, sub, right, cls) {
-    return '<a class="acc-h' + (cls ? ' ' + cls : '') + '" href="' + href + '" aria-expanded="' + open + '"><span class="acc-caret" aria-hidden="true">' + (open ? '▾' : '▸') + '</span><span class="acc-t"><b>' + esc(title) + '</b>' + (sub ? '<small class="muted">' + esc(sub) + '</small>' : '') + '</span>' + (right || '') + '</a>';
+  // ---- v26be: Matches & Groups tab. Step by step: Division buttons (earliest start time first, selected by default) > Week buttons >
+  // two big buttons, Matches or Player Confirmations. Matches shows the rounds side by side; picking one shows its matches with score entry.
+  function bigButtons(items, current) {
+    return '<nav class="lg-big" role="tablist" aria-label="Section">' + items.map(function (it) {
+      var on = it.value === current;
+      return '<a role="tab" class="lg-big-btn' + (on ? ' on' : '') + '" aria-selected="' + on + '" href="' + hrefFor({ sec: it.value }) + '"><span class="lg-big-ic" aria-hidden="true">' + it.icon + '</span><b>' + esc(it.label) + '</b>' + (it.sub ? '<small>' + esc(it.sub) + '</small>' : '') + '</a>';
+    }).join('') + '</nav>';
   }
   function weeklyTab(s, l) {
     var divs = E.divisionsByStartTime(s, l.id);
     if (!divs.length) return UI.banner('This league has no divisions.');
-    var did = q().div, dsel = did === 'none' ? null : divs.filter(function (d) { return d.id === did; })[0] || divs[0];
-    var weekNo = q().week === 'none' ? 0 : Number(q().week) || defaultWeekNo(s, l);
-    var html = divs.map(function (d) {
-      var open = !!dsel && dsel.id === d.id, ws = E.weeksOf(s, d.id);
-      var fin = ws.filter(function (w) { return w.status === 'FINISHED'; }).length;
-      var head = accHead(hrefFor({ div: open ? 'none' : d.id, week: '' }), open, d.name, T(d.startTime) + ' – ' + T(d.endTime) + ' · ' + E.membersOfDivision(s, d.id).length + ' players · ' + fin + ' of ' + ws.length + ' weeks finished', '', 'acc-div');
-      if (!open) return '<section class="acc lg-acc-div">' + head + '</section>';
-      var weeks = ws.map(function (w) {
-        var wOpen = w.weekNo === weekNo, played = E.leagueMatchesOfWeek(s, w.id), nDone = played.filter(function (m) { return E.isPlayed(m); }).length;
-        var sub = E.shortDay(w.date) + (played.length ? ' · ' + nDone + ' of ' + played.length + ' matches played' : '');
-        var wh = accHead(hrefFor({ div: d.id, week: wOpen ? 'none' : w.weekNo }), wOpen, 'Week ' + w.weekNo, sub, weekPill(w), 'acc-week');
-        return '<section class="acc lg-acc-week' + (wOpen ? ' open' : '') + '">' + wh + (wOpen ? '<div class="acc-b stack">' + weekControls(s, l, w.weekNo) + divisionDay(s, l, d, w) + '</div>' : '') + '</section>';
-      }).join('');
-      return '<section class="acc lg-acc-div open">' + head + '<div class="acc-b stack-s">' + (weeks || UI.banner('This division has no league days.')) + '</div></section>';
-    }).join('');
-    return '<div class="stack lg-acc-list">' + html + '</div>';
+    var d = divs.filter(function (x) { return x.id === q().div; })[0] || divs[0];
+    var ws = E.weeksOf(s, d.id), weekNo = Number(q().week) || defaultWeekNo(s, l);
+    var w = ws.filter(function (x) { return x.weekNo === weekNo; })[0] || ws[0];
+    var divBar = lgTabs(divs.map(function (x) { return { value: x.id, label: x.name, sub: T(x.startTime) }; }), d.id, 'div', 'Divisions', ['sec', 'only']);
+    if (!w) return '<div class="stack lg-steps">' + divBar + UI.banner('This division has no league days.') + '</div>';
+    var wkBar = lgTabs(ws.map(function (x) {
+      return { value: x.weekNo, label: 'Week ' + x.weekNo, sub: E.shortDay(x.date), cls: x.status === 'FINISHED' ? 'done' : x.status === 'GENERATED' ? 'live' : '' };
+    }), w.weekNo, 'week', 'Weeks of ' + d.name, ['sec', 'only']);
+    var ms = E.leagueMatchesOfWeek(s, w.id), rd = E.weekReadiness(s, w.id);
+    var sec = q().sec === 'confirm' || q().sec === 'matches' ? q().sec : ms.length ? 'matches' : 'confirm';
+    var nDone = ms.filter(function (m) { return E.isPlayed(m); }).length;
+    var secBar = bigButtons([
+      { value: 'matches', label: 'Matches', icon: '🎾', sub: ms.length ? nDone + ' of ' + ms.length + ' played' : 'not generated yet' },
+      { value: 'confirm', label: 'Player Confirmations', icon: '✔', sub: w.status === 'SCHEDULED' ? 'not opened yet' : rd.pending ? rd.pending + ' not answered' : rd.yes + ' yes · ' + rd.no + ' no' }
+    ], sec);
+    return '<div class="stack lg-steps">' + divBar + wkBar + weekControls(s, l, w.weekNo) + secBar + divisionDay(s, l, d, w, sec) + '</div>';
   }
   /** Open Week N (all divisions at once) and Rebuild day N: league-wide controls, shown inside the open week. */
   function weekControls(s, l, weekNo) {
@@ -319,9 +301,10 @@
     }
     return open + rebuild;
   }
-  function divisionDay(s, l, d, w) {
+  function divisionDay(s, l, d, w, sec) {
+    sec = sec || 'confirm';
     var head = '<div class="row between wrap"><div><h2>' + esc(d.name) + '</h2><p class="muted small">' + esc(E.longDay(w.date)) + ' · ' + esc(T(d.startTime) + ' – ' + T(d.endTime)) + ' · ' + esc(courtsText(s, E.leagueCourts(s, l, d, w))) + '</p></div>' + weekPill(w) + '</div>';
-    if (w.status === 'SCHEDULED') return '<section class="card stack-s">' + head + '<p class="muted small">Not opened yet. ' + E.membersOfDivision(s, d.id).length + ' players in this division.</p></section>';
+    if (w.status === 'SCHEDULED') return (sec === 'confirm' ? weekConfirmOverview(s, l, w.weekNo, d.id) : '') + '<section class="card stack-s">' + head + '<p class="muted small">Not opened yet. ' + E.membersOfDivision(s, d.id).length + ' players in this division.</p></section>';
     var entries = E.entriesOfWeek(s, w.id).slice().sort(function (a, b) { return (a.lastPosition || 99) - (b.lastPosition || 99) || (E.fullName(E.playerById(s, a.playerId)) < E.fullName(E.playerById(s, b.playerId)) ? -1 : 1); });
     // v26m: after the matches are generated the organizer can still change confirmations and replacements until the division starts
     var lock = w.status === 'GENERATED' ? E.leagueWeekLock(s, w) : '';
@@ -340,7 +323,9 @@
       if (e.changedAt && w.status !== 'OPEN') repCell += '<span class="muted small lg-changed"> · edited ' + esc(String(e.changedAt).replace('T', ' ').slice(0, 16)) + (e.changedBy ? ' by ' + UI.pnId(e.changedBy) : '') + '</span>';
       return '<article class="lg-pcard"><header class="lg-pcard-h"><span class="rank-pill">' + (e.lastPosition ? '#' + e.lastPosition : 'new') + '</span><b>' + UI.pnId(e.playerId) + '</b></header><div class="lg-pcard-body"><div class="lg-field"><span class="lg-lbl">Confirm</span><div class="lg-confirm">' + confirm + '</div></div><div class="lg-field"><span class="lg-lbl">Replacement</span><div class="lg-rep">' + repCell + '</div></div></div></article>';
     }
-    var rows = entries.map(function (e) { return rowFor(e, editable, false); }).join('');
+    var only = q().only === 'pending';
+    var pendingList = entries.filter(function (e) { return e.confirmed !== 'YES' && e.confirmed !== 'NO'; });
+    var rows = (only ? pendingList : entries).map(function (e) { return rowFor(e, editable, false); }).join('');
     var divOrg = '';
     if (w.status !== 'FINISHED') {
       var seen = {}, cands = s.leagueMembers.filter(function (m) { if (m.leagueId !== l.id || seen[m.playerId]) return false; seen[m.playerId] = true; return true; }).map(function (m) {
@@ -375,11 +360,30 @@
     var courtForm = '<details><summary class="small"><b>Change courts for this day</b></summary><form class="row wrap mt" data-form="lg-week-courts"><input type="hidden" name="weekId" value="' + esc(w.id) + '">' +
       courts.map(function (c) { return '<label class="choice"><input type="checkbox" name="court" value="' + esc(c.id) + '"' + (cur.indexOf(c.id) >= 0 ? ' checked' : '') + '><span>' + esc(c.name) + '</span></label>'; }).join('') + '<button class="btn small" type="submit">Save courts</button></form></details>';
     var ms = E.leagueMatchesOfWeek(s, w.id), TG = E.weekTotalGames(s, w);
-    var matches = ms.length ? UI.sectionHead('Matches · race to ' + TG + ' games') + '<p class="muted small">Enter one score and the other fills in (race to ' + TG + ': 3 here means ' + (TG - 3 < 0 ? 0 : TG - 3) + ' there). Fill in every match of the round, then press Save Round.</p>' + roundsAcc(w.id, ms, function (m) { return E.isPlayed(m); }, function (m, n, saved) { return orgMatch(s, l, d, w, m, TG, courts, n, false, saved); }, orgRoundWrap(s, w, TG, true)) : '';
+    var matches = ms.length ? UI.sectionHead('Matches · race to ' + TG + ' games') + '<p class="muted small">Enter one score and the other fills in (race to ' + TG + ': 3 here means ' + (TG - 3 < 0 ? 0 : TG - 3) + ' there). Fill in every match of the round, then press Save Round.</p>' + roundsHtml(w.id, ms, function (m) { return E.isPlayed(m); }, function (m, n, saved) { return orgMatch(s, l, d, w, m, TG, courts, n, false, saved); }, orgRoundWrap(s, w, TG, true)) : '';
     var rk = E.divisionRanking(s, d.id, w.weekNo);
     var note = editable ? '<p class="muted small">Any league player, sub player or player of another league can replace. A player who plays in his own division gets no points for the replacement match. Sub players earn points in the Sub Ranking. A replaced player takes the last place of the day; with two out, the one whose replacement finished lower is last.</p>' : '';
-    return '<section class="card stack-s">' + head + note + '<div class="lg-list lg-squares">' + rows + '</div>' + summary + divOrg + gen + corrBox + courtForm + '</section>' + matches +
-      (rk.length ? UI.sectionHead(d.name + ' ranking · Week ' + w.weekNo) + rankingTable(s, rk, null, E.movementMarks(s, d.id, w.weekNo)) + movementSummary(s, l, d, w) + replacementsTable(s, w) : '');
+    if (sec === 'matches') {
+      var none = ms.length ? '' : '<p class="muted small">' + (w.status === 'OPEN' ? 'No matches yet. Set Yes or No for every player in Player Confirmations, then generate the Americano matches.' : 'No matches yet.') + '</p>';
+      return '<section class="card stack-s">' + head + none + gen + courtForm + '</section>' + matches +
+        (rk.length ? UI.sectionHead(d.name + ' ranking · Week ' + w.weekNo) + rankingTable(s, rk, null, E.movementMarks(s, d.id, w.weekNo)) + movementSummary(s, l, d, w) + replacementsTable(s, w) : '');
+    }
+    // v26be: Player Confirmations: this week of every division at a glance, the players still to answer, then the cards
+    var overview = weekConfirmOverview(s, l, w.weekNo, d.id);
+    var missing = pendingList.length ? '<div class="banner lg-missing"><b>Not answered yet (' + pendingList.length + '):</b> ' + pendingList.map(function (e) { return UI.pnId(e.playerId); }).join(', ') + '</div>' : (entries.length ? '<div class="banner ok">Everybody in ' + esc(d.name) + ' has answered.</div>' : '');
+    var filter = pendingList.length || only ? '<div class="row wrap lg-filter"><a class="chip-btn' + (only ? '' : ' on') + '" href="' + hrefFor({ only: '' }) + '">All players (' + entries.length + ')</a><a class="chip-btn' + (only ? ' on' : '') + '" href="' + hrefFor({ only: 'pending' }) + '">Not answered (' + pendingList.length + ')</a></div>' : '';
+    return overview + '<section class="card stack-s">' + head + note + missing + filter + '<div class="lg-list lg-squares">' + (rows || '<p class="muted small">Nobody left to answer.</p>') + '</div>' + summary + divOrg + corrBox + '</section>';
+  }
+  /** v26be: Player Confirmations overview: every division of this league week, with yes / no / not answered, ordered by start time. */
+  function weekConfirmOverview(s, l, weekNo, curDiv) {
+    var rows = E.divisionsByStartTime(s, l.id).map(function (d) {
+      var w = E.weeksOf(s, d.id).filter(function (x) { return x.weekNo === weekNo; })[0];
+      if (!w) return '';
+      var rd = E.weekReadiness(s, w.id), open = w.status !== 'SCHEDULED';
+      return '<tr' + (d.id === curDiv ? ' class="me"' : '') + '><td><a href="' + hrefFor({ div: d.id, sec: 'confirm', only: '' }) + '"><b>' + esc(d.name) + '</b></a><br><small class="muted">' + esc(T(d.startTime)) + '</small></td>' +
+        (open ? '<td>' + rd.yes + '</td><td>' + rd.no + (rd.replaced ? ' <small class="muted">(' + rd.replaced + ' repl.)</small>' : '') + '</td><td class="' + (rd.pending ? 'lg-miss' : '') + '">' + (rd.pending ? '<a href="' + hrefFor({ div: d.id, sec: 'confirm', only: 'pending' }) + '">' + rd.pending + '</a>' : '0') + '</td>' : '<td colspan="3" class="muted">not opened</td>') + '</tr>';
+    }).join('');
+    return '<div class="card flat table-wrap"><table class="lg-table lg-conf-sum"><caption class="muted small">Week ' + weekNo + ' confirmations, all divisions</caption><thead><tr><th>Division</th><th>Yes</th><th>No</th><th>Not answered</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
   /** Division summary for a finished league day: who is promoted, who is demoted, and when it is applied. */
   function movementSummary(s, l, d, w) {
@@ -761,7 +765,7 @@
       var matches = w.matches.length ? UI.sectionHead('Matches', UI.pill('Race to ' + w.totalGames)) + roundsHtml(w.id, w.matches, function (m) { return m.status === 'FINISHED'; }, matchLine)
         : UI.banner(w.status === 'GENERATED' || w.status === 'FINISHED' ? 'No matches to show.' : 'Matches appear here once the organizer has generated them.');
       var list = w.status === 'OPEN' ? UI.sectionHead('Who is playing') + '<div class="card flat">' + w.entries.map(function (e) {
-        return '<div class="pick" style="cursor:default"><span class="grow"><b>' + esc(e.name) + '</b>' + (e.replacementName ? '<br><span class="muted small">replaced by ' + esc(e.replacementName) + '</span>' : '') + '</span>' + UI.pill(e.confirmed === 'YES' ? 'Yes' : e.confirmed === 'NO' ? 'No' : 'Waiting', e.confirmed === 'YES' ? 'ok' : '') + '</div>';
+        return '<div class="pick" style="cursor:default"><span class="grow"><b>' + UI.orgMark(e.playerId) + esc(e.name) + '</b>' + (e.replacementName ? '<br><span class="muted small">replaced by ' + esc(e.replacementName) + '</span>' : '') + '</span>' + UI.pill(e.confirmed === 'YES' ? 'Yes' : e.confirmed === 'NO' ? 'No' : 'Waiting', e.confirmed === 'YES' ? 'ok' : '') + '</div>';
       }).join('') + '</div>' : '';
       body = '<div class="row between wrap"><div><h2>' + esc(w.division.name) + ' · Week ' + w.weekNo + '</h2><p class="muted small">' + esc(E.longDay(w.date)) + ' · ' + esc(T(w.division.startTime) + ' – ' + T(w.division.endTime)) + '</p></div>' + UI.pill(w.statusLabel, w.status === 'FINISHED' ? 'ok' : w.status === 'GENERATED' ? 'gold' : '') + '</div>' +
         repNote + confirmCard + tiles + list + matches + (w.ranking.length ? UI.sectionHead(w.division.name + ' · Week ' + w.weekNo + ' ranking') + rankingTable(s, w.ranking, id, d.movement) : '');

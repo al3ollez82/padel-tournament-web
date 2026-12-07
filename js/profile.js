@@ -39,7 +39,7 @@
       ? '<a class="btn wa block" id="wa-btn" href="' + esc(p.whatsappUrl) + '" target="_blank" rel="noopener noreferrer">Contact on WhatsApp</a>'
       : '<button class="btn wa block" disabled>No valid phone number for WhatsApp</button>';
     var st = p.stats, ach = p.achievements || { titles: 0, plateTitles: 0, bestRoundLabel: '' };
-    return '<div class="row">' + UI.avatar({ id: p.id, photoUrl: p.photoUrl, firstName: p.firstName, lastName: p.lastName }, 'big') + '<div><h2>' + (E.isOrganizerRole(p.role) ? UI.ORG_MARK : UI.orgMark(p.id)) + esc(p.name) + UI.nameBadges(p.id) + '</h2>' +
+    return '<div class="row">' + UI.avatar({ id: p.id, photoUrl: p.photoUrl, firstName: p.firstName, lastName: p.lastName }, 'big') + '<div><h2>' + (p.role ? UI.markForRole(p.role) : UI.orgMark(p.id)) + esc(p.name) + UI.nameBadges(p.id) + '</h2>' +
       (p.username ? '<p class="muted small">@' + esc(p.username) + (p.role && p.role !== 'player' ? ' · ' + esc(p.role) : '') + '</p>' : '') + '</div></div>' +
       '<div class="mt">' + UI.kv('Phone', p.phone ? UI.phoneWa(p.phone, p.name) : 'Not provided') + UI.kv('Ranking', p.ranking ? '#' + esc(p.ranking) : 'Not ranked') + UI.kv('Residency', p.isJvtResident ? 'JVT Resident' : 'Non-JVT Resident') + UI.kv('Gender', esc(p.genderLabel || 'Not set')) + UI.kv('Level', esc(p.levelLabel)) +
       UI.kv('Preferred side', esc(p.preferredSideLabel || 'Not set')) + (p.address !== undefined ? UI.kv('Address', esc(p.address || 'Not provided')) : '') + '</div>' +
@@ -116,7 +116,8 @@
   };
   UI.views.players = function () {
     var s = S.state, staff = S.isOrganizer();
-    var list = s.players.filter(function (p) { return staff || p.role !== 'admin'; }).sort(function (a, b) { return E.fullName(a).localeCompare(E.fullName(b)); });
+    var list = s.players.slice().sort(      // v26be: admins are listed like any player
+      function (a, b) { return E.fullName(a).localeCompare(E.fullName(b)); });
     return '<div class="stack"><div class="row between wrap"><h1>Players</h1><span class="muted">' + list.length + ' players</span></div>' +
       '<p class="muted small">Tap a player to open the player card, or the green icon to chat on WhatsApp.</p>' +
       '<label class="field"><span class="sr">Search players</span><input class="input" type="search" placeholder="Search by name" data-input="filter-players" autocomplete="off"></label>' + UI.playerFilterBar() +

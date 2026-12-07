@@ -89,9 +89,9 @@ test('divisions are listed by start time, earliest first; the rules keep the lev
 });
 test('league screens show the earliest division first and open it by default', () => {
   const w = world(), order = (html, re) => [...html.matchAll(re)].map(m => m[1].replace('Ladies ', ''));
-  const mg = leaguePage(w, {});
-  assert.deepStrictEqual(order(mg, /class="acc-h acc-div"[^>]*>.*?<b>((?:Ladies )?Div \d)<\/b>/g), ['Div 3', 'Div 2', 'Div 1']);
-  assert(/class="acc-h acc-div" href="[^"]*div=none[^"]*" aria-expanded="true"[^>]*>.*?<b>Ladies Div 3<\/b>/.test(mg), 'Div 3 is open');
+  const mg = leaguePage(w, {});      // v26be: division buttons (the folding list of 26bd was replaced)
+  assert.deepStrictEqual(order(mg, /role="tab" class="lg-tab[^"]*"[^>]*>((?:Ladies )?Div \d)/g), ['Div 3', 'Div 2', 'Div 1']);
+  assert(/class="lg-tab on"[^>]*>Ladies Div 3</.test(mg), 'Div 3 is selected');
   const rk = leaguePage(w, { tab: 'rankings' });
   assert.deepStrictEqual(order(rk, /role="tab" class="lg-tab[^"]*"[^>]*>((?:Ladies )?Div \d)/g), ['Div 3', 'Div 2', 'Div 1']);
   assert(/Ladies Div 3 ranking/.test(rk), 'rankings open on Div 3');
@@ -107,22 +107,10 @@ test('player dashboard lists divisions by start time', () => {
 });
 
 // ---------------------------------------------------------------- 3. Matches & Groups tab
-test('Matches & Groups: one tab replaces Weekly; Division > Week > Round, all folding', () => {
-  const w = world(), wk = openAndGenerate(w, w.div(3));
-  const html = leaguePage(w, {});
+test('Matches & Groups replaces Weekly and the other tabs stay (layout: tests/v26be.test.js)', () => {
+  const w = world(), html = leaguePage(w, {});
   assert(/>Matches &amp; Groups</.test(html) && !/>Weekly</.test(html));
   ['Divisions', 'Rankings', 'Statistics / Facts', 'Settings'].forEach(t => assert(html.indexOf('>' + t + '</a>') >= 0, t + ' tab kept'));
-  assert.strictEqual((html.match(/class="acc-h acc-week"/g) || []).length, 4, 'the open division lists its 4 weeks');
-  assert(/aria-expanded="true"[^>]*>.*?<b>Week 1<\/b>/.test(html), 'week 1 is open');
-  const rounds = (html.match(/<details class="acc lg-round-acc/g) || []).length;
-  assert.strictEqual(rounds, new Set(E.leagueMatchesOfWeek(w.s, wk.id).map(m => m.time)).size, 'one folding section per round');
-  assert.strictEqual((html.match(/<details class="acc lg-round-acc[^"]*"[^>]*\sopen>/g) || []).length, 1, 'only the round in play starts open');
-  assert(/data-form="lg-round"/.test(html) && /Save Round 1/.test(html));
-  const closed = leaguePage(w, { div: 'none' });
-  assert(!/acc-week/.test(closed) && (closed.match(/aria-expanded="false"/g) || []).length === 3, 'every division can be folded');
-  const weekClosed = leaguePage(w, { div: w.div(3).id, week: 'none' });
-  assert(!/lg-round-acc/.test(weekClosed) && /acc-week/.test(weekClosed), 'weeks fold too');
-  assert(/Open Week 2/.test(leaguePage(w, { div: w.div(3).id, week: '2' })), 'league-wide Open Week sits in the open week');
   assert(/>Matches &amp; Groups</.test(leaguePage(w, { tab: 'matches' })), 'tab=matches works as an alias');
 });
 
@@ -140,9 +128,9 @@ test('organizer diamond: shown before organizer names, never before players', ()
   const wk = openAndGenerate(w, w.div(3));
   const mg = leaguePage(w, { div: w.div(3).id, week: String(wk.weekNo) });
   assert(/💎 P17 Z/.test(mg), 'match assignments show the diamond');
-  assert(/<b><span class="org-mark"[^>]*>💎<\/span> P17 Z<\/b>/.test(mg), 'attendance card shows the diamond');
+  assert(/<b><span class="org-mark"[^>]*>💎<\/span> P17 Z<\/b>/.test(leaguePage(w, { div: w.div(3).id, week: String(wk.weekNo), sec: 'confirm' })), 'attendance card shows the diamond');
   w.s.players.find(p => p.id === 'p17').role = 'admin';
-  assert(/org-mark/.test(loadUi(w.s, 'org1').pnId('p17')), 'admins count as organizers');
+  assert(/admin-mark/.test(loadUi(w.s, 'org1').pnId('p17')), 'admins carry a mark too (the red admin diamond since 26be)');
 });
 test('organizer diamond: tournament team names and match sides', () => {
   const w = world(), UI = loadUi(w.s, 'org1');
