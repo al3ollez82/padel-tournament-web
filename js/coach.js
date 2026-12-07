@@ -29,8 +29,8 @@
     var groups = E.groupsOf(s, t.id);
     if (!groups.length) return UI.banner('No groups were created.');
     return '<div class="grid">' + groups.map(function (g) {
-      var names = E.isAmericano(t) ? g.playerIds.map(function (id) { return E.fullName(E.playerById(s, id)); }) : g.teamIds.map(function (id) { return E.teamName(s, id); });
-      return '<div class="card"><div class="row between"><h3>' + esc(g.name) + '</h3>' + UI.pill(names.length + (E.isAmericano(t) ? ' players' : ' pairs')) + '</div>' + names.map(function (n) { return '<div class="small">' + esc(n) + '</div>'; }).join('') + '</div>';
+      var names = E.isAmericano(t) ? g.playerIds.map(function (id) { return UI.pnId(id); }) : g.teamIds.map(function (id) { return UI.teamName(s, id); });      // HTML, with the organizer diamond
+      return '<div class="card"><div class="row between"><h3>' + esc(g.name) + '</h3>' + UI.pill(names.length + (E.isAmericano(t) ? ' players' : ' pairs')) + '</div>' + names.map(function (n) { return '<div class="small">' + n + '</div>'; }).join('') + '</div>';
     }).join('') + '</div>';
   }
 
@@ -404,7 +404,7 @@
     return s.players.filter(function (p) { return !taken[p.id] && p.role !== 'admin' && E.playerListable(p, 'organizer', pickSource); }).sort(byName);      // v26av: Player Source
   }
   function playerOptions(list, blank) {
-    return UI.options((blank ? [['', blank]] : []).concat(list.map(function (p) { return [p.id, E.fullName(p) + (p.preferredSide ? ' (' + E.SIDE_LABEL[p.preferredSide] + ')' : '')]; })), '');
+    return UI.options((blank ? [['', blank]] : []).concat(list.map(function (p) { return [p.id, UI.pt(p) + (p.preferredSide ? ' (' + E.SIDE_LABEL[p.preferredSide] + ')' : '')]; })), '');
   }
   F['add-entry'] = function (form, d) {
     if (!d.playerId) { UI.toast('Choose a registered player.', true); return; }
@@ -459,7 +459,7 @@
       (hasMatches ? UI.banner('Matches exist, so the groups are locked. Create the groups again to change them.') : '<p class="muted small">Pick a group for each player. A group cannot go over its size.</p>');
     html += '<div class="grid">' + groups.map(function (g) {
       return '<div class="card"><div class="row between"><h3>' + esc(g.name) + '</h3>' + UI.pill(g.playerIds.length + ' / ' + (g.capacity || '–'), g.playerIds.length >= (g.capacity || 99) ? 'ok' : '') + '</div>' +
-        (g.playerIds.length ? g.playerIds.map(function (pid) { return '<div class="small">' + (hasMatches ? UI.playerStar(s, g.id, pid) + ' ' : '') + esc(E.fullName(E.playerById(s, pid))) + '</div>'; }).join('') + (hasMatches ? UI.starLegend(t) : '') : '<p class="muted small">Empty</p>') + '</div>';
+        (g.playerIds.length ? g.playerIds.map(function (pid) { return '<div class="small">' + (hasMatches ? UI.playerStar(s, g.id, pid) + ' ' : '') + UI.pn(E.playerById(s, pid)) + '</div>'; }).join('') + (hasMatches ? UI.starLegend(t) : '') : '<p class="muted small">Empty</p>') + '</div>';
     }).join('') + '</div>';
     var ids = E.enrolledPlayerIds(s, t.id).map(function (id) { return E.playerById(s, id); }).filter(Boolean).sort(byName);
     html += '<div class="card flat mt">' + ids.map(function (p) {
@@ -525,7 +525,7 @@
     var list = E.pendingRequestsOf(t).filter(function (r) { return E.teamOf(s, t.id, r.from); });
     if (!t.fixedPairs || !list.length) return '';
     return UI.sectionHead('Partner requests (' + list.length + ')') + '<div class="card flat">' + list.map(function (r) {
-      return '<div class="pick" style="cursor:default"><span class="grow"><b>' + esc(E.fullName(E.playerById(s, r.from))) + '</b> chose <b>' + esc(E.fullName(E.playerById(s, r.to))) + '</b> <span class="muted small">waiting for approval; until then No Partner</span></span>' +
+      return '<div class="pick" style="cursor:default"><span class="grow"><b>' + UI.pn(E.playerById(s, r.from)) + '</b> chose <b>' + UI.pn(E.playerById(s, r.to)) + '</b> <span class="muted small">waiting for approval; until then No Partner</span></span>' +
         '<button class="btn ghost small" data-act="cancel-request" data-tid="' + esc(t.id) + '" data-from="' + esc(r.from) + '" data-to="' + esc(r.to) + '">Cancel request</button></div>';
     }).join('') + '</div>';
   }
@@ -575,7 +575,7 @@
   function pairsTab(s, t) {
     if (E.isClosed(t)) {
       var done = E.teamsOf(s, t.id).filter(E.isPlayingTeam);
-      return UI.sectionHead('Pairs (' + done.length + ')') + (done.length ? '<div class="card flat">' + done.map(function (tm) { var g = E.groupOfTeam(s, t.id, tm.id); return '<div class="pick" style="cursor:default"><span class="grow"><b>' + esc(E.teamName(s, tm.id)) + '</b><br><span class="muted small">' + (g ? esc(g.name) : 'No group') + '</span></span></div>'; }).join('') + '</div>' : UI.banner('No pairs.'));
+      return UI.sectionHead('Pairs (' + done.length + ')') + (done.length ? '<div class="card flat">' + done.map(function (tm) { var g = E.groupOfTeam(s, t.id, tm.id); return '<div class="pick" style="cursor:default"><span class="grow"><b>' + UI.teamName(s, tm.id) + '</b><br><span class="muted small">' + (g ? esc(g.name) : 'No group') + '</span></span></div>'; }).join('') + '</div>' : UI.banner('No pairs.'));
     }
     var teams = E.teamsOf(s, t.id).slice().sort(function (a, b) { return a.enrolledOn < b.enrolledOn ? -1 : 1; });
     var pairs = teams.filter(E.isPlayingTeam), singles = teams.filter(function (x) { return !E.isPlayingTeam(x); });
@@ -583,7 +583,7 @@
     var html = partnerAssignCard(s, t) + lookingCard(s, t) + partnerRequestsCard(s, t) + UI.sectionHead('Confirmed teams (' + pairs.length + ')') + exportButton(t) +
       (pairs.length ? '<div class="card flat">' + pairs.map(function (tm) {
         var g = E.groupOfTeam(s, t.id, tm.id);
-        return '<div class="pick" style="cursor:default"><span class="grow"><b>' + esc(E.teamName(s, tm.id)) + '</b> ' + UI.waIconsFor(s, tm.playerIds) + '<br><span class="muted small">' + (g ? esc(g.name) : 'Not in a group') + '</span></span>' + UI.pill('Pair', 'ok') +
+        return '<div class="pick" style="cursor:default"><span class="grow"><b>' + UI.teamName(s, tm.id) + '</b> ' + UI.waIconsFor(s, tm.playerIds) + '<br><span class="muted small">' + (g ? esc(g.name) : 'Not in a group') + '</span></span>' + UI.pill('Pair', 'ok') +
           '<button class="btn ghost small" data-act="reset-partner" data-tid="' + esc(t.id) + '" data-player="' + esc(tm.playerIds[0]) + '" title="Dissolves the team: both players go back to No Partner">Reset to No Partner</button></div>' + replaceMemberForm(s, t, tm);
       }).join('') + '</div>' : UI.banner('No pairs yet. Choose two players below to make the first pair.'));
     html += UI.sectionHead('Make a pair') + sourceBar();
@@ -593,7 +593,7 @@
         '<label class="field grow"><span>Second player</span><select class="input" name="b">' + playerOptions(free, 'Choose a player') + '</select></label>' +
         '<button class="btn" type="submit">Save pair</button></form><p class="muted small">Only registered players can be paired. The pair is stored and used for the groups and the round-robin.</p>';
     } else html += UI.banner(free.length ? 'Only one player is free. Register or enroll another player to make a pair.' : 'Every registered player is in a pair.');
-    if (singles.length) html += UI.sectionHead('Waiting for a partner') + '<div class="card flat">' + singles.map(function (tm) { return '<div class="pick" style="cursor:default"><span class="grow"><b>' + esc(E.teamName(s, tm.id)) + '</b> ' + UI.waIconsFor(s, tm.playerIds) + '</span>' + UI.pill('Single', 'gold') + '</div>'; }).join('') + '</div>';
+    if (singles.length) html += UI.sectionHead('Waiting for a partner') + '<div class="card flat">' + singles.map(function (tm) { return '<div class="pick" style="cursor:default"><span class="grow"><b>' + UI.teamName(s, tm.id) + '</b> ' + UI.waIconsFor(s, tm.playerIds) + '</span>' + UI.pill('Single', 'gold') + '</div>'; }).join('') + '</div>';
     return html;
   }
   /** v26an: replace one player of a team, also after the groups are made (fixtures, scores and standings stay). */
@@ -616,9 +616,9 @@
     var fixed = rows.filter(function (r) { return r.rankOverride; });
     return '<details style="margin:0 0 10px"><summary class="muted small" style="cursor:pointer">Fix a team at a rank (special exception)</summary>' +
       '<p class="muted small">The team gets exactly this rank whatever its results; everybody else keeps the normal order. Brackets built from the Overall Ranking use it. Leave the rank empty to go back to the calculated rank.</p>' +
-      (fixed.length ? '<div class="row wrap" style="gap:6px;margin-bottom:6px">' + fixed.map(function (r) { return '<span class="pill gold">' + esc(E.teamShortName(s, r.teamId)) + ' &rarr; ' + r.rank + '</span> <button class="btn small ghost" data-act="rank-override-clear" data-tid="' + esc(t.id) + '" data-id="' + esc(r.teamId) + '">Clear</button>'; }).join('') + '</div>' : '') +
+      (fixed.length ? '<div class="row wrap" style="gap:6px;margin-bottom:6px">' + fixed.map(function (r) { return '<span class="pill gold">' + esc(UI.teamShort(s, r.teamId)) + ' &rarr; ' + r.rank + '</span> <button class="btn small ghost" data-act="rank-override-clear" data-tid="' + esc(t.id) + '" data-id="' + esc(r.teamId) + '">Clear</button>'; }).join('') + '</div>' : '') +
       '<form class="row wrap" data-form="rank-override"><input type="hidden" name="tid" value="' + esc(t.id) + '">' +
-      '<label class="field grow"><span>Team</span><select class="input" name="teamId">' + rows.map(function (r) { return '<option value="' + esc(r.teamId) + '">' + esc(E.teamShortName(s, r.teamId)) + ' (now ' + r.rank + ')</option>'; }).join('') + '</select></label>' +
+      '<label class="field grow"><span>Team</span><select class="input" name="teamId">' + rows.map(function (r) { return '<option value="' + esc(r.teamId) + '">' + esc(UI.teamShort(s, r.teamId)) + ' (now ' + r.rank + ')</option>'; }).join('') + '</select></label>' +
       '<label class="field"><span>Rank</span><input class="input num" type="number" min="1" max="' + rows.length + '" name="rank"></label>' +
       '<button class="btn small" type="submit">Apply</button></form></details>';
   }
@@ -669,7 +669,7 @@
       (conflicts.length ? UI.banner(conflicts.length + ' court clash' + (conflicts.length === 1 ? '' : 'es') + ': two matches share a court at the same time (' + conflicts.slice(0, 3).map(function (c) { return E.courtName(s, c.courtId) + ' at ' + E.timeLabel(c.time); }).join(', ') + (conflicts.length > 3 ? ', …' : '') + '). Change a group window or its courts.') : '');
     html += '<div class="grid">' + groups.map(function (g) {
       var rt = roundTimesText(s, g), picked = E.groupCourts(g), from = g.fromTime || g.startTime || '';
-      var org = g.organizerId ? (E.groupOrganizerActive(g) ? UI.pill('Organizer: ' + E.fullName(E.playerById(s, g.organizerId)), 'gold') + (g.organizerExpiresAt ? ' ' + UI.pill('View only after ' + E.timeLabel(g.organizerExpiresAt.slice(11)), 'gold') : '') : UI.pill('Organizer: ' + E.fullName(E.playerById(s, g.organizerId)) + ' (view only)', 'bad')) : UI.pill('No group organizer');
+      var org = g.organizerId ? (E.groupOrganizerActive(g) ? UI.pill('Organizer: ' + E.fullName(E.playerById(s, g.organizerId)), 'gold') + (g.organizerExpiresAt ? ' ' + UI.pill('View only after ' + E.timeLabel(g.organizerExpiresAt.slice(11)), 'gold') : '') : UI.pill('Organizer: ' + UI.pt(E.playerById(s, g.organizerId)) + ' (view only)', 'bad')) : UI.pill('No group organizer');
       return '<form class="card stack-s group-setup" data-form="group-setup" autocomplete="off"><input type="hidden" name="tid" value="' + esc(t.id) + '"><input type="hidden" name="groupId" value="' + esc(g.id) + '">' +
         '<div class="row between wrap"><h3>' + esc(g.name) + '</h3><span>' + org + '</span></div>' +
         '<fieldset class="court-checks"><legend class="small muted">Courts (tick one or more)</legend>' + (courts.length ? courts.map(function (c) {
@@ -678,7 +678,7 @@
         '<div class="form-grid">' +
         '<label class="field"><span>From time</span><input class="input" type="time" name="fromTime" value="' + esc(from) + '" data-change="group-preview"' + (ro ? ' disabled' : '') + '></label>' +
         '<label class="field"><span>To time</span><input class="input" type="time" name="toTime" value="' + esc(g.toTime || '') + '" data-change="group-preview"' + (ro ? ' disabled' : '') + '></label>' +
-        '<label class="field"><span>Group organizer</span><select class="input" name="organizerId"' + (ro ? ' disabled' : '') + '>' + UI.options([['', 'No group organizer']].concat(people.map(function (p) { return [p.id, E.fullName(p)]; })), g.organizerId) + '</select></label></div>' +
+        '<label class="field"><span>Group organizer</span><select class="input" name="organizerId"' + (ro ? ' disabled' : '') + '>' + UI.options([['', 'No group organizer']].concat(people.map(function (p) { return [p.id, UI.pt(p)]; })), g.organizerId) + '</select></label></div>' +
         '<p class="small gp-out"><b>Round length:</b> <span data-role="gp-text">' + esc(planText(s, g, picked, from, g.toTime || '') || 'Choose courts and a From and To time.') + '</span></p>' +
         (rt ? '<p class="small"><b>Times:</b> ' + esc(rt) + '</p>' : '<p class="muted small">Round times show here once the matches are generated.</p>') +
         (ro ? '' : '<button class="btn" type="submit">Save ' + esc(g.name) + '</button>') + '</form>';
@@ -717,11 +717,11 @@
     var pairList = E.playingTeamsOf(s, t.id);
     html += '<div class="grid">' + groups.map(function (g) {
       return '<div class="card"><div class="row between"><h3>' + esc(g.name) + '</h3>' + UI.pill(g.teamIds.length + ' pairs') + '</div>' +
-        (g.teamIds.length ? g.teamIds.map(function (id) { return '<div class="small">' + esc(E.teamName(s, id)) + '</div>'; }).join('') : '<p class="muted small">Empty</p>') + '</div>';
+        (g.teamIds.length ? g.teamIds.map(function (id) { return '<div class="small">' + UI.teamName(s, id) + '</div>'; }).join('') : '<p class="muted small">Empty</p>') + '</div>';
     }).join('') + '</div>';
     html += '<div class="card flat mt">' + (pairList.length ? pairList.map(function (tm) {
       var g = E.groupOfTeam(s, t.id, tm.id);
-      return '<div class="pick" style="cursor:default"><span class="grow"><b>' + esc(E.teamName(s, tm.id)) + '</b></span><select class="input" style="width:150px" data-change="move-team" data-tid="' + esc(t.id) + '" data-team="' + esc(tm.id) + '" aria-label="Group for ' + esc(E.teamShortName(s, tm.id)) + '">' +
+      return '<div class="pick" style="cursor:default"><span class="grow"><b>' + UI.teamName(s, tm.id) + '</b></span><select class="input" style="width:150px" data-change="move-team" data-tid="' + esc(t.id) + '" data-team="' + esc(tm.id) + '" aria-label="Group for ' + esc(UI.teamShort(s, tm.id)) + '">' +
         UI.options([['', 'Not placed']].concat(groups.map(function (x) { return [x.id, x.name]; })), g ? g.id : '') + '</select></div>';
     }).join('') : '<div class="banner">Make the pairs first.</div>') + '</div>';
     html += groupSetupSection(s, t);
@@ -908,7 +908,7 @@
   function roStack(s, m, i) {
     var sc = function (v) { return '<span class="ss-score">' + (v == null ? '\u2013' : esc(v)) + '</span>'; };
     return '<div class="round-match done" data-mid="' + esc(m.id) + '"><div class="meta"><b>Match ' + (i + 1) + '</b>' + (m.time ? '<span>' + esc(m.time) + '</span>' : '') + '<span>' + esc(E.courtName(s, m.courtId)) + '</span></div>' +
-      UI.scoreStack(E.sideName(s, m, 'home'), sc(m.homeScore), sc(m.awayScore), E.sideName(s, m, 'away')) + '</div>';
+      UI.scoreStack(UI.sideName(s, m, 'home'), sc(m.homeScore), sc(m.awayScore), UI.sideName(s, m, 'away')) + '</div>';
   }
   function roundCard(s, t, r, ro, canUnlock) {
     var ms = r.matchIds.map(function (id) { return E.matchById(s, id); });
@@ -926,10 +926,10 @@
       ms.map(function (m, i) {
         var id = esc(m.id);
         return '<div class="round-match" data-mid="' + id + '"><div class="meta"><b>Match ' + (i + 1) + '</b>' + (m.time ? '<span>' + esc(m.time) + '</span>' : '') + '<select class="input" name="c_' + id + '" aria-label="Court of match ' + (i + 1) + '">' + UI.courtOptions(s, m.courtId, 'Court to be set') + '</select></div>' +
-          UI.scoreStack(E.sideName(s, m, 'home'),
-            '<input class="input num" type="number" min="0" max="' + t.scoringTarget + '" step="1" inputmode="numeric" name="h_' + id + '" value="' + (m.homeScore == null ? '' : m.homeScore) + '" data-input="am-score" data-side="h" aria-label="' + esc(E.sideName(s, m, 'home')) + ' score">',
-            '<input class="input num" type="number" min="0" max="' + t.scoringTarget + '" step="1" inputmode="numeric" name="a_' + id + '" value="' + (m.awayScore == null ? '' : m.awayScore) + '" data-input="am-score" data-side="a" aria-label="' + esc(E.sideName(s, m, 'away')) + ' score">',
-            E.sideName(s, m, 'away')) + '<span class="sum-note"></span></div>';
+          UI.scoreStack(UI.sideName(s, m, 'home'),
+            '<input class="input num" type="number" min="0" max="' + t.scoringTarget + '" step="1" inputmode="numeric" name="h_' + id + '" value="' + (m.homeScore == null ? '' : m.homeScore) + '" data-input="am-score" data-side="h" aria-label="' + esc(UI.sideName(s, m, 'home')) + ' score">',
+            '<input class="input num" type="number" min="0" max="' + t.scoringTarget + '" step="1" inputmode="numeric" name="a_' + id + '" value="' + (m.awayScore == null ? '' : m.awayScore) + '" data-input="am-score" data-side="a" aria-label="' + esc(UI.sideName(s, m, 'away')) + ' score">',
+            UI.sideName(s, m, 'away')) + '<span class="sum-note"></span></div>';
       }).join('') +
       '<div class="round-save"><button class="btn gold" type="submit"' + (prefilled ? '' : ' disabled') + ' data-role="am-save">Save Round ' + r.round + '</button><span class="muted small" data-role="am-count">' + (prefilled ? ms.length + ' of ' + ms.length + ' scores entered \u00b7 ready to save' : '0 of ' + ms.length + ' scores entered') + '</span></div></form>';
   }
@@ -1018,7 +1018,7 @@
 
   // ------------------------------------------------------------ draws
   /** Select options for manual placement. */
-  function entryName(s, plan, id) { return plan.individual ? E.fullName(E.playerById(s, id)) : E.teamShortName(s, id); }
+  function entryName(s, plan, id) { return plan.individual ? E.fullName(E.playerById(s, id)) : UI.teamShort(s, id); }
   function slotRows(s, plan, kind, count) {
     var zone = plan.zones[kind], size = E.bracketSlots(count), byes = size - count, html = '', i;
     var opts = function (cur) { return UI.options([['', 'Choose…']].concat(zone.map(function (id) { return [id, entryName(s, plan, id)]; })), cur || ''); };
@@ -1043,7 +1043,7 @@
     var what = plan.individual ? 'pairs' : 'teams';
     var champ = E.drawChampionId(s, tid, kind);
     var html = '<div class="card stack draw-block"><div class="row between wrap"><h3>' + esc(E.DRAW_LABEL[kind]) + '</h3>' +
-      (champ ? UI.pill('Champion: ' + E.teamShortName(s, champ), 'gold') : exists ? UI.pill('In progress') : UI.pill(count + ' ' + what)) + '</div>' +
+      (champ ? UI.pill('Champion: ' + UI.teamShort(s, champ), 'gold') : exists ? UI.pill('In progress') : UI.pill(count + ' ' + what)) + '</div>' +
       '<p class="muted small">' + (plan.individual ? esc(kind === 'MAIN' ? 'Main: ' + E.DRAW_METHOD_HELP[plan.method].split('. ')[0] + '.' : 'Plate: the remaining players, best first.') : (kind === 'MAIN' ? 'Top 50% of every group, by group table.' : 'Lower 50% of every group, by group table.')) + (plan.individual ? ' Players are paired (strongest with weakest) and each pair is one bracket entry.' : '') + '</p>';
     html += '<ol class="zone">' + zone.map(function (id) {
       var r = plan.entries.filter(function (x) { return (plan.individual ? x.playerId : x.teamId) === id; })[0] || {};
@@ -1089,7 +1089,7 @@
     var dts = drawTeamsOf(s, t.id, kind);
     if (!dts.length) return '';
     var all = []; dts.forEach(function (x) { all = all.concat(x.playerIds); });
-    var opts = function (cur) { return all.map(function (id) { return '<option value="' + esc(id) + '"' + (id === cur ? ' selected' : '') + '>' + esc(E.fullName(E.playerById(s, id))) + '</option>'; }).join(''); };
+    var opts = function (cur) { return all.map(function (id) { return '<option value="' + esc(id) + '"' + (id === cur ? ' selected' : '') + '>' + esc(UI.pt(E.playerById(s, id))) + '</option>'; }).join(''); };
     return '<details class="card stack-s repair"><summary><b>Re-pair teams · ' + esc(E.DRAW_LABEL[kind]) + '</b></summary>' +
       '<p class="muted small">Change who plays with whom. Every player must stay in exactly one pair. Pairs that already played cannot change.</p>' +
       '<form class="stack-s" data-form="repair" data-kind="' + kind + '" data-count="' + dts.length + '"><input type="hidden" name="tid" value="' + esc(t.id) + '">' +
@@ -1144,7 +1144,7 @@
   function reassignCard(s, t, kind) {
     var bar = confirmBar(s, t, kind);
     if (E.isBracketConfirmed(t, kind)) return bar;
-    var stages = editableStages(s, t.id, kind), nm = function (id) { return E.teamShortName(s, id); };
+    var stages = editableStages(s, t.id, kind), nm = function (id) { return UI.teamShort(s, id); };
     if (!stages.length) return bar;
     var html = '<details class="card stack-s reassign bracket-edit"><summary><b>Edit bracket \u00b7 ' + esc(E.DRAW_LABEL[kind]) + '</b></summary>' +
       '<p class="muted small">Change a pairing (for example QF1: Team 1 vs Team 8 instead of Team 1 vs Team 4). The team that was there swaps into the place you free. Later rounds follow by themselves.</p>';
@@ -1199,7 +1199,7 @@
       rows.map(function (x) {
         var m = x[2];
         return '<form class="sched-row" data-form="sched"><input type="hidden" name="matchId" value="' + esc(m.id) + '"><input type="hidden" name="date" value="' + esc(m.date) + '">' +
-          '<span class="sched-name"><b>' + esc(E.DRAW_LABEL[x[0]] + ' · ' + E.MATCH_STAGE_LABEL[x[1]]) + '</b><small class="muted">' + esc(E.teamShortName(s, m.homeTeamId) + ' vs ' + E.teamShortName(s, m.awayTeamId)) + '</small></span>' +
+          '<span class="sched-name"><b>' + esc(E.DRAW_LABEL[x[0]] + ' · ' + E.MATCH_STAGE_LABEL[x[1]]) + '</b><small class="muted">' + esc(UI.teamShort(s, m.homeTeamId) + ' vs ' + UI.teamShort(s, m.awayTeamId)) + '</small></span>' +
           '<select class="input" name="court" aria-label="Court">' + courts.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === m.courtId ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select>' +
           '<input class="input" type="time" name="time" value="' + esc(m.time || '') + '" aria-label="Start time"><button class="btn small" type="submit">Save</button></form>';
       }).join('') + '</details>';
@@ -1219,13 +1219,13 @@
     if (!sum.complete) return html + UI.banner('Save every round of every group to complete the group stage. The stars and positions below are provisional.') + '</div>';
     html += '<div class="table-wrap"><table class="table summary-table"><thead><tr><th>#</th><th>Player</th><th>Group</th><th>Place</th><th>Pts</th><th>Goes to</th></tr></thead><tbody>' +
       rows.map(function (r) {
-        return '<tr><td>' + esc(r.position || '') + '</td><td>' + starFor(s, r.groupId, r.playerId) + ' ' + esc(E.fullName(E.playerById(s, r.playerId))) + '</td><td>' + esc(r.group) + '</td><td>' + esc(r.groupPlace) + '</td><td>' + esc(r.points) + '</td><td>' + (r.zone ? UI.pill(r.zone === 'MAIN' ? 'Main' : 'Plate', r.zone === 'MAIN' ? 'gold' : '') : UI.pill('Out')) + '</td></tr>';
+        return '<tr><td>' + esc(r.position || '') + '</td><td>' + starFor(s, r.groupId, r.playerId) + ' ' + UI.pn(E.playerById(s, r.playerId)) + '</td><td>' + esc(r.group) + '</td><td>' + esc(r.groupPlace) + '</td><td>' + esc(r.points) + '</td><td>' + (r.zone ? UI.pill(r.zone === 'MAIN' ? 'Main' : 'Plate', r.zone === 'MAIN' ? 'gold' : '') : UI.pill('Out')) + '</td></tr>';
       }).join('') + '</tbody></table></div>' + UI.starLegend(t) + '</div>';
     return html;
   }
   /** Step 3: one draft: a select per player slot (changing it swaps the two players), the players who are in no team, and the confirm button. */
   function draftCard(s, t, kind, dv) {
-    var opts = function (cur) { return dv.zone.map(function (id) { return '<option value="' + esc(id) + '"' + (id === cur ? ' selected' : '') + '>' + esc(E.fullName(E.playerById(s, id))) + (id === cur ? '' : (dv.bench.indexOf(id) >= 0 ? ' (bench)' : '')) + '</option>'; }).join(''); };
+    var opts = function (cur) { return dv.zone.map(function (id) { return '<option value="' + esc(id) + '"' + (id === cur ? ' selected' : '') + '>' + esc(UI.pt(E.playerById(s, id))) + (id === cur ? '' : (dv.bench.indexOf(id) >= 0 ? ' (bench)' : '')) + '</option>'; }).join(''); };
     return '<div class="card stack team-draft"><div class="row between wrap"><h3>' + esc(E.DRAW_LABEL[kind]) + ' \u00b7 teams</h3>' + UI.pill(dv.edited ? 'Edited by you' : 'Made automatically', dv.edited ? 'gold' : '') + '</div>' +
       '<p class="muted small">Choose another player in a box to swap the two players, which changes partners. Teams are listed in seed order: Team 1 plays the weakest team.</p>' +
       dv.pairs.map(function (pr, i) {
@@ -1233,7 +1233,7 @@
           return '<select class="input" data-change="draft-swap" data-tid="' + esc(t.id) + '" data-kind="' + kind + '" data-cur="' + esc(pid) + '" aria-label="Team ' + (i + 1) + ', player ' + (j + 1) + '">' + opts(pid) + '</select>';
         }).join('') + '</div>';
       }).join('') +
-      (dv.bench.length ? '<p class="small"><b>Not in a team:</b> ' + dv.bench.map(function (id) { return esc(E.fullName(E.playerById(s, id))); }).join(', ') + '</p>' : '') +
+      (dv.bench.length ? '<p class="small"><b>Not in a team:</b> ' + dv.bench.map(function (id) { return UI.pn(E.playerById(s, id)); }).join(', ') + '</p>' : '') +
       '<div class="row wrap"><button class="btn gold" data-act="confirm-teams" data-tid="' + esc(t.id) + '" data-kind="' + kind + '">Confirm ' + esc(E.DRAW_LABEL[kind]) + ' teams &amp; create bracket</button>' +
       '<button class="btn ghost" data-act="make-teams" data-tid="' + esc(t.id) + '" data-kind="' + kind + '">Make the teams again</button></div></div>';
   }
@@ -1301,7 +1301,7 @@
       return '<div class="row between wrap" style="gap:8px' + (!x.partnerId && !v.locked ? ';border-left:3px solid var(--warn,#d9a400);padding-left:8px' : '') + '"><div><b>' + esc(x.name) + '</b><div class="muted small">' + esc(x.group) + ' · ' + x.points + ' pts</div></div>' + sel + '</div>';
     }).join('') + '</div>';
     if (v.errors.length && !v.locked) html += UI.banner(v.errors[0]);
-    if (v.complete) html += '<div class="card flat"><b>Teams</b>' + v.teams.map(function (pr, i) { return '<div class="small">' + (i + 1) + '. ' + esc(E.fullName(E.playerById(s, pr[0]))) + ' &amp; ' + esc(E.fullName(E.playerById(s, pr[1]))) + '</div>'; }).join('') + '</div>';
+    if (v.complete) html += '<div class="card flat"><b>Teams</b>' + v.teams.map(function (pr, i) { return '<div class="small">' + (i + 1) + '. ' + UI.pn(E.playerById(s, pr[0])) + ' &amp; ' + UI.pn(E.playerById(s, pr[1])) + '</div>'; }).join('') + '</div>';
     html += '<div class="row wrap" style="gap:8px">' + (v.locked ? '' : '<button class="btn ghost" data-act="plate-clear" data-tid="' + tid + '">Clear all partners</button>') +
       '<button class="btn gold" data-act="plate-generate" data-tid="' + tid + '"' + (v.canGenerate && !v.locked ? '' : ' disabled') + '>Generate Plate Draw</button></div>';
     return html + '</div>';
@@ -1379,7 +1379,7 @@
       slots.forEach(function (x) { (byStage[x.match.stage] = byStage[x.match.stage] || []).push(x); if (E.isBye(x.match) && x.match.nextMatchId) advanced[x.match.nextMatchId + '|' + x.match.nextSide] = 1; });
       var opts = function (cur, disabled) {
         return '<option value="">' + (disabled ? (cur ? '' : 'Winner of the previous round') : 'Empty') + '</option>' + teams.map(function (tm) {
-          return '<option value="' + esc(tm.id) + '"' + (tm.id === cur ? ' selected' : '') + '>' + esc(E.teamName(s, tm.id)) + (tm.id !== cur && placed.indexOf(tm.id) >= 0 ? ' (placed, will move)' : '') + '</option>';
+          return '<option value="' + esc(tm.id) + '"' + (tm.id === cur ? ' selected' : '') + '>' + UI.teamName(s, tm.id) + (tm.id !== cur && placed.indexOf(tm.id) >= 0 ? ' (placed, will move)' : '') + '</option>';
         }).join('');
       };
       html += E.KO_STAGES.filter(function (st) { return byStage[st]; }).map(function (st) {
@@ -1390,7 +1390,7 @@
             return '<select class="input" data-change="mini-place" data-tid="' + esc(tid) + '" data-match="' + esc(m.id) + '" data-side="' + side + '"' + (state === 'pending' || through ? ' disabled' : '') + '>' + opts(cur, state === 'pending' || through) + '</select>';
           }
           return '<div class="mini-match' + (E.isBye(m) ? ' bye' : '') + '"><div class="mini-slot"><div class="row"><span class="muted small">#' + (m.slot + 1) + '</span>' + sel('home') + '</div><div class="row"><span class="muted small">vs</span>' + sel('away') + '</div>' +
-            (E.isBye(m) ? '<span class="muted small">Bye: ' + esc(E.teamName(s, m.homeTeamId || m.awayTeamId)) + ' goes through</span>' : '') + '</div></div>';
+            (E.isBye(m) ? '<span class="muted small">Bye: ' + UI.teamName(s, m.homeTeamId || m.awayTeamId) + ' goes through</span>' : '') + '</div></div>';
         }).join('') + '</div>';
       }).join('');
     } else html += UI.bracket(s, tid, '', 'MAIN');
@@ -1444,10 +1444,10 @@
     if (!k) return '';
     var champ = E.drawChampionId(s, t.id, kind);
     var html = '<div class="card stack draw-block"><div class="row between wrap"><h3>' + esc(E.DRAW_LABEL[kind]) + '</h3>' +
-      (champ ? UI.pill('Champion: ' + E.teamShortName(s, champ), 'gold') : k.hasDraw ? (k.confirmed ? UI.pill('Locked', 'gold') : UI.pill('Draft')) : UI.pill(k.size + '-team map')) + '</div>' +
+      (champ ? UI.pill('Champion: ' + UI.teamShort(s, champ), 'gold') : k.hasDraw ? (k.confirmed ? UI.pill('Locked', 'gold') : UI.pill('Draft')) : UI.pill(k.size + '-team map')) + '</div>' +
       '<p class="muted small">' + esc(k.stageLabel) + (k.stage === 'FINAL' ? '' : 's') + ' first, from the bracket map.' + (v.ready ? '' : ' The teams appear here when every group match is finished.') + '</p><ol class="zone">';
     k.matches.forEach(function (m) {
-      function side(x) { return '<b>' + esc(x.teamId ? E.teamShortName(s, x.teamId) : x.label) + '</b>' + (x.teamId ? ' <span class="muted small">' + esc(x.label) + '</span>' : ''); }
+      function side(x) { return '<b>' + esc(x.teamId ? UI.teamShort(s, x.teamId) : x.label) + '</b>' + (x.teamId ? ' <span class="muted small">' + esc(x.label) + '</span>' : ''); }
       html += '<li>' + side(m.home) + ' <span class="muted">vs</span> ' + (m.bye ? '<span class="muted">BYE</span>' : side(m.away)) + '</li>';
     });
     html += '</ol>';
@@ -1485,9 +1485,9 @@
     var people = s.players.filter(function (p) { return !p.deleted && E.playerListable(p, 'organizer', 'REAL'); }).slice().sort(function (a, b) { return E.fullName(a).localeCompare(E.fullName(b)); });
     var cur = E.koRecorderOf(t, kind), st = E.qualificationStage(s, t.id, kind);
     return '<form class="card stack-s" data-form="ko-recorder" autocomplete="off"><input type="hidden" name="tid" value="' + esc(t.id) + '"><input type="hidden" name="kind" value="' + kind + '">' +
-      '<div class="row between wrap"><b>' + esc(E.drawLabelT(t, kind)) + ' · Recorder</b>' + (cur ? UI.pill('Recorder: ' + E.fullName(E.playerById(s, cur)), 'gold') : UI.pill('No recorder')) + '</div>' +
+      '<div class="row between wrap"><b>' + esc(E.drawLabelT(t, kind)) + ' · Recorder</b>' + (cur ? UI.pill('Recorder: ' + UI.pt(E.playerById(s, cur)), 'gold') : UI.pill('No recorder')) + '</div>' +
       '<p class="muted small">The recorder enters the results of every knockout round of this draw (' + (st ? 'from the ' + esc(E.MATCH_STAGE_LABEL[st]) + ' to the Final' : 'qualification round to the Final') + ') without being assigned again at each stage. A submitted result is locked; only an organizer can correct it.</p>' +
-      '<label class="field"><span>Recorder</span><select class="input" name="playerId">' + UI.options([['', 'No recorder']].concat(people.map(function (p) { return [p.id, E.fullName(p)]; })), cur) + '</select></label>' +
+      '<label class="field"><span>Recorder</span><select class="input" name="playerId">' + UI.options([['', 'No recorder']].concat(people.map(function (p) { return [p.id, UI.pt(p)]; })), cur) + '</select></label>' +
       '<button class="btn small" type="submit">Save recorder</button></form>';
   }
   F['ko-recorder'] = function (form, d) {
@@ -1712,7 +1712,7 @@
       '<div class="stats">' + tile('Pending Requests', st.pending) + tile('Approved Players', st.approved) + tile('Rejected Players', st.rejected) + '</div>' +
       viewBar(regTab, 'reg-tab', [['PENDING', 'Pending (' + st.pending + ')'], ['APPROVED', 'Approved (' + st.approved + ')'], ['REJECTED', 'Rejected (' + st.rejected + ')']]) +
       (list.length ? '<div class="card flat">' + list.map(function (p) {
-        return '<div class="pick" style="cursor:default;flex-wrap:wrap"><span class="grow"><b>' + esc(E.fullName(p)) + '</b> ' + statusPill(p) +
+        return '<div class="pick" style="cursor:default;flex-wrap:wrap"><span class="grow"><b>' + UI.pn(p) + '</b> ' + statusPill(p) +
           '<br><span class="muted small">' + esc(p.email || 'No email') + ' · ' + esc(p.phone || 'No phone') + ' · registered ' + esc(p.joinedOn || '') + '</span></span>' + regActions(p) +
           '<details style="flex-basis:100%"><summary class="muted small" style="cursor:pointer">View Details</summary><p class="small">' +
           'Username: @' + esc(p.username) + '<br>Gender: ' + esc(E.GENDER_LABEL[p.gender] || p.gender || '') + ' · Level: ' + esc(E.LEVEL_LABEL[p.level] || p.level || '') + ' · Side: ' + esc(E.SIDE_LABEL[p.preferredSide] || '') +

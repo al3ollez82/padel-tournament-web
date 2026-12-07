@@ -20,7 +20,7 @@
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26bc-1';
+  var APP_VERSION = '26bd-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -6166,6 +6166,9 @@
   function weekById(s, id) { return by(s.leagueWeeks, id); }
   function leagueMatchById(s, id) { return by(s.leagueMatches, id); }
   function divisionsOfLeague(s, lid) { return s.leagueDivisions.filter(function (d) { return d.leagueId === lid; }).sort(function (a, b) { return a.number - b.number; }); }
+  /** v26bd: display order of divisions: earliest start time first (Div 3 at 08:00 before Div 1 at 10:00); ties by level. Rules keep divisionsOfLeague's level order. */
+  function cmpDivisionStart(a, b) { return (hhmmToMin(a.startTime) - hhmmToMin(b.startTime)) || (a.number - b.number); }
+  function divisionsByStartTime(s, lid) { return divisionsOfLeague(s, lid).sort(cmpDivisionStart); }
   function membersOfDivision(s, did) { return s.leagueMembers.filter(function (m) { return m.divisionId === did && m.kind === 'MEMBER'; }); }
   function replacementPool(s, lid) { return s.leagueMembers.filter(function (m) { return m.leagueId === lid && m.kind === 'REPLACEMENT'; }); }
   function waitingOf(s, lid) { return s.leagueMembers.filter(function (m) { return m.leagueId === lid && m.kind === 'WAITING'; }).sort(function (a, b) { return (a.seed - b.seed) || cmpStr(a.joinedOn, b.joinedOn); }); }
@@ -6313,7 +6316,11 @@
     }
     l.name = String(src.name).trim(); l.season = f.season !== undefined ? String(f.season) : l.season;
     if (f.imageUrl !== undefined) l.imageUrl = String(f.imageUrl || '').trim();
+    var tgChanged = Number(src.totalGames) !== Number(l.totalGames);
     l.totalGames = Number(src.totalGames); l.courtIds = courtIds;
+    // v26bd: a new Total Games takes effect at once on every league day that is not finished (open or already generated), so score
+    // entry, Save Round and the score boxes use it straight away. Finished days keep the total their saved scores were played to.
+    if (tgChanged) s.leagueWeeks.forEach(function (w) { if (w.leagueId === id && w.status !== 'FINISHED' && w.status !== 'SCHEDULED') w.totalGames = l.totalGames; });
     l.startDate = src.startDate; l.weekday = Number(src.weekday);
     var timesChanged = src.startTime !== l.startTime || src.endTime !== l.endTime;
     l.startTime = src.startTime; l.endTime = src.endTime;
@@ -7384,7 +7391,7 @@
     var res = { leagues: mine.map(function (l) { return { id: l.id, name: l.name, status: l.status }; }), league: null, divisions: [], weeks: [], week: null, history: leagueHistory(s, userId), career: careerStatsFor(s, userId) };
     if (!mine.length) return res;
     var league = by(mine, sel.leagueId) || mine[0];
-    var divs = v.leagueDivisions.filter(function (d) { return d.leagueId === league.id; }).sort(function (a, b) { return a.number - b.number; });
+    var divs = v.leagueDivisions.filter(function (d) { return d.leagueId === league.id; }).sort(cmpDivisionStart);      // v26bd: earliest start time first
     var myMember = v.leagueMembers.filter(function (m) { return m.playerId === userId && m.leagueId === league.id; })[0];
     var div = by(divs, sel.divisionId) || (myMember && by(divs, myMember.divisionId)) || divs[0] || null;
     res.league = { id: league.id, name: league.name, gender: league.gender, startDate: league.startDate, weeks: league.weeks, totalGames: league.totalGames, weekday: league.weekday, weekdayLabel: weekdayLabel(league.weekday),
@@ -7411,7 +7418,7 @@
       canConfirm: !!myEntry && wk.status === 'OPEN',
       matches: matches.map(function (m) {
         var side = sideOfPlayer(s, m, userId);
-        return { id: m.id, round: m.round, time: m.time, court: courtName(s, m.courtId), status: matchStatus(m), home: m.homePlayerIds.map(nm), away: m.awayPlayerIds.map(nm), homeScore: m.homeScore, awayScore: m.awayScore, mine: !!side,
+        return { id: m.id, round: m.round, time: m.time, court: courtName(s, m.courtId), status: matchStatus(m), home: m.homePlayerIds.map(nm), away: m.awayPlayerIds.map(nm), homeIds: m.homePlayerIds.slice(), awayIds: m.awayPlayerIds.slice(), homeScore: m.homeScore, awayScore: m.awayScore, mine: !!side,
           outcome: side ? outcomeForPlayer(s, m, userId) : null };
       }),
       ranking: rank.map(function (r) { return { position: r.position, weekPosition: r.weekPosition, out: !!r.out, awardPosition: r.awardPosition, awardPoints: r.awardPoints, totalAward: r.totalAward, playerId: r.playerId, name: nm(r.playerId), playedBy: r.playedBy, playedByName: r.playedBy && r.playedBy !== r.playerId ? nm(r.playedBy) : '', played: r.played, wins: r.wins, losses: r.losses, ties: r.ties, gamesFor: r.gamesFor, gamesAgainst: r.gamesAgainst, points: r.points, totalPoints: r.totalPoints, isMe: r.playerId === userId || r.playedBy === userId }; }),
@@ -7823,7 +7830,7 @@
         var asSub = !!rk && rk.kind === 'SUB', pts = rk ? (rk.awardPoints || 0) : 0;
         var matches = v.leagueMatches.filter(function (m) { return m.weekId === w.id && (m.homePlayerIds.indexOf(userId) >= 0 || m.awayPlayerIds.indexOf(userId) >= 0); }).sort(function (a, b) { return a.slot - b.slot; }).map(function (m) {
           var side = sideOfPlayer(v, m, userId);
-          return { id: m.id, round: m.round, time: m.time, court: courtName(s, m.courtId), status: matchStatus(m), home: m.homePlayerIds.map(nm), away: m.awayPlayerIds.map(nm), homeScore: m.homeScore, awayScore: m.awayScore,
+          return { id: m.id, round: m.round, time: m.time, court: courtName(s, m.courtId), status: matchStatus(m), home: m.homePlayerIds.map(nm), away: m.awayPlayerIds.map(nm), homeIds: m.homePlayerIds.slice(), awayIds: m.awayPlayerIds.slice(), homeScore: m.homeScore, awayScore: m.awayScore,
             mine: true, side: side, outcome: isPlayed(m) && hasScore(m) ? outcomeForPlayer(v, m, userId) : null };
         });
         return { weekId: w.id, weekNo: w.weekNo, date: w.date, status: w.status, statusLabel: WEEK_STATUS_LABEL[w.status], divisionName: role === 'MEMBER' || !asSub ? dname(w.divisionId) : '', asSub: asSub,
@@ -8076,7 +8083,7 @@
     markPlayerAlertsRead: markPlayerAlertsRead, markAdminAlertsRead: markAdminAlertsRead,
     // league module (v12)
     LEAGUE_KEYS: LEAGUE_KEYS, LEAGUE_PRESETS: LEAGUE_PRESETS, LEAGUE_DIV_SIZE: LEAGUE_DIV_SIZE, WEEK_STATUS_LABEL: WEEK_STATUS_LABEL, LADIES_ONLY_MSG: LADIES_ONLY_MSG,
-    leagueById: leagueById, divisionById: divisionById, weekById: weekById, leagueMatchById: leagueMatchById, divisionsOfLeague: divisionsOfLeague, membersOfDivision: membersOfDivision,
+    leagueById: leagueById, divisionById: divisionById, weekById: weekById, leagueMatchById: leagueMatchById, divisionsOfLeague: divisionsOfLeague, divisionsByStartTime: divisionsByStartTime, membersOfDivision: membersOfDivision,
     replacementPool: replacementPool, weeksOf: weeksOf, entriesOfWeek: entriesOfWeek, leagueMatchesOfWeek: leagueMatchesOfWeek, leagueCourts: leagueCourts, entryParticipant: entryParticipant,
     waitlistOf: waitlistOf, waitlistEntryOf: waitlistEntryOf, isOnWaitlist: isOnWaitlist, waitlistPosition: waitlistPosition, tournamentFull: tournamentFull, promoteWaitlist: promoteWaitlist,
     weekReadiness: weekReadiness, replacementOptions: replacementOptions, leagueWeekLock: leagueWeekLock, leagueWeekEndIso: leagueWeekEndIso, leagueHasResults: leagueHasResults, rebuildLeagueRankings: rebuildLeagueRankings, rebuildLeagueRankingsFrom: rebuildLeagueRankingsFrom, leagueNowIso: leagueNowIso, REGEN_ONLY_BEFORE_END: REGEN_ONLY_BEFORE_END, divisionRanking: divisionRanking, leagueRankingGrid: leagueRankingGrid, leagueCardsFor: leagueCardsFor, leaguePlayerInfo: leaguePlayerInfo, leagueUpcomingMatches: leagueUpcomingMatches, organizerStats: organizerStats, setDivOrganizer: setDivOrganizer, leagueOpenForPlayer: leagueOpenForPlayer, isPlayerLeague: isPlayerLeague, leagueAwardPoints: leagueAwardPoints, leaguePointsRange: leaguePointsRange, LEAGUE_POINTS: LEAGUE_POINTS, weekdayLabel: weekdayLabel, timeLabel: timeLabel, eligibleForLeague: eligibleForLeague, weekTotalGames: weekTotalGames,

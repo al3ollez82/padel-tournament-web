@@ -416,7 +416,7 @@
     listCtx = { status: stat, pid: pid, mine: status === 'mine', type: '', head: head };
     var r = renderList();
     return '<div class="stack"><div class="row between wrap"><div>' + (status === 'open' ? '<h1>Open matches</h1><p class="muted">Matches with a free spot. Tap Join to take your place.</p>' : '<h1>Matches</h1><p class="muted">Every match played at ' + esc(E.BRAND) + '. Filter by date, result or player.</p>') + '</div><a class="btn" href="#/match/new">Create Match</a></div>' +
-      (who ? '<div class="row between wrap"><h2>' + esc(E.fullName(who)) + '</h2><a class="btn ghost small" href="#/matches">Clear</a></div>' : bar) +
+      (who ? '<div class="row between wrap"><h2>' + UI.pn(who) + '</h2><a class="btn ghost small" href="#/matches">Clear</a></div>' : bar) +
       fltPanel(!who).replace('id="mflt-count" aria-live="polite">', 'id="mflt-count" aria-live="polite">' + r.count + (r.count === 1 ? ' match' : ' matches')) +
       '<div id="match-list" class="stack">' + head + r.html + '</div></div>';
   };

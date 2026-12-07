@@ -807,6 +807,16 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bd — League fixes: Total Games, division order, Matches & Groups, organizer diamond
+
+1. **Total Games now takes effect at once.** Before, a league day kept the Total Games it had when it was opened, so changing 5 to 4 in Settings during a running week still checked scores against 5. Now saving a new Total Games updates every league day that is open or has matches (score entry, Save Round, the score boxes and "one side fills the other"). Finished days keep the total their saved scores were played to; days not opened yet already followed the league setting. No league or week reset needed.
+2. **Divisions in start-time order.** League screens list divisions by start time, earliest first (Div 3 08:00, Div 2 09:00, Div 1 10:00), and open the first one by default: Matches & Groups, Divisions, Rankings, the Settings division forms and the player's division picker. Promotion, demotion and points still follow the division level (`E.divisionsOfLeague`); the display order comes from the new `E.divisionsByStartTime`. A player still opens on their own division.
+3. **Matches & Groups tab** replaces the Weekly tab: Division > League week > Round, each level folds open and closed (works the same on a phone). Only the open week draws its lists and matches. Open Week / Rebuild day sit inside the open week. Divisions, Rankings, Statistics / Facts and Settings stay. `?tab=weekly` and `?tab=matches` both open it.
+4. **💎 Organizer diamond** before the name of every organizer (and admin): player lists and profile links, the profile popup, league lists, attendance, replacements, league and tournament matches, teams, group lists, standings, recorder and group-organizer pickers. New helpers `UI.pn`, `UI.pnId`, `UI.pt`, `UI.teamName`, `UI.teamShort`, `UI.sideName`. Sorting, notifications and exports still use the plain name.
+- New test `tests/v26bd.test.js`.
+
+Deploy: upload the inner folder to Netlify. No SQL change. Redeploy the edge function (`supabase functions deploy api`) so the server uses the same engine.
+
 ## Update 26bc — New ladies league season opens itself
 
 Fix: a player clicking **Ladies Beginner League Season 2** on the dashboard was taken to the closed **Ladies Beginner League Season** instead.

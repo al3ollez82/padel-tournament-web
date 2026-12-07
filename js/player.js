@@ -503,7 +503,7 @@
       UI.kv('Entries', (am ? E.enrolledPlayerIds(s, tid).length : E.completeTeamsOf(s, tid).length) + ' of ' + t.capacity) + (t.waitingList || nWait ? UI.kv('Waiting list', nWait + ' waiting') : '') + (onWait ? UI.kv('Your place', UI.pill('Waiting list #' + E.waitlistPosition(s, tid, id), 'gold')) : '') + UI.kv('Format', esc(E.formatLabel(t))) + UI.kv('Knockout draw', esc(E.DRAW_OPTION_LABEL[E.drawOptionOf(t)])) +
       (am ? UI.kv('Scoring', esc(E.scoringLabel(t))) : '') +
       (g ? UI.kv('Your group', esc(g.name)) : '') +
-      (team && !am ? UI.kv('Your pair', esc(E.teamName(s, team.id)) + (E.isComplete(s, team) ? '' : ' (No Partner)')) : '') + '</div>' + (team && !am && !closed ? UI.partnerCard(tid) : '') + (!am && !closed ? UI.partnerList(tid) : '') +
+      (team && !am ? UI.kv('Your pair', UI.teamName(s, team.id) + (E.isComplete(s, team) ? '' : ' (No Partner)')) : '') + '</div>' + (team && !am && !closed ? UI.partnerCard(tid) : '') + (!am && !closed ? UI.partnerList(tid) : '') +
       UI.champion(s, tid) + UI.waGroupCard(t.whatsappGroupLink) +
       (cannotEnroll() && !closed && !E.isEnrolled(s, tid, id) && E.isOpenForEnrollment(t) ? '<p class="banner nonjvt-note">' + esc(E.NON_JVT_ENROLL_MSG) + '</p>' : '') +
       '<div class="row wrap">' + (canEnroll ? '<a class="btn" href="#/enroll/' + esc(tid) + '">' + (full ? 'Join waiting list' : 'Enroll') + '</a>' : '') +
@@ -525,14 +525,14 @@
     var teams = E.teamsOf(s, t.id).slice().sort(function (a, b) { return a.enrolledOn < b.enrolledOn ? -1 : a.enrolledOn > b.enrolledOn ? 1 : 0; });
     var n = E.isAmericano(t) ? E.enrolledPlayerIds(s, t.id).length : E.completeTeamsOf(s, t.id).length;
     return UI.sectionHead('Players (' + n + ' of ' + t.capacity + ')') + (teams.length ? '<div class="card flat">' + teams.map(function (tm, i) {
-      return '<div class="pick" style="cursor:default"><span class="rank-pill">' + (i + 1) + '</span><span class="grow">' + tm.playerIds.map(function (pid) { var p = E.playerById(s, pid); return p ? (pid === id ? '<b>' + esc(E.fullName(p)) + ' (you)</b>' : esc(E.fullName(p))) : ''; }).join(' &amp; ') + '</span></div>';
+      return '<div class="pick" style="cursor:default"><span class="rank-pill">' + (i + 1) + '</span><span class="grow">' + tm.playerIds.map(function (pid) { var p = E.playerById(s, pid); return p ? (pid === id ? '<b>' + UI.pn(p) + ' (you)</b>' : UI.pn(p)) : ''; }).join(' &amp; ') + '</span></div>';
     }).join('') + '</div>' : UI.banner('Nobody has enrolled yet.'));
   }
   /** v26ad, Choose-your-partner tournaments: only teams whose partnership is confirmed. Pending requests never show here. */
   function confirmedTeamsTab(s, t, id) {
     var teams = E.participantLists(s, t.id).confirmed.slice().sort(function (a, b) { return a.enrolledOn < b.enrolledOn ? -1 : a.enrolledOn > b.enrolledOn ? 1 : 0; });
     return UI.sectionHead('Confirmed Teams (' + teams.length + ' of ' + t.capacity + ')') + (teams.length ? '<div class="card flat">' + teams.map(function (tm, i) {
-      return '<div class="pick" style="cursor:default"><span class="rank-pill">' + (i + 1) + '</span><span class="grow">' + tm.playerIds.map(function (pid) { var p = E.playerById(s, pid); return p ? (pid === id ? '<b>' + esc(E.fullName(p)) + ' (you)</b>' : esc(E.fullName(p))) : ''; }).join(' &amp; ') + '</span>' + UI.pill('Confirmed', 'ok') + '</div>';
+      return '<div class="pick" style="cursor:default"><span class="rank-pill">' + (i + 1) + '</span><span class="grow">' + tm.playerIds.map(function (pid) { var p = E.playerById(s, pid); return p ? (pid === id ? '<b>' + UI.pn(p) + ' (you)</b>' : UI.pn(p)) : ''; }).join(' &amp; ') + '</span>' + UI.pill('Confirmed', 'ok') + '</div>';
     }).join('') + '</div>' : UI.banner('No confirmed teams yet. A team is confirmed when the other player approves, or the organizer assigns the partner.'));
   }
   /** v26ad: registered players who are not in a confirmed team yet (waiting for a partner, or still choosing). */
@@ -547,7 +547,7 @@
     var list = E.waitlistOf(s, t.id);
     return UI.sectionHead('Waiting list (' + list.length + ')') + '<p class="muted small">When the tournament is full, extra players wait here in the order they enrolled. If a player withdraws, the first one on the list moves in automatically.</p>' +
       (list.length ? '<div class="card flat">' + list.map(function (w, i) {
-        return '<div class="pick' + (w.playerIds.indexOf(id) >= 0 ? ' mine' : '') + '" style="cursor:default"><span class="rank-pill">#' + (i + 1) + '</span><span class="grow">' + w.playerIds.map(function (pid) { var p = E.playerById(s, pid); return p ? (pid === id ? '<b>' + esc(E.fullName(p)) + ' (you)</b>' : esc(E.fullName(p))) : ''; }).join(' &amp; ') + '</span></div>';
+        return '<div class="pick' + (w.playerIds.indexOf(id) >= 0 ? ' mine' : '') + '" style="cursor:default"><span class="rank-pill">#' + (i + 1) + '</span><span class="grow">' + w.playerIds.map(function (pid) { var p = E.playerById(s, pid); return p ? (pid === id ? '<b>' + UI.pn(p) + ' (you)</b>' : UI.pn(p)) : ''; }).join(' &amp; ') + '</span></div>';
       }).join('') + '</div>' : UI.banner('Nobody is waiting.'));
   }
 
@@ -701,7 +701,7 @@
     var team = E.teamOf(s, tid, id);
     if (enrollDone[tid] && team) {
       return '<div class="narrow stack center"><div class="avatar" style="margin:24px auto" aria-hidden="true">&#10003;</div><h1>You are in</h1>' +
-        '<p class="muted">Enrolled in ' + esc(t.name) + (E.isAmericano(t) ? '. The organizer will place you in a group and publish the matches.' : E.isComplete(s, team) ? ' as ' + esc(E.teamName(s, team.id)) : pendingNote(s, tid, id)) + '</p>' +
+        '<p class="muted">Enrolled in ' + esc(t.name) + (E.isAmericano(t) ? '. The organizer will place you in a group and publish the matches.' : E.isComplete(s, team) ? ' as ' + UI.teamName(s, team.id) : pendingNote(s, tid, id)) + '</p>' +
         '<div class="card flat left stack-s">' + UI.kv('Tournament', esc(t.name)) + UI.kv('Date', esc(E.longDay(t.date))) + UI.kv('Location', esc(t.location)) + '</div>' +
         (t.whatsappGroupLink ? '<section class="card wa-group left stack-s"><h3>Join the tournament WhatsApp group</h3><p class="muted small">Tap the button, then confirm in WhatsApp to join. We cannot add you automatically. When you are in, come back here and continue to your dashboard.</p>' +
           UI.waButton(t.whatsappGroupLink, 'Join WhatsApp Group') + '</section>' : '') +
@@ -744,7 +744,7 @@
     var st = E.partnerStatusOf(s, tid, id);
     if (st.status === 'NOT_ENROLLED') return '';
     var body = '';
-    if (st.status === 'CONFIRMED') body = '<p>Your team: <b>' + esc(E.teamName(s, st.teamId)) + '</b>. Only an organizer can change a confirmed team.</p>';
+    if (st.status === 'CONFIRMED') body = '<p>Your team: <b>' + UI.teamName(s, st.teamId) + '</b>. Only an organizer can change a confirmed team.</p>';
     else {
       body = '<p>Your partner is <b>No Partner</b>. You are in the Looking for a partner list, so other players can ask you. Requests sent: <b>' + st.pendingOut.length + ' of ' + st.maxRequests + '</b>.</p>' +
         st.pendingOut.map(function (r) { return '<div class="row between wrap"><span>Waiting for <b>' + esc(r.name) + '</b></span><button class="btn ghost small" data-act="partner-withdraw" data-tid="' + esc(tid) + '" data-to="' + esc(r.to) + '">Cancel</button></div>'; }).join('');
@@ -1050,7 +1050,7 @@
     var s = S.state, me = S.me(), id = uid();
     if (!me) return UI.empty('Profile unavailable', 'Your account could not be found. Try signing in again.', '<button class="btn" data-act="logout">Log out</button>');
     var st = E.statsFor(s, id), hist = E.tournamentsFor(s, id);
-    return '<div class="stack"><div class="row between"><h1>Profile</h1><button class="btn ghost small logout-btn" data-act="logout" aria-label="Log out"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg><span>Logout</span></button></div><div class="card"><div class="row">' + UI.avatar(me, 'big') + '<div><h2>' + esc(E.fullName(me)) + '</h2><p class="muted">@' + esc(me.username) + '</p></div><div style="margin-left:auto">' + UI.pill(E.LEVEL_LABEL[me.level], 'gold') + '</div></div>' +
+    return '<div class="stack"><div class="row between"><h1>Profile</h1><button class="btn ghost small logout-btn" data-act="logout" aria-label="Log out"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg><span>Logout</span></button></div><div class="card"><div class="row">' + UI.avatar(me, 'big') + '<div><h2>' + UI.pn(me) + '</h2><p class="muted">@' + esc(me.username) + '</p></div><div style="margin-left:auto">' + UI.pill(E.LEVEL_LABEL[me.level], 'gold') + '</div></div>' +
       '<div class="mt">' + UI.kv('Phone', esc(me.phone)) + UI.kv('Address', esc(me.address)) + UI.kv('Preferred side', esc(me.preferredSide ? E.SIDE_LABEL[me.preferredSide] : 'Not set')) + UI.kv('Member since', esc(E.shortDay(me.joinedOn))) + UI.kv('Role', esc(me.role.charAt(0).toUpperCase() + me.role.slice(1))) + '</div></div>' +
       '<form class="card stack-s" data-form="profileEmail"><label class="field"><span>Email (used to send you a new password if you forget it)</span><input class="input" name="email" type="email" inputmode="email" autocomplete="email" required value="' + esc(me.email || '') + '" placeholder="name@gmail.com"></label><button class="btn" type="submit">Save email</button></form>' +
       '<form class="card stack-s" data-form="changePassword"><h3>Change password</h3><label class="field"><span>Current password</span><input class="input" name="oldPassword" type="password" autocomplete="current-password" required></label>' +
@@ -1062,7 +1062,7 @@
       UI.sectionHead('Tournament history') + (hist.length ? '<div class="card flat">' + hist.map(function (t) {
         var team = E.teamOf(s, t.id, id);
         var champ = E.achievementsFor(s, id, t.id).titles > 0;
-        return '<a class="pick" style="color:inherit" href="#/t/' + esc(t.id) + '"><span class="grow"><b>' + esc(t.name) + '</b><br><span class="muted small">' + esc(E.typeLabel(t)) + ', ' + esc(E.longDay(t.date)) + (E.isAmericano(t) || !team ? '' : ', ' + esc(E.teamName(s, team.id))) + '</span></span>' + (champ ? UI.pill('Champion', 'gold') : UI.pill(E.statusLabel(t))) + '</a>';
+        return '<a class="pick" style="color:inherit" href="#/t/' + esc(t.id) + '"><span class="grow"><b>' + esc(t.name) + '</b><br><span class="muted small">' + esc(E.typeLabel(t)) + ', ' + esc(E.longDay(t.date)) + (E.isAmericano(t) || !team ? '' : ', ' + UI.teamName(s, team.id)) + '</span></span>' + (champ ? UI.pill('Champion', 'gold') : UI.pill(E.statusLabel(t))) + '</a>';
       }).join('') + '</div>' : UI.banner('You have not entered a tournament yet.')) +
       '</div>';
   };

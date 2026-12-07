@@ -156,6 +156,32 @@
     return '<span class="medals ' + kind + '" title="' + label + '" aria-label="' + label + '">' + (n <= 5 ? new Array(n + 1).join(icon) : icon + '<b class="small">\u00d7' + n + '</b>') + '</span>';
   }
   /** v26af: medals and the Banned label to put next to a player's name. */
+  /**
+   * v26bd: organizers (and admins) carry a diamond before their name everywhere a name is shown, so players can spot them at once.
+   * UI.orgMark(id) is the mark alone (HTML), UI.pn(p) / UI.pnId(id) the escaped name with its mark, UI.pt(p) the plain text version
+   * (for <option>s and other text-only places), UI.teamName(s, teamId) a team's "A & B" with the marks.
+   */
+  UI.ORG_DIAMOND = '\ud83d\udc8e';
+  UI.isOrgPlayer = function (p) { return !!p && E.isOrganizerRole(p.role); };
+  UI.ORG_MARK = '<span class="org-mark" title="Organizer" aria-label="Organizer" role="img">' + UI.ORG_DIAMOND + '</span> ';
+  UI.orgMark = function (id) { return UI.isOrgPlayer(E.playerById(S.state, id)) ? UI.ORG_MARK : ''; };
+  UI.pn = function (p) { return p ? (UI.isOrgPlayer(p) ? UI.orgMark(p.id) : '') + esc(E.fullName(p)) : ''; };
+  UI.ptId = function (id) { return UI.pt(E.playerById(S.state, id)); };
+  UI.teamText = function (s, teamId) { var team = E.teamById(s, teamId); return team && team.playerIds.length ? team.playerIds.map(function (id) { return UI.pt(E.playerById(s, id)); }).filter(Boolean).join(' & ') || E.teamName(s, teamId) : E.teamName(s, teamId); };
+  /** Text versions of the engine's E.sideName / E.teamShortName with the organizer diamond (the callers escape them). */
+  UI.sideName = function (s, m, side) { var names = E.sidePlayers(s, m, side).map(function (id) { return UI.pt(E.playerById(s, id)); }).filter(Boolean); return names.length ? names.join(' & ') : 'TBD'; };
+  UI.teamShort = function (s, teamId) {
+    var team = E.teamById(s, teamId); if (!team) return E.teamShortName(s, teamId);
+    var names = team.playerIds.map(function (id) { var p = E.playerById(s, id); return p ? (UI.isOrgPlayer(p) ? UI.ORG_DIAMOND + ' ' : '') + E.shortName(p) : null; }).filter(Boolean);
+    return names.length ? names.join(' / ') : 'TBD';
+  };
+  UI.pnId = function (id) { return UI.pn(E.playerById(S.state, id)); };
+  UI.pt = function (p) { return p ? (UI.isOrgPlayer(p) ? UI.ORG_DIAMOND + ' ' : '') + E.fullName(p) : ''; };
+  UI.teamName = function (s, teamId) {
+    var team = E.teamById(s, teamId);
+    if (!team || !team.playerIds.some(function (id) { return UI.isOrgPlayer(E.playerById(s, id)); })) return esc(E.teamName(s, teamId));
+    return team.playerIds.map(function (id) { var p = E.playerById(s, id); return p ? UI.pn(p) : ''; }).filter(Boolean).join(' &amp; ');
+  };
   UI.nameBadges = function (id) {
     if (!id || (E.isGuestId && E.isGuestId(id))) return '';
     var b = UI.badgeOf(id);
@@ -314,7 +340,7 @@
       rows.map(function (r, i) {
         var diff = E.standingDiff(r);
         return '<tr' + (r.teamId === myTeamId ? ' class="me"' : '') + '><td class="pos">' + (i + 1) + '</td><td class="team">' +
-          esc(E.teamShortName(s, r.teamId)) + (zoneOf(r.teamId) && kinds.indexOf(zoneOf(r.teamId)) >= 0 ? ' ' + UI.pill(E.DRAW_LABEL[zoneOf(r.teamId)], zoneOf(r.teamId) === 'MAIN' ? 'gold' : '') : '') +
+          esc(UI.teamShort(s, r.teamId)) + (zoneOf(r.teamId) && kinds.indexOf(zoneOf(r.teamId)) >= 0 ? ' ' + UI.pill(E.DRAW_LABEL[zoneOf(r.teamId)], zoneOf(r.teamId) === 'MAIN' ? 'gold' : '') : '') +
           '</td><td>' + r.played + '</td><td>' + r.wins + '</td><td>' + r.ties + '</td><td>' + r.losses + '</td><td>' + r.gamesWon + '</td><td>' + r.gamesLost + '</td><td>' +
           (diff > 0 ? '+' + diff : diff) + '</td><td class="pts">' + E.standingPoints(r) + '</td><td>' + UI.lastRankCell(E.tournamentById(s, g.tournamentId), r) + '</tr>';
       }).join('') + '</tbody></table></div><p class="legend">' + (E.rankingTypeOf(E.tournamentById(s, g.tournamentId)) === 'POINTS_MARGIN_AVG' ? 'Ranked by Pts, then G/M (games won per match), then +/- AVG (+/- divided by matches played), then games won, then the head-to-head result.' : 'Ranked by Pts, then G/M (games per match), then games won, then the head-to-head result.') + '</p>' + UI.rankingNote(E.tournamentById(s, g.tournamentId));
@@ -337,7 +363,7 @@
       '<div class="table-wrap"><table class="tbl"><thead><tr><th class="pos">' + (group ? 'Seed' : 'Rank') + '</th><th>Team</th><th>Group</th><th title="Matches played">MP</th><th title="Wins">W</th><th title="Draws">D</th><th title="Losses">L</th><th title="Match points: win 3, draw 1">Pts</th>' + (avgType ? '<th title="G/M: games won per match (games won / matches played)">G/M</th><th title="+/- Average: total +/- / matches played">+/- AVG</th><th title="Total games won">GW</th>' : '<th title="Games per match: games won / matches played">G/M</th><th title="Total games won">GW</th>') + '</tr></thead><tbody>' +
       rows.map(function (r) {
         var z = special ? '' : group ? zoneOf(r.teamId) : mapped && done ? zoneOf(r.teamId) : (r.rank <= E.MAIN_DRAW_SIZE ? 'MAIN' : 'PLATE');      // v26am: Top 8 = Main Draw, everybody else = Plate Draw
-        return '<tr' + (r.teamId === myTeamId ? ' class="me"' : '') + '><td class="pos">' + (group ? esc(r.seedLabel) : r.rank) + '</td><td class="team">' + esc(E.teamShortName(s, r.teamId)) +
+        return '<tr' + (r.teamId === myTeamId ? ' class="me"' : '') + '><td class="pos">' + (group ? esc(r.seedLabel) : r.rank) + '</td><td class="team">' + esc(UI.teamShort(s, r.teamId)) +
           (z ? ' ' + UI.pill(E.DRAW_LABEL[z], z === 'MAIN' ? 'gold' : '') : '') + (r.rankOverride ? ' <span class="pill" title="The organizer fixed this rank (special exception)">Fixed rank</span>' : '') + '</td><td>' + esc(r.group) + '</td><td>' + r.played + '</td><td>' + r.wins + '</td><td>' + r.ties + '</td><td>' + r.losses + '</td><td class="pts">' + r.matchPoints + '</td>' + (avgType ? '<td>' + r.gamesPerMatch.toFixed(2) + '</td><td>' + (r.marginAverage || 0).toFixed(2) + '</td><td>' + r.gamesWon + '</td>' : '<td>' + r.gamesPerMatch.toFixed(2) + '</td><td>' + r.gamesWon + '</td>') + '</tr>';
       }).join('') + '</tbody></table></div>' +
       '<p class="legend">Ranked by the tournament ranking rules: ' + esc(E.RANKING_HELP[E.rankingTypeOf ? E.rankingTypeOf(t) : 'STANDARD'] || '') + (special ? ' The pool brackets are built by hand from the group results.' : group ? ' Group Ranking: seeded by place inside each group (1st Group A, 2nd Group A, 1st Group B ...). The top half of every group plays the Main Draw, the rest the Plate Draw.' : ' The Top ' + E.MAIN_DRAW_SIZE + ' teams qualify for the Main Draw, all other teams play the Plate Draw. The knockout brackets are seeded from this table.') + '</p>';
@@ -406,7 +432,7 @@
       '<th title="Match points: win 3, tie 1">Pts</th><th title="Games/points won">GW</th><th title="Games/points lost">GL</th><th title="Difference (won - lost)">+/-</th></tr></thead><tbody>' +
       rows.map(function (r) {
         var diff = r.difference > 0 ? '+' + r.difference : '' + r.difference;
-        return '<tr' + (r.playerId === myId ? ' class="me"' : '') + '><td class="pos">' + r.rank + '</td><td class="team">' + UI.star(r.star, r.final) + ' ' + esc(E.fullName(E.playerById(s, r.playerId))) + '</td>' +
+        return '<tr' + (r.playerId === myId ? ' class="me"' : '') + '><td class="pos">' + r.rank + '</td><td class="team">' + UI.star(r.star, r.final) + ' ' + UI.pn(E.playerById(s, r.playerId)) + '</td>' +
           '<td>' + r.played + '</td><td>' + r.wins + '</td><td>' + r.losses + '</td><td>' + r.ties + '</td><td class="pts">' + r.matchPoints + '</td><td>' + r.gamesWon + '</td><td>' + r.gamesLost + '</td><td>' + diff + '</td></tr>';
       }).join('') + '</tbody></table></div>' + (anyStar ? UI.starLegend(t) : '') +
       '<p class="legend">MP matches played \u00b7 W win \u00b7 L lose \u00b7 T tie \u00b7 Pts match points (win ' + E.WIN_POINTS + ', tie ' + E.TIE_POINTS + ') \u00b7 GW / GL ' + unit + ' won / lost \u00b7 +/- difference.</p>' + UI.rankingNote(t);
@@ -448,9 +474,9 @@
     var tag = outcome ? (outcome === 'WIN' ? UI.pill('Win', 'ok') : outcome === 'LOSS' ? UI.pill('Loss', 'bad') : UI.pill('Tie')) : '';
     var live = E.matchStatus(m) === 'LIVE';
     return '<div class="match' + (mine ? ' mine' : '') + (live ? ' is-live' : '') + '" data-match="' + esc(m.id) + '">' +
-      '<div class="side' + (side === 'home' ? ' win' : '') + '">' + esc(E.sideName(s, m, 'home')) + '</div>' +
+      '<div class="side' + (side === 'home' ? ' win' : '') + '">' + esc(UI.sideName(s, m, 'home')) + '</div>' +
       '<div class="score' + (E.hasScore(m) ? '' : ' is-vs') + '">' + esc(E.scoreLine(m)) + '</div>' +
-      '<div class="side away' + (side === 'away' ? ' win' : '') + '">' + esc(E.sideName(s, m, 'away')) + '</div>' +
+      '<div class="side away' + (side === 'away' ? ' win' : '') + '">' + esc(UI.sideName(s, m, 'away')) + '</div>' +
       '<div class="info">' + UI.statusPill(m) + UI.matchInfo(s, m) + (tag ? '<span>' + tag + '</span>' : '') + '</div>' +
       (opts.editable ? UI.matchEditor(s, m) : '') + '</div>';
   };
@@ -468,11 +494,11 @@
     var sc = E.setScoresOf(m) || { sets: [], tb: null }, maxReg = f.tiebreak && f.sets % 2 === 1 ? f.sets - 1 : f.sets, id = esc(m.id);
     function box(name, v, label) { return '<input class="input num" type="number" min="0" step="1" inputmode="numeric" name="' + name + '" value="' + (v == null ? '' : v) + '" data-input="set-entry" aria-label="' + esc(label) + '">'; }
     var rows = '';
-    for (var i = 1; i <= maxReg; i++) { var z = sc.sets[i - 1] || []; rows += '<div class="set-row"><b>Set ' + i + '</b>' + box('s' + i + 'h', z[0], 'Set ' + i + ' ' + E.sideName(s, m, 'home')) + '<span class="ss-sep" aria-hidden="true"></span>' + box('s' + i + 'a', z[1], 'Set ' + i + ' ' + E.sideName(s, m, 'away')) + '</div>'; }
+    for (var i = 1; i <= maxReg; i++) { var z = sc.sets[i - 1] || []; rows += '<div class="set-row"><b>Set ' + i + '</b>' + box('s' + i + 'h', z[0], 'Set ' + i + ' ' + UI.sideName(s, m, 'home')) + '<span class="ss-sep" aria-hidden="true"></span>' + box('s' + i + 'a', z[1], 'Set ' + i + ' ' + UI.sideName(s, m, 'away')) + '</div>'; }
     var tb = sc.tb;
-    rows += '<div class="set-row tb-row"' + (tb ? '' : ' hidden') + '><b>Match Tiebreak (Race to ' + f.target + ')</b>' + box('tbh', tb ? tb[0] : '', 'Match Tiebreak ' + E.sideName(s, m, 'home')) + '<span class="ss-sep" aria-hidden="true"></span>' + box('tba', tb ? tb[1] : '', 'Match Tiebreak ' + E.sideName(s, m, 'away')) + '</div>';
+    rows += '<div class="set-row tb-row"' + (tb ? '' : ' hidden') + '><b>Match Tiebreak (Race to ' + f.target + ')</b>' + box('tbh', tb ? tb[0] : '', 'Match Tiebreak ' + UI.sideName(s, m, 'home')) + '<span class="ss-sep" aria-hidden="true"></span>' + box('tba', tb ? tb[1] : '', 'Match Tiebreak ' + UI.sideName(s, m, 'away')) + '</div>';
     return '<div class="full set-entry" data-max="' + maxReg + '" data-sets="' + f.sets + '" data-tb="' + (f.tiebreak ? 1 : 0) + '"><p class="muted small">' + esc(E.MATCH_STAGE_LABEL[m.stage]) + ': ' + esc(E.koFormatText(f)) + '.</p>' +
-      '<div class="set-head"><span></span><span>' + esc(E.sideName(s, m, 'home')) + '</span><span></span><span>' + esc(E.sideName(s, m, 'away')) + '</span></div>' + rows + '</div>';
+      '<div class="set-head"><span></span><span>' + esc(UI.sideName(s, m, 'home')) + '</span><span></span><span>' + esc(UI.sideName(s, m, 'away')) + '</span></div>' + rows + '</div>';
   };
   UI.inputs['set-entry'] = function (el) {
     var box = el.closest('.set-entry'); if (!box) return;
@@ -492,10 +518,10 @@
     var cap = E.isAmericano(t) && m.stage === 'GROUP' ? '<p class="muted small full">' + esc(E.scoringLabel(t)) + '. A finished match adds up to exactly ' + t.scoringTarget + '.</p>' : '';
     var fmt = ready ? E.matchFormat(s, m) : null;
     var score = ready && fmt ? UI.setEntry(s, m, fmt) : ready
-      ? '<div class="full">' + UI.scoreStack(E.sideName(s, m, 'home'),
-          '<input id="h' + id + '" class="input num" type="number" min="0" step="1" inputmode="numeric" name="home" value="' + (m.homeScore == null ? '' : m.homeScore) + '" aria-label="' + esc(E.sideName(s, m, 'home')) + ' score">',
-          '<input id="a' + id + '" class="input num" type="number" min="0" step="1" inputmode="numeric" name="away" value="' + (m.awayScore == null ? '' : m.awayScore) + '" aria-label="' + esc(E.sideName(s, m, 'away')) + ' score">',
-          E.sideName(s, m, 'away')) + '</div>'
+      ? '<div class="full">' + UI.scoreStack(UI.sideName(s, m, 'home'),
+          '<input id="h' + id + '" class="input num" type="number" min="0" step="1" inputmode="numeric" name="home" value="' + (m.homeScore == null ? '' : m.homeScore) + '" aria-label="' + esc(UI.sideName(s, m, 'home')) + ' score">',
+          '<input id="a' + id + '" class="input num" type="number" min="0" step="1" inputmode="numeric" name="away" value="' + (m.awayScore == null ? '' : m.awayScore) + '" aria-label="' + esc(UI.sideName(s, m, 'away')) + ' score">',
+          UI.sideName(s, m, 'away')) + '</div>'
       : '<div class="muted small full">Scores open when both sides are known.</div>';
     return '<form class="editor" data-form="match" autocomplete="off"><input type="hidden" name="matchId" value="' + id + '">' + score +
       '<div><label>Court</label><select class="input" name="court">' + UI.courtOptions(s, m.courtId, 'Unassigned') + '</select></div>' +
@@ -517,7 +543,7 @@
       var w = E.winnerId(m), bye = E.isBye(m);
       function line(teamId, score, isBye) {
         var cls = 't' + (w && w === teamId ? ' win' : '') + (!teamId ? ' tbd' : '');
-        return '<div class="' + cls + '"><span>' + esc(teamId ? E.teamShortName(s, teamId) : isBye ? 'Bye' : 'To be decided') + '</span><b>' + (score == null ? '' : score) + '</b></div>';
+        return '<div class="' + cls + '"><span>' + esc(teamId ? UI.teamShort(s, teamId) : isBye ? 'Bye' : 'To be decided') + '</span><b>' + (score == null ? '' : score) + '</b></div>';
       }
       var mine = myTeamId && E.matchInvolves(m, myTeamId);
       var live = E.isLive(m);
@@ -536,7 +562,7 @@
       }
       return '<div class="round' + (st === 'FINAL' ? ' final' : '') + '"><h4>' + esc(E.MATCH_STAGE_LABEL[st]) + '</h4><div class="ties">' + inner + '</div></div>';
     }).join('') +
-      '<div class="round champ"><h4>Champion</h4><div class="ties"><div class="tie champion' + (champ ? ' crowned' : '') + '"><div class="t' + (champ ? ' win' : ' tbd') + '"><span>' + esc(champ ? E.teamShortName(s, champ) : 'To be decided') + '</span><b>' + (champ ? '&#9733;' : '') + '</b></div></div></div></div>' +
+      '<div class="round champ"><h4>Champion</h4><div class="ties"><div class="tie champion' + (champ ? ' crowned' : '') + '"><div class="t' + (champ ? ' win' : ' tbd') + '"><span>' + esc(champ ? UI.teamShort(s, champ) : 'To be decided') + '</span><b>' + (champ ? '&#9733;' : '') + '</b></div></div></div></div>' +
       '</div></div>';
   };
   /** The Main Draw and the Plate Draw brackets of a tournament, each with a heading. */
@@ -569,7 +595,7 @@
     var tt = E.tournamentById(s, tid), all = E.isSpecialFormat(tt) ? ['POOL1', 'POOL2', 'MAIN', 'PLATE'] : ['MAIN', 'PLATE'];
     var out = all.filter(function (k) { return (!onlyKind || k === onlyKind) && E.drawMatches(s, tid, k).length; }).map(function (k) {
       var d = E.drawOfKind(s, tid, k) || (E.drawChampionId(s, tid, k) ? { championId: E.drawChampionId(s, tid, k) } : null);
-      return '<div class="draw-block draw-' + k.toLowerCase() + '"><div class="row between wrap"><h3>' + esc(E.drawLabelT(tt, k)) + '</h3>' + (d && d.championId ? UI.pill((POOLS.indexOf(k) >= 0 ? 'Winner: ' : 'Champion: ') + E.teamShortName(s, d.championId), 'gold') : UI.pill('In progress')) + '</div>' + UI.bracket(s, tid, myTeamId, k) + '</div>';
+      return '<div class="draw-block draw-' + k.toLowerCase() + '"><div class="row between wrap"><h3>' + esc(E.drawLabelT(tt, k)) + '</h3>' + (d && d.championId ? UI.pill((POOLS.indexOf(k) >= 0 ? 'Winner: ' : 'Champion: ') + UI.teamShort(s, d.championId), 'gold') : UI.pill('In progress')) + '</div>' + UI.bracket(s, tid, myTeamId, k) + '</div>';
     });
     return out.length ? out.join('') : (empty ? UI.banner(empty) : '');
   };
@@ -578,7 +604,7 @@
   /** v26af: the players of a team as profile links, each with the medals / Banned label earned. */
   UI.teamPeople = function (s, teamId) {
     var tm = E.teamById(s, teamId);
-    if (!tm || !(tm.playerIds || []).length) return esc(E.teamName(s, teamId));
+    if (!tm || !(tm.playerIds || []).length) return UI.teamName(s, teamId);
     return tm.playerIds.map(function (pid) { var p = E.playerById(s, pid); return p ? UI.profileLink(p) : esc('Player'); }).join(' & ');
   };
   UI.champion = function (s, tid) {
