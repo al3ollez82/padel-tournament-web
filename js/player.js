@@ -120,7 +120,7 @@
     if (!UI.leagueForPlayers()) return '';
     var ok = S.isOrganizer() || E.leagueOpenForPlayer(s, id);
     if (!ok) return '';
-    var list = E.leagueUpcomingMatches(s, id).filter(function (m) { return S.isOrganizer() || E.leagueCardsFor(s, id).some(function (c) { return c.id === m.leagueId && c.code === 'LADIES'; }); });
+    var list = E.leagueUpcomingMatches(s, id).filter(function (m) { return S.isOrganizer() || E.leagueCardsFor(s, id).some(function (c) { return c.id === m.leagueId && E.isPlayerLeague(c); }); });
     if (!list.length) return '';
     return UI.sectionHead('League matches', UI.pill(list[0].leagueName + ' · Week ' + list[0].weekNo, 'gold')) + '<div class="lm-grid">' + list.map(function (m) {
       var cls = m.status === 'FINISHED' ? 'ok' : m.status === 'LIVE' ? 'gold' : '';
@@ -137,7 +137,7 @@
         '<span class="inv-line">' + esc(E.longDay(x.date)) + '</span><span class="inv-line">' + esc(x.categoryLabel) + '</span><span class="inv-state">' + UI.pill(x.status, 'gold') + '</span></div></a>';
     });
     if (UI.leagueForPlayers()) {
-      E.leagueCardsFor(s, id).filter(function (l) { return S.isOrganizer() || l.code === 'LADIES'; }).forEach(function (l) {
+      E.leagueCardsFor(s, id).filter(function (l) { return S.isOrganizer() || E.isPlayerLeague(l); }).forEach(function (l) {
         cards.push('<a class="inv-card league" href="#/league?me=1&league=' + esc(l.id) + '">' + UI.tournamentImage({ name: l.name, imageUrl: l.imageUrl }, 'inv-img') + '<div class="inv-body"><span class="inv-kind">League</span><b class="inv-name">' + esc(l.name) + '</b>' +
           '<span class="inv-line">' + esc(l.date ? E.longDay(l.date) : '') + '</span><span class="inv-line">' + esc(l.categoryLabel) + ' · ' + esc(l.divisionName) + '</span><span class="inv-state">' + UI.pill(l.status, 'gold') + '</span></div></a>');
       });
