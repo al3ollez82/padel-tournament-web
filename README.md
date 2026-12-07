@@ -807,6 +807,19 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bk — Social Media Manager, phase 6: Stories and Highlights
+
+Instagram Stories and Highlight covers in the JVT style. Still nothing is published (approval is phase 7, Instagram phase 8). Tournaments, leagues and players are unchanged.
+- **Stories** (`#/coach/social/stories`): six story types (announcement, results, winners, league update, training, recap). **Fill in from the app's facts** writes the headline and lines from the app's own records only (no AI, nothing invented); organizers can edit them. Pick a background photo from the campaign (HEIC and videos are not offered) or keep JVT black, choose JVT yellow or red for the headline, and see a live 1080x1920 preview with the logo and @JVT.PAdel.Lovers.
+- **Make the picture** draws the story in the browser and saves a 1080x1920 JPEG in the private bucket. The server checks the file really is a 1080x1920 JPEG and that it was made from the saved words; if the words change afterwards, the picture is marked out of date. Every save runs the code fact check.
+- **Highlights**: names up to 15 characters, a symbol and a JVT colour, the stories that belong in each, suggested highlights, and a cover picture drawn in the JVT colours.
+- **Download pack**: every story picture and highlight cover with file names and the steps to add them in the Instagram app (Instagram has no API for Highlights). Links work for 24 hours.
+- Server: new `smm` actions `stories/suggest`, `imageUrl`, `setImage`, `pack` and `highlights/list`, `suggest`, `create`, `update`, `archive`, `coverUrl`, `setCover`, all admin and organizer only (HTTP 403 for players). Stories are drafts (kind `STORY`) with the same content fingerprint as other drafts.
+- New migration 47: `smm_posts.image_path`, kind `STORY`, table `smm_highlights` (closed to browsers). No existing app table is changed.
+- New tests: `tests/v26bk.test.js` and four server tests.
+
+Deploy: run `supabase/47_social_stories.sql` (after 46); `supabase functions deploy smm --no-verify-jwt`; upload the inner folder to Netlify.
+
 ## Update 26bj — Social Media Manager, phase 5: Post Studio and Reel Studio
 
 Drafts of Instagram posts, carousels and Reels. Still nothing is published (approval is phase 7, Instagram phase 8). Tournaments, leagues and players are unchanged.

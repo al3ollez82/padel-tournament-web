@@ -1,6 +1,6 @@
 // Edge Function "smm": the Social Media Manager server (26bg-1). Admins and organizers only; every action is checked in core.js.
 // Deploy:  supabase functions deploy smm --no-verify-jwt     (the user's own Supabase token travels in the request body, as for "api")
-// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically. Needs migrations 43 to 46.
+// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically. Needs migrations 43 to 47.
 // The rules engine is shared with the "api" function (one copy, built by tools/build-edge.js); this function only reads it.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import Anthropic from 'npm:@anthropic-ai/sdk';
@@ -38,6 +38,11 @@ const storage = {
     return f ? { size: Number(f.metadata?.size) || 0, mime: String(f.metadata?.mimetype || '') } : null;
   },
   async remove(bucket: string, paths: string[]) { await admin.storage.from(bucket).remove(paths); },
+  async read(bucket: string, path: string) {      // v26bk: to check a story picture's size and type
+    const { data, error } = await admin.storage.from(bucket).download(path);
+    if (error || !data) return new Uint8Array();
+    return new Uint8Array(await data.arrayBuffer());
+  },
 };
 
 // v26bi: the AI roles (Event Analyst, Photo Curator, Content Creator, Quality Controller) through the official Anthropic SDK.
