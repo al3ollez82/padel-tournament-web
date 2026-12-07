@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -1405,6 +1405,71 @@ console.log('store.js in Supabase mode');
       const g = await rows(`select grantee from information_schema.role_table_grants where table_name in ('smm_settings', 'smm_access') and grantee in ('anon', 'authenticated')`);
       assert.equal(g.length, 0);
       const pol = await rows(`select count(*)::int c from pg_policies where tablename like 'smm_%'`); assert.equal(pol[0].c, 0);
+    });
+
+    // ---- v26bh: dashboard and campaigns
+    await db0.exec(`insert into tournaments (id, name, date) values ('t_smm1', 'SMM Winter Cup', '2026-12-20'), ('t_smm_gone', 'Gone Cup', '2026-12-21');
+      insert into tournaments (id, name, date, "isTestTournament") values ('t_smm_test', 'SMM Test Cup', '2026-12-22', true);
+      insert into leagues (id, name, season, "startDate") values ('l_smm', 'SMM League', 'Winter', '2027-01-05');
+      insert into "leagueDivisions" (id, "leagueId", name, number) values ('d_smm', 'l_smm', 'Division 1', 1);
+      insert into "leagueWeeks" (id, "leagueId", "divisionId", "weekNo", date) values ('w_smm1', 'l_smm', 'd_smm', 1, '2027-01-05'), ('w_smm2', 'l_smm', 'd_smm', 2, '2027-01-12');`);
+    const before = async () => (await rows(`select (select count(*)::int from tournaments) t, (select count(*)::int from leagues) l, (select count(*)::int from "leagueWeeks") w, (select count(*)::int from players) p`))[0];
+    let cmpT;
+    await test('v26bh smm: events/search lists real tournaments (no test ones) and leagues with their days', async () => {
+      const r = await smm.handle({ action: 'events/search', token: so.token, q: 'smm' }); assert.equal(r.status, 200);
+      assert.deepEqual(r.body.tournaments.map((t) => t.id), ['t_smm1']);
+      const l = r.body.leagues.find((x) => x.id === 'l_smm'); assert.deepEqual(l.days.map((d) => d.date), ['2027-01-05', '2027-01-12']);
+    });
+    await test('v26bh smm: a tournament campaign links the existing row and takes its name and date', async () => {
+      const n0 = await before();
+      const r = await smm.handle({ action: 'campaigns/create', token: so.token, fields: { kind: 'TOURNAMENT', tournamentId: 't_smm1' } });
+      assert.equal(r.status, 200, JSON.stringify(r.body)); cmpT = r.body.campaign;
+      assert.equal(cmpT.title, 'SMM Winter Cup'); assert.equal(cmpT.eventDate, '2026-12-20'); assert.equal(cmpT.event.id, 't_smm1'); assert.equal(cmpT.createdBy, 'smm_org Smm');
+      assert.deepEqual(await before(), n0, 'no tournament, league or player row is created or changed');
+    });
+    await test('v26bh smm: bad campaigns are refused with 422', async () => {
+      const bad = async (fields) => (await smm.handle({ action: 'campaigns/create', token: so.token, fields })).status;
+      assert.equal(await bad({ kind: 'TOURNAMENT', tournamentId: 't_smm_test' }), 422, 'no test tournaments');
+      assert.equal(await bad({ kind: 'TOURNAMENT', tournamentId: 'nope' }), 422);
+      assert.equal(await bad({ kind: 'LEAGUE_DAY', leagueId: 'l_smm', eventDate: '2027-01-06' }), 422, 'not a day of the league');
+      assert.equal(await bad({ kind: 'TRAINING', title: 'Monday drills' }), 422, 'training needs a date');
+      assert.equal(await bad({ kind: 'COMMUNITY', eventDate: '2026-12-31' }), 422, 'community needs a title');
+      assert.equal(await bad({ kind: 'COMMUNITY', title: 'x'.repeat(121), eventDate: '2026-12-31' }), 422);
+      assert.equal(await bad({ kind: 'PARTY', title: 'x', eventDate: '2026-12-31' }), 422);
+      assert.equal(await bad({ kind: 'TRAINING', title: 'x', eventDate: '31/12/2026' }), 422);
+    });
+    await test('v26bh smm: league, league day, training and community campaigns; list, filter, get, update, archive', async () => {
+      const day = await smm.handle({ action: 'campaigns/create', token: adm, fields: { kind: 'LEAGUE_DAY', leagueId: 'l_smm', eventDate: '2027-01-12' } });
+      assert.equal(day.status, 200, JSON.stringify(day.body)); assert.equal(day.body.campaign.title, 'SMM League, 2027-01-12');
+      const tr = await smm.handle({ action: 'campaigns/create', token: so.token, fields: { kind: 'TRAINING', title: 'Monday drills', eventDate: '2026-12-15', notes: 'Coach session' } });
+      assert.equal(tr.status, 200); assert.equal(tr.body.campaign.event, null);
+      const lst = await smm.handle({ action: 'campaigns/list', token: so2.token }); assert.equal(lst.status, 200);
+      assert.ok(lst.body.items.length >= 3, 'every organizer sees every campaign');
+      assert.deepEqual((await smm.handle({ action: 'campaigns/list', token: so.token, kind: 'TRAINING' })).body.items.map((c) => c.title), ['Monday drills']);
+      assert.deepEqual((await smm.handle({ action: 'campaigns/list', token: so.token, q: 'winter' })).body.items.map((c) => c.id), [cmpT.id]);
+      const g = await smm.handle({ action: 'campaigns/get', token: so.token, id: day.body.campaign.id }); assert.equal(g.body.campaign.leagueDays.length, 2);
+      assert.equal((await smm.handle({ action: 'campaigns/get', token: so.token, id: 'cmp_nope' })).status, 404);
+      const up = await smm.handle({ action: 'campaigns/update', token: so2.token, id: tr.body.campaign.id, fields: { title: 'Monday drills, week 2', eventDate: '2026-12-22' } });
+      assert.equal(up.status, 200); assert.equal(up.body.campaign.title, 'Monday drills, week 2'); assert.equal(up.body.campaign.updatedBy, 'smm_org2 Smm');
+      assert.equal((await smm.handle({ action: 'campaigns/update', token: so.token, id: tr.body.campaign.id, fields: { kind: 'LEAGUE' } })).status, 422, 'the kind is fixed');
+      assert.equal((await smm.handle({ action: 'campaigns/update', token: so.token, id: day.body.campaign.id, fields: { eventDate: '2027-02-01' } })).status, 422);
+      assert.equal((await smm.handle({ action: 'campaigns/archive', token: so.token, id: tr.body.campaign.id, archived: true })).status, 200);
+      assert.ok(!(await smm.handle({ action: 'campaigns/list', token: so.token })).body.items.some((c) => c.id === tr.body.campaign.id));
+      assert.ok((await smm.handle({ action: 'campaigns/list', token: so.token, status: 'ARCHIVED' })).body.items.some((c) => c.id === tr.body.campaign.id));
+      assert.equal((await smm.handle({ action: 'campaigns/archive', token: so.token, id: tr.body.campaign.id, archived: false })).body.status, 'ACTIVE');
+      const dash = await smm.handle({ action: 'dashboard', token: so.token }); assert.equal(dash.status, 200);
+      assert.ok(dash.body.campaigns.active >= 3); assert.equal(dash.body.campaigns.byKind.LEAGUE_DAY, 1); assert.equal(dash.body.instagram.connected, false); assert.ok(dash.body.recent.length <= 5);
+    });
+    await test('v26bh smm: deleting a tournament keeps its campaign and only drops the link', async () => {
+      const r = await smm.handle({ action: 'campaigns/create', token: so.token, fields: { kind: 'TOURNAMENT', tournamentId: 't_smm_gone' } });
+      await db0.query(`delete from tournaments where id = 't_smm_gone'`);
+      const g = await smm.handle({ action: 'campaigns/get', token: so.token, id: r.body.campaign.id });
+      assert.equal(g.status, 200); assert.equal(g.body.campaign.tournamentId, ''); assert.equal(g.body.campaign.linkLost, true); assert.equal(g.body.campaign.title, 'Gone Cup');
+    });
+    await test('v26bh smm: players get 403 from the campaign actions and the campaigns table is closed to browsers', async () => {
+      for (const action of ['dashboard', 'events/search', 'campaigns/list', 'campaigns/get', 'campaigns/create', 'campaigns/update', 'campaigns/archive']) assert.equal((await smm.handle({ action, token: sp.token, id: cmpT.id, fields: { kind: 'TRAINING', title: 'x', eventDate: '2026-12-31' } })).status, 403, action);
+      assert.equal((await rows(`select relrowsecurity r from pg_class where relname = 'smm_campaigns'`))[0].r, true);
+      assert.equal((await rows(`select count(*)::int c from information_schema.role_table_grants where table_name = 'smm_campaigns' and grantee in ('anon', 'authenticated')`))[0].c, 0);
     });
   }
   console.log(`\n${passed} tests passed in total`);

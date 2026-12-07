@@ -421,7 +421,7 @@
   /**
    * v26bg: Social Media Manager (Instagram). Admins and organizers only; the "smm" edge function checks the role on every call
    * and answers 401 / 403 itself. Needs the Supabase server: in demo and Google Sheet mode the module is not offered.
-   *   store.smm('smm/me' | 'settings/get' | 'settings/access' | 'settings/access/set', args)
+   *   store.smm(action, args)   actions: see PERMISSIONS in supabase/functions/smm/core.js
    */
   store.smmAvailable = function () { return store.mode === 'supabase'; };
   store.smm = function (action, args) {

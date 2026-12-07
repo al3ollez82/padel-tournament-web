@@ -1,7 +1,7 @@
 # CLAUDE.md: JVT Padel Community (read this first)
 
 Padel tournament + league web app (design D layout in black/gold with padel motifs by default; light and other themes selectable; PWA). Vanilla JS, no framework, no bundler, no top-level package.json.
-Current version: `APP_VERSION` in `js/engine.js` (26bg-1 at time of writing; next is 26bh-1).
+Current version: `APP_VERSION` in `js/engine.js` (26bh-1 at time of writing; next is 26bi-1).
 
 ## Golden rules
 1. **Do not change existing behaviour without explicit approval.** Rankings, qualification, draws, scheduling, courts, recorders and tournament settings are production business rules (see `docs/BUSINESS_RULES.md`).
@@ -25,7 +25,7 @@ node tools/build-pwa.js          # stamps service-worker.js
 node tools/build-appsscript.js   # Code.template.gs + engine -> apps-script/Code.gs
 node tools/build-edge.js         # engine.js -> supabase/functions/api/engine.generated.js
 for t in tests/*.test.js; do node $t | tail -1; done
-(cd supabase/tests && node run.mjs && node api.test.mjs)   # 174 and 60 expected
+(cd supabase/tests && node run.mjs && node api.test.mjs)   # 174 and 66 expected
 node services/test.mjs                                      # 20 expected
 ```
 ## Release convention (per update)
