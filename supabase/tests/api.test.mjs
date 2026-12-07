@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -1319,10 +1319,11 @@ console.log('store.js in Supabase mode');
       const local = new Date(start.getTime() + 4 * 3600000).toISOString();       // +04:00
       await db0.query(`update matches set date = $1, time = $2 where id = $3`, [local.slice(0, 10), local.slice(11, 16), m.id]);
       const t1 = await wa({ action: 'whatsapp/tick', secret: 'cron-secret-xyz' }); assert.equal(t1.ok, true, t1.error);
-      const rem = await q(`event = 'match_reminder'`);
+      const mine = `event = 'match_reminder' and related_id = '${wtid}'`;      // v26bg: only this tournament, so other test matches that happen to start within two hours of the real clock do not count
+      const rem = await q(mine);
       assert.equal(rem.length, 4); assert.equal(rem.filter((x) => x.status === 'SENT').length, 3); assert.match(rem.find((x) => x.status === 'SENT').body, /reminder/i);
       await wa({ action: 'whatsapp/tick', token: adminTok });
-      assert.equal((await q(`event = 'match_reminder'`)).length, 4, 'never twice');
+      assert.equal((await q(mine)).length, 4, 'never twice');
     });
     await test('v26bf: test message works while sending is off; bad numbers are refused; logs and audit read back', async () => {
       assert.equal((await wa({ action: 'whatsapp/settings', token: adminTok, enabled: false })).settings.enabled, false);
@@ -1335,6 +1336,75 @@ console.log('store.js in Supabase mode');
       const au = await wa({ action: 'whatsapp/audit', token: adminTok, queueId: t.id }); assert.deepEqual(au.items.map((x) => x.action).sort(), ['QUEUED', 'SENT']);
       await assert.rejects(db0.query(`update notification_audit set detail = 'x'`), /append-only/);
       const st = await wa({ action: 'whatsapp/status', token: adminTok }); assert.ok(st.counts.SENT > 0 && st.counts.SKIPPED > 0);
+    });
+  }
+
+  // ---------------------------------------------------------------- v26bg: Social Media Manager access control (edge function "smm")
+  {
+    const { makeSmmApi, PERMISSIONS } = await import('../functions/smm/core.js');
+    const smm = makeSmmApi({ db, auth, engine: E });
+    const mk = async (username, role, extra) => {
+      const f = { username, password: 'abcd12', confirmPassword: 'abcd12', firstName: username, lastName: 'Smm', gender: 'MALE', level: 'ADVANCED', phone: '+971500009999', address: 'Dubai', preferredSide: 'LEFT' };
+      const r = await call({ action: 'register', fields: f }); assert.equal(r.ok, true, r.error);
+      await db0.query(`update players set role = $1 where username = $2`, [role, username]);
+      const l = await call({ action: 'login', username, password: 'abcd12' }); assert.equal(l.ok, true, l.error);
+      if (extra) await db0.query(`update players set ${extra} where username = $1`, [username]);
+      return { token: l.token, id: l.userId };
+    };
+    const adm = (await call({ action: 'login', username: 'admin', password: 'secret-pw' })).token;
+    const so = await mk('smm_org', 'organizer'), so2 = await mk('smm_org2', 'organizer'), sp = await mk('smm_player', 'player');
+    const tp = await mk('smm_tester', 'player', 'is_test_player = true'), pend = await mk('smm_pending', 'player', `is_approved = false, approval_status = 'PENDING'`);
+    const gorg = await mk('smm_grouporg', 'player');
+    await db0.query(`update groups set "organizerId" = $1 where id = (select id from groups order by id limit 1)`, [gorg.id]);      // a group organizer is a player with a scoring job
+    const protectedActions = Object.keys(PERMISSIONS).filter((a) => PERMISSIONS[a] !== 'PUBLIC');
+
+    await test('v26bg smm: admins and organizers open the module; smm/me says what they may do', async () => {
+      const a = await smm.handle({ action: 'smm/me', token: adm }); assert.equal(a.status, 200); assert.equal(a.body.role, 'admin'); assert.equal(a.body.can.manageAccess, true); assert.equal(a.body.pages.length, 9);
+      const o = await smm.handle({ action: 'smm/me', token: so.token }); assert.equal(o.status, 200); assert.equal(o.body.role, 'organizer');
+      assert.equal(o.body.can.publish, true, 'organizers may approve and publish (Ali, 2026-12-07)'); assert.equal(o.body.can.approve, true);
+      assert.equal(o.body.can.manageAccess, false); assert.equal(o.body.can.connectInstagram, false);
+      assert.equal((await smm.handle({ action: 'settings/get', token: so.token })).body.brand.colors.red, '#D92532');
+    });
+    await test('v26bg smm: players, group organizers and test players get HTTP 403 from every protected action', async () => {
+      for (const who of [sp, tp, gorg]) for (const action of protectedActions) {
+        const r = await smm.handle({ action, token: who.token, playerId: so.id, enabled: false });
+        assert.equal(r.status, 403, action); assert.equal(r.body.ok, false); assert.equal(r.body.forbidden, true);
+      }
+    });
+    await test('v26bg smm: no token, a bad token or a pending account get 401; unknown actions 404; ping is open', async () => {
+      for (const token of [undefined, '', 'garbage', pend.token]) { const r = await smm.handle({ action: 'smm/me', token }); assert.equal(r.status, 401); assert.equal(r.body.auth, true); }
+      assert.equal((await smm.handle({ action: 'whatsapp/status', token: adm })).status, 404, 'the smm function only knows its own actions');
+      assert.equal((await smm.handle({ action: 'act', token: adm, name: 'createTournament' })).status, 404);
+      assert.equal((await smm.handle(null)).status, 404);
+      assert.equal((await smm.handle({ action: 'ping' })).status, 200);
+    });
+    await test('v26bg smm: organizers cannot manage access; an admin switches one organizer off and on again', async () => {
+      assert.equal((await smm.handle({ action: 'settings/access', token: so.token })).status, 403);
+      assert.equal((await smm.handle({ action: 'settings/access/set', token: so.token, playerId: so2.id, enabled: false })).status, 403);
+      const list = await smm.handle({ action: 'settings/access', token: adm }); assert.equal(list.status, 200);
+      assert.ok(list.body.items.some((x) => x.playerId === so2.id && x.enabled === true)); assert.ok(list.body.items.every((x) => x.role === 'admin' || x.role === 'organizer'));
+      const off = await smm.handle({ action: 'settings/access/set', token: adm, playerId: so2.id, enabled: false }); assert.equal(off.status, 200, JSON.stringify(off.body));
+      const r = await smm.handle({ action: 'smm/me', token: so2.token }); assert.equal(r.status, 403); assert.match(r.body.error, /switched off/);
+      assert.equal((await smm.handle({ action: 'smm/me', token: so.token })).status, 200, 'other organizers are not affected');
+      assert.equal((await smm.handle({ action: 'settings/access/set', token: adm, playerId: so2.id, enabled: true })).status, 200);
+      assert.equal((await smm.handle({ action: 'smm/me', token: so2.token })).status, 200);
+      assert.equal((await smm.handle({ action: 'settings/access/set', token: adm, playerId: 'u_admin', enabled: false })).status, 422, 'admins always have access');
+      assert.equal((await smm.handle({ action: 'settings/access/set', token: adm, playerId: sp.id, enabled: true })).status, 422, 'a player cannot be given access');
+      assert.equal((await smm.handle({ action: 'settings/access/set', token: adm, playerId: so2.id, enabled: 'yes' })).status, 422);
+    });
+    await test('v26bg smm: role is read fresh, so a demoted organizer loses access at once and an Organizer is never made an Admin', async () => {
+      await db0.query(`update players set role = 'player' where id = $1`, [so2.id]);
+      assert.equal((await smm.handle({ action: 'smm/me', token: so2.token })).status, 403);
+      await db0.query(`update players set role = 'organizer' where id = $1`, [so2.id]);
+      await smm.handle({ action: 'settings/access/set', token: adm, playerId: so2.id, enabled: true });
+      assert.equal((await rows(`select role from players where id = $1`, [so2.id]))[0].role, 'organizer');
+    });
+    await test('v26bg smm: module tables are closed to browsers (RLS on, no grants) and existing tables are untouched', async () => {
+      const t = await rows(`select relname, relrowsecurity from pg_class where relname in ('smm_settings', 'smm_access') order by relname`);
+      assert.deepEqual(t.map((x) => [x.relname, x.relrowsecurity]), [['smm_access', true], ['smm_settings', true]]);
+      const g = await rows(`select grantee from information_schema.role_table_grants where table_name in ('smm_settings', 'smm_access') and grantee in ('anon', 'authenticated')`);
+      assert.equal(g.length, 0);
+      const pol = await rows(`select count(*)::int c from pg_policies where tablename like 'smm_%'`); assert.equal(pol[0].c, 0);
     });
   }
   console.log(`\n${passed} tests passed in total`);
