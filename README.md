@@ -807,6 +807,19 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bh — Social Media Manager, phase 3: dashboard and campaigns
+
+The Dashboard and Campaigns pages of the Social Media Manager now work. Still nothing is created or published on Instagram, and tournaments, leagues and players are unchanged.
+- **Campaigns** (`#/coach/social/campaigns`): a folder of Instagram work for one event. Choose a **tournament**, a **league**, a **league day**, a **training** session or a **community event**. A tournament or league campaign links to the existing record and takes its name and date from it (no copy, no duplicate events). Training and community campaigns have their own title and date. Test tournaments cannot have a campaign.
+- Search and filter by title, kind and Active / Archived; edit title, date and notes (the kind is fixed); archive and restore. Every admin and organizer with access sees and edits every campaign, as they can all approve and publish.
+- If a linked tournament or league is deleted, its campaign stays and says the link is gone.
+- **Dashboard**: active campaigns, items waiting for approval (from phase 7), Instagram connection (from phase 8) and the five most recent campaigns.
+- Server: new `smm` actions `dashboard`, `events/search`, `campaigns/list`, `get`, `create`, `update`, `archive`, all admin and organizer only (HTTP 403 for players, 422 for bad input).
+- New table `smm_campaigns` (migration 44), closed to browsers. No existing table is changed.
+- New test `tests/v26bh.test.js` and six server tests.
+
+Deploy: in Supabase run `supabase/44_social_campaigns.sql` (after 43); run `supabase functions deploy smm --no-verify-jwt`; upload the inner folder to Netlify.
+
 ## Update 26bg — Social Media Manager, phase 2: menu and access control
 
 First step of the Instagram Social Media Manager for @JVT.PAdel.Lovers (plan approved 2026-12-07). Nothing is created or published on Instagram yet; tournaments, leagues, players and sign-in are unchanged.

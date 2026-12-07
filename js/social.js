@@ -5,11 +5,12 @@
  * Admins and organizers only. The page checks the role here, the router already sends players away from every #/coach
  * address, and the "smm" edge function checks the role again on every call (HTTP 403 for anyone else).
  * Needs the Supabase server: in demo and Google Sheet mode the section is not offered.
- * The pages other than Settings are placeholders until their phase is built.
+ * v26bh (phase 3): Dashboard and Campaigns (#/coach/social/campaigns, /campaigns/new, /campaigns/<id>).
+ * The pages not built yet say which phase builds them.
  */
 (function () {
   'use strict';
-  var UI = window.PadelUI, E = UI.E, S = UI.S, esc = UI.esc, V = UI.views, A = UI.acts, C = UI.changes;
+  var UI = window.PadelUI, E = UI.E, S = UI.S, esc = UI.esc, V = UI.views, A = UI.acts, C = UI.changes, F = UI.forms;
 
   /** The nine pages in menu order: [route part, label, phase that builds it, one-line purpose]. */
   var PAGES = [
@@ -45,7 +46,27 @@
       UI.render(true);
     });
   }
-  UI.socialReset = function () { sm.me = null; sm.meFor = ''; sm.denied = false; sm.meError = ''; sm.access = null; sm.brand = null; };
+  UI.socialReset = function () { sm.me = null; sm.meFor = ''; sm.denied = false; sm.meError = ''; sm.access = null; sm.brand = null; sm.data = {}; sm.draft = null; };
+
+  /* ---------------------------------------------------------------- v26bh: cached server reads, one per key */
+  sm.data = {};
+  function rerender() { if (UI.route && UI.route.parts[1] === 'social') UI.render(true); }
+  function fetchOnce(key, action, args) {
+    var d = sm.data[key];
+    if (d) return d;
+    d = sm.data[key] = { loading: true };
+    S.smm(action, args).then(function (r) {
+      if (sm.data[key] !== d) return;
+      d.loading = false;
+      if (r && r.ok) d.r = r; else d.error = (r && r.error) || 'Could not load.';
+      rerender();
+    });
+    return d;
+  }
+  function forget(prefix) { Object.keys(sm.data).forEach(function (k) { if (k.indexOf(prefix) === 0) delete sm.data[k]; }); }
+  function stateBox(d) { return d.loading ? '<div class="loading" role="status">Loading…</div>' : d.error ? UI.banner(d.error, 'bad') : ''; }
+  var KIND_LABEL = { TOURNAMENT: 'Tournament', LEAGUE: 'League', LEAGUE_DAY: 'League day', TRAINING: 'Training', COMMUNITY: 'Community event' };
+  function day(iso) { return iso ? (E.longDay ? E.longDay(iso) : iso) : 'No date'; }
 
   /** Side-panel entries for the Social Media Manager section: admins and organizers on the Supabase server only. */
   UI.socialMenuItems = function (org) {
@@ -127,6 +148,118 @@
   };
   A['smm-retry'] = function () { UI.socialReset(); UI.render(true); };
 
+  /* ---------------------------------------------------------------- v26bh: Dashboard */
+  function campaignRow(c) {
+    var ev = c.event ? (c.event.kind === 'tournament' ? 'Tournament: ' : 'League: ') + c.event.name : '';
+    return '<a class="pick" href="' + esc(BASE + '/campaigns/' + encodeURIComponent(c.id)) + '"><span class="grow"><b>' + esc(c.title) + '</b><br><span class="muted small">' +
+      esc(KIND_LABEL[c.kind] || c.kind) + ' · ' + esc(day(c.eventDate)) + (ev && ev.indexOf(c.title) < 0 ? ' · ' + esc(ev) : '') + (c.status === 'ARCHIVED' ? ' · Archived' : '') + '</span>' +
+      (c.linkLost ? '<br><span class="small" style="color:#D92532">The linked event was deleted.</span>' : '') + '</span></a>';
+  }
+  function dashboardPage() {
+    var d = fetchOnce('dash', 'dashboard');
+    if (d.loading || d.error) return stateBox(d);
+    var r = d.r || {}, c = r.campaigns || { active: 0, archived: 0, byKind: {} }, by = c.byKind || {};
+    var tiles = [['Active campaigns', c.active || 0], ['Waiting for approval', (r.approvals || {}).waiting || 0], ['Instagram', (r.instagram || {}).connected ? 'Connected' : 'Not connected']];
+    return '<div class="row wrap">' + tiles.map(function (t) { return '<div class="card smm-card" style="flex:1;min-width:160px"><p class="muted small" style="margin:0">' + esc(t[0]) + '</p><p style="font-size:1.6rem;font-weight:700;margin:4px 0 0">' + esc(t[1]) + '</p></div>'; }).join('') + '</div>' +
+      '<div class="card smm-card"><div class="row wrap" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Recent campaigns</h2><a class="btn small" href="' + BASE + '/campaigns/new">New campaign</a></div>' +
+      ((r.recent || []).length ? '<div class="stack" style="margin-top:8px">' + r.recent.map(campaignRow).join('') + '</div>' : UI.banner('No campaigns yet. Start one for a tournament, a league or an event.')) +
+      '<p class="muted small">' + Object.keys(KIND_LABEL).map(function (k) { return esc(KIND_LABEL[k]) + ': ' + esc(by[k] || 0); }).join(' · ') + (c.archived ? ' · Archived: ' + esc(c.archived) : '') + '</p></div>';
+  }
+
+  /* ---------------------------------------------------------------- v26bh: Campaigns */
+  function listQuery() { var q = (UI.route && UI.route.query) || {}; return { status: q.status || 'ACTIVE', kind: q.kind || '', q: q.q || '' }; }
+  function campaignsPage(sub) {
+    if (sub === 'new') return campaignForm(null);
+    if (sub) return campaignDetail(decodeURIComponent(sub));
+    var f = listQuery(), key = 'list:' + f.status + ':' + f.kind + ':' + f.q;
+    var d = fetchOnce(key, 'campaigns/list', f);
+    var filters = '<form class="row wrap" data-form="smmFilter" style="align-items:flex-end;gap:8px">' +
+      '<label class="field" style="flex:2;min-width:160px"><span>Search</span><input class="input" name="q" value="' + esc(f.q) + '" placeholder="Title"></label>' +
+      '<label class="field" style="flex:1;min-width:140px"><span>Kind</span><select class="input" name="kind">' + UI.options([['', 'All kinds']].concat(Object.keys(KIND_LABEL).map(function (k) { return [k, KIND_LABEL[k]]; })), f.kind) + '</select></label>' +
+      '<label class="field" style="flex:1;min-width:120px"><span>Show</span><select class="input" name="status">' + UI.options([['ACTIVE', 'Active'], ['ARCHIVED', 'Archived'], ['ALL', 'All']], f.status) + '</select></label>' +
+      '<button class="btn ghost" type="submit">Filter</button></form>';
+    var list = d.loading || d.error ? stateBox(d) : ((d.r.items || []).length ? '<div class="stack">' + d.r.items.map(campaignRow).join('') + '</div>' : UI.banner('No campaigns match.'));
+    return '<div class="row wrap" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Campaigns</h2><a class="btn" href="' + BASE + '/campaigns/new">New campaign</a></div>' + filters + list;
+  }
+  F.smmFilter = function (form, d) {
+    var q = ['status=' + encodeURIComponent(d.status || 'ACTIVE')]; if (d.kind) q.push('kind=' + encodeURIComponent(d.kind)); if (d.q) q.push('q=' + encodeURIComponent(d.q));
+    UI.go(BASE + '/campaigns?' + q.join('&'));
+  };
+
+  /** The campaign form. c = null for a new one. The draft keeps choices while the kind or league changes the fields shown. */
+  function campaignForm(c) {
+    var dr = sm.draft && sm.draft.id === (c ? c.id : '') ? sm.draft : (sm.draft = c ? { id: c.id, kind: c.kind, tournamentId: c.tournamentId, leagueId: c.leagueId, eventDate: c.eventDate, title: c.title, notes: c.notes } : { id: '', kind: 'TOURNAMENT', tournamentId: '', leagueId: '', eventDate: '', title: '', notes: '' });
+    var ev = fetchOnce('events', 'events/search', {});
+    var linked = dr.kind === 'TOURNAMENT' || dr.kind === 'LEAGUE' || dr.kind === 'LEAGUE_DAY';
+    var fields = '';
+    if (linked && (ev.loading || ev.error)) fields = stateBox(ev);
+    else if (dr.kind === 'TOURNAMENT') {
+      fields = '<label class="field"><span>Tournament</span><select class="input" name="tournamentId" data-change="smm-draft" data-k="tournamentId" required>' +
+        UI.options([['', 'Choose a tournament']].concat(((ev.r || {}).tournaments || []).map(function (t) { return [t.id, t.name + (t.date ? ' (' + t.date + ')' : '')]; })), dr.tournamentId) + '</select></label>';
+    } else if (dr.kind === 'LEAGUE' || dr.kind === 'LEAGUE_DAY') {
+      var leagues = (ev.r || {}).leagues || [], lg = leagues.filter(function (l) { return l.id === dr.leagueId; })[0];
+      fields = '<label class="field"><span>League</span><select class="input" name="leagueId" data-change="smm-draft" data-k="leagueId" required>' +
+        UI.options([['', 'Choose a league']].concat(leagues.map(function (l) { return [l.id, l.name + (l.season ? ' · ' + l.season : '')]; })), dr.leagueId) + '</select></label>';
+      if (dr.kind === 'LEAGUE_DAY') fields += '<label class="field"><span>League day</span><select class="input" name="eventDate" data-change="smm-draft" data-k="eventDate" required>' +
+        UI.options([['', lg ? 'Choose a day' : 'Choose the league first']].concat(((lg && lg.days) || []).map(function (x) { return [x.date, 'Week ' + x.weekNo + ': ' + day(x.date)]; })), dr.eventDate) + '</select></label>';
+    }
+    var dateField = dr.kind === 'LEAGUE_DAY' ? '' : '<label class="field"><span>Event date' + (linked ? ' (optional, taken from the event)' : '') + '</span><input class="input" type="date" name="eventDate" data-change="smm-draft" data-k="eventDate" value="' + esc(dr.eventDate) + '"' + (linked ? '' : ' required') + '></label>';
+    return '<form class="card smm-card stack" data-form="smmCampaign">' +
+      '<h2 style="margin:0">' + (c ? 'Edit campaign' : 'New campaign') + '</h2>' +
+      '<label class="field"><span>What is it about?</span><select class="input" name="kind" data-change="smm-kind"' + (c ? ' disabled' : '') + '>' + UI.options(Object.keys(KIND_LABEL).map(function (k) { return [k, KIND_LABEL[k]]; }), dr.kind) + '</select></label>' +
+      fields + dateField +
+      '<label class="field"><span>Title' + (linked ? ' (optional, the event name is used)' : '') + '</span><input class="input" name="title" maxlength="120" data-change="smm-draft" data-k="title" value="' + esc(dr.title) + '"' + (linked ? '' : ' required') + '></label>' +
+      '<label class="field"><span>Notes for the team (optional)</span><textarea class="input" name="notes" rows="3" maxlength="2000" data-change="smm-draft" data-k="notes">' + esc(dr.notes) + '</textarea></label>' +
+      '<p class="muted small">Player names, results and rankings always come from the app\'s own records. Nothing is posted to Instagram from here.</p>' +
+      '<div class="row wrap"><button class="btn" type="submit">' + (c ? 'Save changes' : 'Create campaign') + '</button><a class="btn ghost" href="' + esc(c ? BASE + '/campaigns/' + encodeURIComponent(c.id) : BASE + '/campaigns') + '">Cancel</a></div></form>';
+  }
+  C['smm-kind'] = function (el) { if (!sm.draft) return; sm.draft.kind = el.value; sm.draft.tournamentId = ''; sm.draft.leagueId = ''; sm.draft.eventDate = ''; UI.render(true); };
+  C['smm-draft'] = function (el) {
+    if (!sm.draft) return;
+    sm.draft[el.dataset.k] = el.value;
+    if (el.dataset.k === 'leagueId' && sm.draft.kind === 'LEAGUE_DAY') { sm.draft.eventDate = ''; UI.render(true); }
+  };
+  F.smmCampaign = function (form, d) {
+    var dr = sm.draft || {}, editing = !!dr.id;
+    var fields = { kind: dr.kind, title: d.title || '', notes: d.notes || '', eventDate: d.eventDate || dr.eventDate || '' };
+    if (dr.kind === 'TOURNAMENT') fields.tournamentId = d.tournamentId || dr.tournamentId;
+    if (dr.kind === 'LEAGUE' || dr.kind === 'LEAGUE_DAY') fields.leagueId = d.leagueId || dr.leagueId;
+    var call = editing ? S.smm('campaigns/update', { id: dr.id, fields: fields }) : S.smm('campaigns/create', { fields: fields });
+    return call.then(function (r) {
+      if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not save.', true); return; }
+      sm.draft = null; forget('list:'); forget('dash'); forget('c:');
+      UI.toast(editing ? 'Campaign saved.' : 'Campaign created.');
+      UI.go(BASE + '/campaigns/' + encodeURIComponent(r.campaign.id));
+    });
+  };
+
+  function campaignDetail(id) {
+    var d = fetchOnce('c:' + id, 'campaigns/get', { id: id });
+    if (d.loading || d.error) return '<p><a href="' + BASE + '/campaigns">‹ All campaigns</a></p>' + stateBox(d);
+    var c = d.r.campaign;
+    if ((UI.route.query || {}).edit === '1') return '<p><a href="' + esc(BASE + '/campaigns/' + encodeURIComponent(c.id)) + '">‹ Back to the campaign</a></p>' + campaignForm(c);
+    var ev = c.event ? (c.event.kind === 'tournament' ? 'Tournament: ' + c.event.name + (c.event.category ? ' (' + c.event.category + ')' : '') : 'League: ' + c.event.name + (c.event.season ? ' · ' + c.event.season : '')) : '';
+    var meta = [['Kind', KIND_LABEL[c.kind] || c.kind], ['Date', day(c.eventDate)], ['Linked event', ev || (c.linkLost ? 'The linked event was deleted.' : 'None: details come from this campaign')], ['Status', c.status === 'ARCHIVED' ? 'Archived' : 'Active'], ['Created by', c.createdBy || '-'], ['Last changed by', c.updatedBy || '-']];
+    return '<p><a href="' + BASE + '/campaigns">‹ All campaigns</a></p>' +
+      '<div class="card smm-card stack"><h2 style="margin:0">' + esc(c.title) + '</h2>' +
+      meta.map(function (m) { return '<div class="row" style="gap:8px"><span class="muted" style="min-width:130px">' + esc(m[0]) + '</span><span>' + esc(m[1]) + '</span></div>'; }).join('') +
+      (c.notes ? '<p style="white-space:pre-wrap">' + esc(c.notes) + '</p>' : '') +
+      '<div class="row wrap"><a class="btn ghost" href="' + esc(BASE + '/campaigns/' + encodeURIComponent(c.id) + '?edit=1') + '">Edit</a>' +
+      '<button class="btn ghost" data-act="smm-archive" data-id="' + esc(c.id) + '" data-v="' + (c.status === 'ARCHIVED' ? 'restore' : 'archive') + '">' + (c.status === 'ARCHIVED' ? 'Restore' : 'Archive') + '</button></div></div>' +
+      '<div class="card smm-card"><h2>Media and content</h2><p class="muted">Photos, videos, posts, Reels and stories for this campaign arrive with the Media Library (phase 4) and the studios (phase 5).</p></div>';
+  }
+  A['smm-archive'] = function (el) {
+    var archived = el.dataset.v === 'archive', id = el.dataset.id;
+    if (archived && typeof confirm === 'function' && !confirm('Archive this campaign? You can restore it later.')) return;
+    el.disabled = true;
+    S.smm('campaigns/archive', { id: id, archived: archived }).then(function (r) {
+      el.disabled = false;
+      if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not save.', true); return; }
+      forget('list:'); forget('dash'); forget('c:');
+      UI.toast(archived ? 'Campaign archived.' : 'Campaign restored.'); UI.render(true);
+    });
+  };
+
   /* ---------------------------------------------------------------- the module's single view */
   V.coach_social = function () {
     if (!allowedRole()) return denied();
@@ -138,7 +271,7 @@
     if (!sm.me) return '<div class="stack smm">' + head('Social Media Manager') + '<div class="loading" role="status">Loading…</div></div>';
     if (!page) return '<div class="stack smm">' + head('Social Media Manager') + subNav('') + UI.empty('Page not found', 'That Social Media Manager page does not exist.', '<a class="btn" href="' + BASE + '">Dashboard</a>') + '</div>';
     var p = PAGES.filter(function (x) { return x[0] === page; })[0];
-    var body = page === 'settings' ? instagramCard() + brandCard() + accessCard() : placeholder(p);
+    var body = page === 'settings' ? instagramCard() + brandCard() + accessCard() : page === 'dashboard' ? dashboardPage() : page === 'campaigns' ? campaignsPage(UI.route.parts[3] || '') : placeholder(p);
     return '<div class="stack smm">' + head(p[1], page === 'dashboard' ? 'Create Instagram posts, Reels and stories from JVT tournaments, leagues and events. Every item needs approval before it is published.' : '') + subNav(page) + body + '</div>';
   };
 })();
