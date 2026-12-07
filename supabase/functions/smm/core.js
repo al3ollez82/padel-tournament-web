@@ -61,6 +61,14 @@ export const PERMISSIONS = {
   'highlights/archive': ROLE.ORG,
   'highlights/coverUrl': ROLE.ORG,
   'highlights/setCover': ROLE.ORG,
+  'approval/queue': ROLE.ORG,           // v26bl: phase 7, approval workflow (organizers decide too: Ali's decision 1)
+  'approval/history': ROLE.ORG,
+  'approval/submit': ROLE.ORG,
+  'approval/approve': ROLE.ORG,
+  'approval/reject': ROLE.ORG,
+  'approval/requestChanges': ROLE.ORG,
+  'publish/check': ROLE.ORG,
+  'settings/approval/set': ROLE.ADMIN,
   'worker/claim': ROLE.WORKER,
   'worker/finish': ROLE.WORKER,
 };
@@ -361,6 +369,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     if (p.kind === 'STORY') { out.story = sb; out.imageStale = !!p.image_path && p.rendered_hash !== (await sha256(p.storyboard)); }
     if (p.kind === 'REEL') out.videoStale = !!p.video_path && !!sb && p.rendered_hash !== (await sha256(JSON.stringify(sb)));
     if (!full) return out;
+    out.review = await reviewOf(p); out.ready = await readiness(p);      // v26bl
     const paths = [p.video_path, p.video_cover_path, p.image_path].filter(Boolean), signed = paths.length && storage ? await storage.signUrls(BUCKET, paths, signSeconds) : {};
     out.imageUrl = signed[p.image_path] || ''; out.videoUrl = signed[p.video_path] || ''; out.videoCoverUrl = signed[p.video_cover_path] || '';
     out.job = null;
@@ -372,9 +381,109 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     Object.assign(next, await recheck(next, c));
     next.issues = JSON.stringify(next.issues);
     next.content_hash = await contentHash(next);
+    const lost = REVIEWED.indexOf(p.status) >= 0 && next.content_hash !== p.content_hash;      // v26bl: a change after submission or approval cancels it
+    if (lost) next.status = 'DRAFT';
     const cols = ['title', 'caption', 'hashtags', 'alt_text', 'items', 'cover_id', 'storyboard', 'music_id', 'image_path', 'video_path', 'video_cover_path', 'rendered_hash', 'render_job_id', 'issues', 'blocked', 'status', 'content_hash', 'updated_by', 'updated_at'];
     must(await db.from('smm_posts').update(Object.fromEntries(cols.map((k) => [k, next[k]]))).eq('id', p.id));
+    if (lost) await invalidate(next, who, p.status === 'APPROVED' ? 'Changed after it was approved.' : 'Changed while it was waiting for approval.');
     return next;
+  }
+
+  // ------------------------------------------------------------ v26bl: the approval workflow
+  // DRAFT -> IN_REVIEW (submit) -> APPROVED, or CHANGES_REQUESTED / REJECTED with a note. Every step is a row in smm_approvals
+  // (append-only) holding the content_hash it was about. Any change to what would be published moves IN_REVIEW or APPROVED back
+  // to DRAFT with an INVALIDATED row. Phase 8 publishes only through publishGate, and a database trigger checks the same rule.
+  const REVIEWED = ['IN_REVIEW', 'APPROVED'];
+  const SUBMITTABLE = ['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'];
+  const NOTE_MAX = 500;
+  const conflict = (why, extra) => reply(409, Object.assign({ ok: false, error: why, conflict: true }, extra || {}));
+  async function approvalsOf(postId) { return must(await db.from('smm_approvals').select('*').eq('post_id', postId)).sort((a, b) => Number(a.seq) - Number(b.seq)); }
+  async function addApproval(p, decision, note, who) {
+    must(await db.from('smm_approvals').insert({ id: newId('apr_'), post_id: p.id, content_hash: p.content_hash, decision, note: String(note || '').slice(0, NOTE_MAX),
+      by_id: (who && who.userId) || '', by_role: (who && who.role) || (who && who.worker ? 'worker' : ''), at: new Date().toISOString() }));
+  }
+  async function invalidate(p, who, why) { await addApproval(p, 'INVALIDATED', why, who); await clearAlerts(p.id); }
+  /** "Content waiting for approval": an alert in the organizers' existing alert list (audience ADMIN), removed once decided. */
+  const alertPrefix = (postId) => 'alsmm_' + postId + '_';
+  async function alertWaiting(p, who) {
+    try {
+      const me = must(await db.from('players').select('id,firstName,lastName').eq('id', who.userId).maybeSingle());
+      must(await db.from('alerts').insert({ id: alertPrefix(p.id) + crypto.randomUUID().slice(0, 8), audience: 'ADMIN', userId: '', kind: 'SOCIAL', title: 'Content waiting for approval',
+        body: `${KIND_NAME[p.kind] || p.kind}: ${p.title}${me ? ' · from ' + nameOf(me) : ''}`, at: new Date().toISOString().slice(0, 19) + 'Z', isRead: false, tournamentId: '', matchId: '' }));
+    } catch (_e) { /* the item is still in the Approval Centre */ }
+  }
+  async function clearAlerts(postId) {
+    try {
+      const ids = must(await db.from('alerts').select('id,kind').eq('kind', 'SOCIAL')).map((a) => a.id).filter((id) => id.indexOf(alertPrefix(postId)) === 0);
+      if (ids.length) must(await db.from('alerts').delete().in('id', ids));
+    } catch (_e) { /* alerts expire after 24 hours anyway */ }
+  }
+  const KIND_NAME = { POST: 'Photo post', CAROUSEL: 'Carousel', REEL: 'Reel', STORY: 'Story' };
+  /** What still stops a draft from being submitted, approved or published. Empty when it is complete. */
+  async function readiness(p) {
+    const out = [], items = J(p.items, []), sb = J(p.storyboard, null);
+    if (p.blocked) out.push('The fact check found something to fix.');
+    if (p.kind !== 'STORY' && !String(p.caption || '').trim()) out.push('Write a caption.');
+    if (p.kind === 'POST' && items.length !== 1) out.push('Choose the photo.');
+    if (p.kind === 'CAROUSEL' && (items.length < 2 || items.length > 10)) out.push('A carousel needs 2 to 10 photos or videos.');
+    if (p.kind === 'POST' || p.kind === 'CAROUSEL') {
+      const A = new Map((await campaignAssets(p.campaign_id)).map((a) => [a.id, a]));
+      if (items.some((id) => !A.has(id))) out.push('A chosen photo or video is no longer in the campaign.');
+      else if (items.some((id) => /hei[cf]/.test(A.get(id).mime))) out.push('Instagram cannot take HEIC photos. Upload a JPG of it.');
+    }
+    if (p.kind === 'REEL') {
+      if (!p.video_path) out.push('Render the Reel first.');
+      else if (!sb || p.rendered_hash !== (await sha256(JSON.stringify(sb)))) out.push('The storyboard changed after rendering. Render the Reel again.');
+    }
+    if (p.kind === 'STORY') {
+      if (!p.image_path) out.push('Make the story picture first.');
+      else if (p.rendered_hash !== (await sha256(p.storyboard))) out.push('The words changed after the picture was made. Make it again.');
+    }
+    return out;
+  }
+  async function namesOf(ids) {
+    const list = [...new Set(ids.filter(Boolean))];
+    return new Map((list.length ? must(await db.from('players').select('id,firstName,lastName').in('id', list)) : []).map((x) => [x.id, nameOf(x)]));
+  }
+  const presentApproval = (a, N) => ({ id: a.id, postId: a.post_id, decision: a.decision, note: a.note, by: N.get(a.by_id) || (a.by_role === 'worker' ? 'Render worker' : ''), byId: a.by_id, at: a.at, contentHash: a.content_hash });
+  async function reviewOf(p) {
+    const rows = await approvalsOf(p.id), N = await namesOf(rows.map((a) => a.by_id)), last = rows[rows.length - 1], sub = rows.filter((a) => a.decision === 'SUBMITTED').pop();
+    return { last: last ? presentApproval(last, N) : null, submitted: sub ? presentApproval(sub, N) : null, count: rows.length };
+  }
+  /** Phase 8 calls this before it publishes. Returns '' when the post may be published, otherwise the reason. */
+  async function publishGate(p) {
+    if (!p) return 'That draft does not exist.';
+    if (p.status !== 'APPROVED') return 'Only approved content can be published.';
+    if ((await contentHash(p)) !== p.content_hash) return 'The content changed after approval. Submit it again.';
+    const last = (await approvalsOf(p.id)).pop();
+    if (!last || last.decision !== 'APPROVED' || last.content_hash !== p.content_hash) return 'The approval does not match this content. Submit it again.';
+    const left = await readiness(p);
+    return left.length ? left[0] : '';
+  }
+  /** The hash the reviewer saw must still be the content's hash, and the stored hash must match the content. */
+  async function sameContent(p, seen) {
+    if (String(seen || '') !== p.content_hash) return 'This draft changed after you opened it. Look at it again before deciding.';
+    if ((await contentHash(p)) !== p.content_hash) return 'This draft is out of step. Open it and save it again.';
+    return '';
+  }
+  function noteOf(req, needed) {
+    const n = String(req.note || '').trim();
+    if (n.length > NOTE_MAX) return { error: 'Keep the note under 500 characters.' };
+    if (needed && n.length < 3) return { error: 'Say what should change, so the author knows what to do.' };
+    return { note: n };
+  }
+
+  /** Reject or request changes: from IN_REVIEW, or take back an approval. A note is required. */
+  async function decide(req, who, decision) {
+    const p = await postRow(req.id);
+    if (!p) return noPost();
+    if (REVIEWED.indexOf(p.status) < 0) return conflict('This draft is not waiting for approval.');
+    const n = noteOf(req, true); if (n.error) return invalid(n.error);
+    if (String(req.contentHash || '') !== p.content_hash) return conflict('This draft changed after you opened it. Look at it again before deciding.');
+    must(await db.from('smm_posts').update({ status: decision, updated_by: who.userId, updated_at: new Date().toISOString() }).eq('id', p.id));
+    await addApproval(p, decision, n.note, who);
+    await clearAlerts(p.id);
+    return ok({ post: await presentPost(Object.assign(p, { status: decision }), true) });
   }
 
   // ------------------------------------------------------------ v26bk: Stories and Highlights
@@ -476,7 +585,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       const brand = await readSetting('brand');
       const logoUrl = brand.logoPath && storage ? (await storage.signUrls(BUCKET, [brand.logoPath], signSeconds))[brand.logoPath] || '' : '';
       delete brand.logoPath;
-      return ok({ brand: Object.assign(brand, { logoUrl }) });
+      return ok({ brand: Object.assign(brand, { logoUrl }), approval: { selfApprove: (await readSetting('approval')).selfApprove !== false } });
     },
     'settings/access': async () => {
       const staff = must(await db.from('players').select('id,firstName,lastName,role').in('role', ['organizer', 'admin']));
@@ -508,7 +617,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
         media: (() => { const m = mediaRows.filter((a) => !a.archived); return { photos: m.filter((a) => a.kind === 'PHOTO').length, videos: m.filter((a) => a.kind === 'VIDEO').length }; })(),   // v26bi
         ai: { on: !!ai },
         instagram: { connected: false },                   // phase 8
-        approvals: { waiting: 0 },                         // phase 7
+        approvals: await (async () => { const ps = must(await db.from('smm_posts').select('id,status')); return { waiting: ps.filter((x) => x.status === 'IN_REVIEW').length, approved: ps.filter((x) => x.status === 'APPROVED').length }; })(),   // v26bl
       });
     },
     'events/search': async (req) => {
@@ -807,6 +916,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       const p = await postRow(req.id);
       if (!p) return noPost();
       if (typeof req.archived !== 'boolean') return invalid('Say whether to archive or restore the draft.');
+      if (req.archived && REVIEWED.indexOf(p.status) >= 0) await invalidate(p, who, 'Archived.');
       must(await db.from('smm_posts').update({ status: req.archived ? 'ARCHIVED' : 'DRAFT', updated_by: who.userId, updated_at: new Date().toISOString() }).eq('id', p.id));
       return ok({ id: p.id, status: req.archived ? 'ARCHIVED' : 'DRAFT' });
     },
@@ -1032,6 +1142,76 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     },
 
     // ---- v26bj: the render worker. Authenticated by SMM_WORKER_SECRET only; it gets signed links, never keys.
+    // ---- v26bl: the approval workflow. Admins and organizers with access may decide (decision 1); a setting can stop people approving their own work.
+    'approval/queue': async () => {
+      const rows = must(await db.from('smm_posts').select('*')), cs = new Map(must(await db.from('smm_campaigns').select('id,title')).map((c) => [c.id, c.title]));
+      const waiting = [], approved = [];
+      for (const p of rows.filter((x) => x.status === 'IN_REVIEW')) {
+        const out = Object.assign(await presentPost(p, true), { campaignTitle: cs.get(p.campaign_id) || '' });
+        const items = J(p.items, []), A = new Map((await campaignAssets(p.campaign_id)).filter((a) => items.indexOf(a.id) >= 0).map((a) => [a.id, a]));
+        const shown = await presentAssets(items.map((id) => A.get(id)).filter(Boolean));
+        out.media = shown.map((a) => ({ id: a.id, kind: a.kind, url: a.url, thumbUrl: a.thumbUrl, title: a.title }));
+        waiting.push(out);
+      }
+      waiting.sort((a, b) => (String((a.review.submitted || {}).at) < String((b.review.submitted || {}).at) ? -1 : 1));
+      for (const p of rows.filter((x) => x.status === 'APPROVED').sort(byNewest)) approved.push(Object.assign(await presentPost(p, false), { campaignTitle: cs.get(p.campaign_id) || '' }));
+      return ok({ items: waiting, approved, selfApprove: (await readSetting('approval')).selfApprove !== false });
+    },
+    'approval/history': async (req) => {
+      const pid = String(req.postId || '');
+      let rows = must(await db.from('smm_approvals').select('*'));
+      if (pid) rows = rows.filter((a) => a.post_id === pid);
+      rows = rows.sort((a, b) => Number(b.seq) - Number(a.seq)).slice(0, 100);
+      const N = await namesOf(rows.map((a) => a.by_id)), P = new Map(must(await db.from('smm_posts').select('id,title,kind')).map((p) => [p.id, p]));
+      return ok({ items: rows.map((a) => Object.assign(presentApproval(a, N), { postTitle: (P.get(a.post_id) || {}).title || '', kind: (P.get(a.post_id) || {}).kind || '' })) });
+    },
+    'approval/submit': async (req, who) => {
+      const p = await postRow(req.id);
+      if (!p) return noPost();
+      if (p.status === 'ARCHIVED') return invalid('Restore the draft before submitting it.');
+      if (SUBMITTABLE.indexOf(p.status) < 0) return conflict(p.status === 'IN_REVIEW' ? 'This draft is already waiting for approval.' : p.status === 'APPROVED' ? 'This draft is already approved.' : 'This draft cannot be submitted now.');
+      const n = noteOf(req, false); if (n.error) return invalid(n.error);
+      const same = await sameContent(p, req.contentHash); if (same) return conflict(same);
+      const c = await campaignRow(p.campaign_id), fresh = await recheck(p, c);      // the facts may have changed since the last save
+      if (fresh.blocked !== !!p.blocked) { must(await db.from('smm_posts').update({ issues: JSON.stringify(fresh.issues), blocked: fresh.blocked }).eq('id', p.id)); p.issues = JSON.stringify(fresh.issues); p.blocked = fresh.blocked; }
+      const left = await readiness(p);
+      if (left.length) return reply(422, { ok: false, error: left[0], problems: left });
+      must(await db.from('smm_posts').update({ status: 'IN_REVIEW', updated_by: who.userId, updated_at: new Date().toISOString() }).eq('id', p.id));
+      await addApproval(p, 'SUBMITTED', n.note, who);
+      await alertWaiting(p, who);
+      return ok({ post: await presentPost(Object.assign(p, { status: 'IN_REVIEW' }), true) });
+    },
+    'approval/approve': async (req, who) => {
+      const p = await postRow(req.id);
+      if (!p) return noPost();
+      if (p.status !== 'IN_REVIEW') return conflict(p.status === 'APPROVED' ? 'This draft is already approved.' : 'This draft is not waiting for approval.');
+      const n = noteOf(req, false); if (n.error) return invalid(n.error);
+      const same = await sameContent(p, req.contentHash); if (same) return conflict(same);
+      const last = (await approvalsOf(p.id)).pop();
+      if (!last || last.decision !== 'SUBMITTED' || last.content_hash !== p.content_hash) return conflict('The submission does not match this content. Ask the author to submit it again.');
+      if ((await readSetting('approval')).selfApprove === false && last.by_id === who.userId) return forbidden('Someone else has to approve your own submission (Settings: approval rules).');
+      const fresh = await recheck(p, await campaignRow(p.campaign_id));
+      if (fresh.blocked) { must(await db.from('smm_posts').update({ issues: JSON.stringify(fresh.issues), blocked: true }).eq('id', p.id)); return reply(422, { ok: false, error: 'The fact check found something to fix. Request changes instead.', problems: fresh.issues.map((i) => i.message) }); }
+      const left = await readiness(p);
+      if (left.length) return reply(422, { ok: false, error: left[0], problems: left });
+      must(await db.from('smm_posts').update({ status: 'APPROVED', updated_by: who.userId, updated_at: new Date().toISOString() }).eq('id', p.id));
+      await addApproval(p, 'APPROVED', n.note, who);
+      await clearAlerts(p.id);
+      return ok({ post: await presentPost(Object.assign(p, { status: 'APPROVED' }), true) });
+    },
+    'approval/reject': async (req, who) => decide(req, who, 'REJECTED'),
+    'approval/requestChanges': async (req, who) => decide(req, who, 'CHANGES_REQUESTED'),
+    'publish/check': async (req) => {
+      const p = await postRow(req.id);
+      if (!p) return noPost();
+      const why = await publishGate(p);
+      return why ? conflict(why) : ok({ publishable: true, contentHash: p.content_hash });
+    },
+    'settings/approval/set': async (req, who) => {
+      if (typeof req.selfApprove !== 'boolean') return invalid('Say whether people may approve their own submissions.');
+      must(await db.from('smm_settings').upsert({ id: 'approval', value: JSON.stringify({ selfApprove: req.selfApprove }), updated_at: new Date().toISOString(), updated_by: who.userId }, { onConflict: 'id' }));
+      return ok({ approval: { selfApprove: req.selfApprove } });
+    },
     'worker/claim': async (req) => {
       if (!storage) return noStorage();
       const now = Date.now(), jobs = must(await db.from('smm_render_jobs').select('*'))
@@ -1077,7 +1257,9 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       if (p && p.render_job_id === j.id) {
         const next = Object.assign({}, p, { video_path: base + '.mp4', video_cover_path: base + '.jpg', rendered_hash: j.spec_hash });
         next.content_hash = await contentHash(next);
-        must(await db.from('smm_posts').update({ video_path: next.video_path, video_cover_path: next.video_cover_path, rendered_hash: next.rendered_hash, content_hash: next.content_hash }).eq('id', p.id));
+        const lost = REVIEWED.indexOf(p.status) >= 0 && next.content_hash !== p.content_hash;      // v26bl: a new video cancels an approval
+        must(await db.from('smm_posts').update({ video_path: next.video_path, video_cover_path: next.video_cover_path, rendered_hash: next.rendered_hash, content_hash: next.content_hash, status: lost ? 'DRAFT' : p.status }).eq('id', p.id));
+        if (lost) await invalidate(next, { worker: true }, 'A new video was rendered.');
       }
       return ok({ status: 'DONE' });
     },
