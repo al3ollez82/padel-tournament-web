@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -1356,7 +1356,7 @@ console.log('store.js in Supabase mode');
     const tp = await mk('smm_tester', 'player', 'is_test_player = true'), pend = await mk('smm_pending', 'player', `is_approved = false, approval_status = 'PENDING'`);
     const gorg = await mk('smm_grouporg', 'player');
     await db0.query(`update groups set "organizerId" = $1 where id = (select id from groups order by id limit 1)`, [gorg.id]);      // a group organizer is a player with a scoring job
-    const protectedActions = Object.keys(PERMISSIONS).filter((a) => PERMISSIONS[a] !== 'PUBLIC' && PERMISSIONS[a] !== 'WORKER');      // worker actions: worker secret only (tested in v26bj)
+    const protectedActions = Object.keys(PERMISSIONS).filter((a) => PERMISSIONS[a] !== 'PUBLIC' && PERMISSIONS[a] !== 'WORKER' && PERMISSIONS[a] !== 'CRON');      // worker and schedule actions: their own secret only (tested in v26bj and v26bm)
 
     await test('v26bg smm: admins and organizers open the module; smm/me says what they may do', async () => {
       const a = await smm.handle({ action: 'smm/me', token: adm }); assert.equal(a.status, 200); assert.equal(a.body.role, 'admin'); assert.equal(a.body.can.manageAccess, true); assert.equal(a.body.pages.length, 9);
@@ -1895,6 +1895,120 @@ console.log('store.js in Supabase mode');
       assert.equal((await rows(`select count(*)::int c from information_schema.role_table_grants where table_name = 'smm_approvals' and grantee in ('anon', 'authenticated')`))[0].c, 0);
       await assert.rejects(db0.query(`delete from smm_approvals`), /append-only/);
       await assert.rejects(db0.query(`update smm_posts set status = 'PUBLISHED' where id = $1`, [reel.id]), /not approved/, 'the database refuses to publish what is not approved');
+    });
+
+    // ---- v26bm: Instagram (Meta's official API, faked here: no test ever reaches Meta)
+    const { makeInstagram, openToken } = await import('../functions/smm/instagram.js');
+    const igCalls = [], ig = { statuses: {}, n: 0, quotaUsed: 3, failCreate: '', token: 'LONG-TOKEN-1' };
+    const igFetch = async (url, init) => {
+      const u = new URL(url), params = Object.fromEntries(init.method === 'POST' ? new URLSearchParams(init.body) : u.searchParams);
+      igCalls.push({ method: init.method, host: u.host, path: u.pathname, params });
+      const J = (body, status) => ({ ok: !status || status < 400, status: status || 200, json: async () => body });
+      if (u.host === 'api.instagram.com') return params.code === 'good-code' && params.client_secret === 'app-secret' ? J({ data: [{ access_token: 'SHORT-T', user_id: '99', permissions: 'instagram_business_basic,instagram_business_content_publish' }] }) : J({ error_type: 'OAuthException', code: 400, error_message: 'bad code' }, 400);
+      if (u.pathname === '/access_token') return J({ access_token: ig.token, token_type: 'bearer', expires_in: 5184000 });
+      if (u.pathname === '/refresh_access_token') return J({ access_token: 'LONG-TOKEN-2', token_type: 'bearer', expires_in: 5184000 });
+      if (params.access_token !== ig.token && params.access_token !== 'LONG-TOKEN-2') return J({ error: { message: 'Invalid OAuth access token.', code: 190 } }, 400);
+      if (u.pathname === '/v27.0/me') return J({ user_id: '17841', username: 'jvt.padel.lovers', account_type: 'BUSINESS' });
+      if (u.pathname === '/v27.0/17841/content_publishing_limit') return J({ data: [{ quota_usage: ig.quotaUsed, config: { quota_total: 100, quota_duration: 86400 } }] });
+      if (u.pathname === '/v27.0/17841/media') {
+        if (ig.failCreate) { const m = ig.failCreate; ig.failCreate = ''; return J({ error: { message: m, code: 9004 } }, 400); }
+        const id = 'c' + (++ig.n); ig.statuses[id] = params.media_type === 'VIDEO' || params.media_type === 'REELS' ? ['IN_PROGRESS', 'FINISHED'] : ['FINISHED']; return J({ id });
+      }
+      if (u.pathname === '/v27.0/17841/media_publish') return J({ id: 'm_' + params.creation_id });
+      const id = u.pathname.split('/').pop();
+      if (params.fields === 'permalink') return J({ permalink: 'https://www.instagram.com/p/' + id + '/' });
+      if (ig.statuses[id]) { const l = ig.statuses[id]; return J({ status_code: l.length > 1 ? l.shift() : l[0] }); }
+      return J({ error: { message: 'Unknown path ' + u.pathname } }, 404);
+    };
+    const KEY = Buffer.alloc(32, 7).toString('base64');
+    const igClient = makeInstagram({ appId: 'app-id', appSecret: 'app-secret', redirectUri: 'https://fn.test/functions/v1/smm', fetch: igFetch });
+    const smm8 = makeSmmApi({ db, auth, engine: E, storage: fakeStorage, ai: fakeAi, workerSecret: 'w-secret-123', instagram: igClient, tokenKey: KEY, cronSecret: 'cron-secret-1', appUrl: 'https://jvt.test/' });
+    const stateOf = (url) => new URL(url).searchParams.get('state');
+    const approve = async (id) => {
+      const p = (await smm8.handle({ action: 'posts/get', token: so.token, id })).body.post;
+      const s1 = await smm8.handle({ action: 'approval/submit', token: so.token, id, contentHash: p.contentHash }); assert.equal(s1.status, 200, JSON.stringify(s1.body));
+      const a1 = await smm8.handle({ action: 'approval/approve', token: so2.token, id, contentHash: p.contentHash }); assert.equal(a1.status, 200, JSON.stringify(a1.body));
+    };
+    await test('v26bm smm: Instagram connection: admin only, secrets checked, one-time state, encrypted token, never shown', async () => {
+      const off = await smm5.handle({ action: 'ig/status', token: so.token }); assert.equal(off.body.instagram.configured, false); assert.ok(off.body.instagram.missing.includes('SMM_TOKEN_KEY'));
+      assert.equal((await smm5.handle({ action: 'ig/connectUrl', token: adm })).status, 503, 'not set up yet');
+      assert.equal((await smm8.handle({ action: 'ig/connectUrl', token: so.token })).status, 403, 'organizers cannot connect Instagram');
+      assert.equal((await smm8.handle({ action: 'publish/now', token: so.token, id: story.id })).status, 409, 'not connected');
+      const c = await smm8.handle({ action: 'ig/connectUrl', token: adm }); assert.equal(c.status, 200);
+      const au = new URL(c.body.url); assert.equal(au.host, 'www.instagram.com'); assert.equal(au.searchParams.get('scope'), 'instagram_business_basic,instagram_business_content_publish');
+      assert.equal(au.searchParams.get('client_id'), 'app-id'); assert.ok(!c.body.url.includes('app-secret'), 'the app secret never reaches a browser');
+      assert.match((await smm8.oauthCallback({ code: 'good-code', state: 'made-up' })).location, /#\/coach\/social\/settings\?ig=expired$/);
+      assert.match((await smm8.oauthCallback({ error: 'access_denied', state: stateOf(c.body.url) })).location, /ig=denied$/);
+      assert.match((await smm8.oauthCallback({ code: 'good-code', state: stateOf(c.body.url) })).location, /ig=expired$/, 'a state works once');
+      const c2 = await smm8.handle({ action: 'ig/connectUrl', token: adm });
+      const back = await smm8.oauthCallback({ code: 'good-code#_', state: stateOf(c2.body.url) }); assert.equal(back.location, 'https://jvt.test/#/coach/social/settings?ig=connected');
+      const row = (await rows(`select * from smm_instagram_account`))[0];
+      assert.equal(row.status, 'CONNECTED'); assert.equal(row.ig_user_id, '17841'); assert.match(row.token_encrypted, /^v1:/); assert.ok(!row.token_encrypted.includes('LONG-TOKEN'), 'stored encrypted');
+      assert.equal(await openToken(row.token_encrypted, KEY), 'LONG-TOKEN-1');
+      const st = await smm8.handle({ action: 'ig/status', token: so.token });
+      assert.equal(st.body.instagram.connected, true); assert.equal(st.body.instagram.username, 'jvt.padel.lovers'); assert.ok(st.body.instagram.daysLeft >= 59);
+      assert.ok(!JSON.stringify(st.body).includes('TOKEN') && !JSON.stringify((await smm8.handle({ action: 'dashboard', token: so.token })).body).includes('LONG-TOKEN'), 'no token in any reply');
+      const c3 = await smm8.handle({ action: 'ig/connectUrl', token: adm });
+      await db0.query(`update players set role = 'organizer' where id = (select created_by from smm_oauth_states where state = $1)`, [stateOf(c3.body.url)]);
+      assert.match((await smm8.oauthCallback({ code: 'good-code', state: stateOf(c3.body.url) })).location, /ig=forbidden$/, 'the role is checked again on return');
+      await db0.query(`update players set role = 'admin' where username = 'admin'`);
+    });
+    await test('v26bm smm: publish a story: approved content only, through Instagram\'s two steps; then it is locked', async () => {
+      const d = await smm8.handle({ action: 'publish/now', token: so.token, id: car.id }); assert.equal(d.status, 409, 'a draft is not approved');
+      const p = await smm8.handle({ action: 'publish/now', token: so.token, id: story.id }); assert.equal(p.status, 200, JSON.stringify(p.body));
+      assert.equal(p.body.publish.status, 'PUBLISHED'); assert.equal(p.body.post.status, 'PUBLISHED'); assert.match(p.body.post.permalink, /^https:\/\/www\.instagram\.com\/p\//);
+      const mk = igCalls.filter((x) => x.path === '/v27.0/17841/media').pop();
+      assert.equal(mk.params.media_type, 'STORIES'); assert.match(mk.params.image_url, /^https:\/\/store\.test\/sign\/social-media\/stories\/.*exp=21600$/, 'a signed link that lasts 6 hours');
+      assert.ok(igCalls.some((x) => x.path === '/v27.0/17841/media_publish' && x.params.creation_id), 'published with media_publish');
+      assert.equal((await smm8.handle({ action: 'posts/update', token: so.token, id: story.id, fields: { story: { template: 'ANNOUNCEMENT', headline: 'Changed', lines: [] } } })).status, 409, 'published posts are locked');
+      assert.equal((await smm8.handle({ action: 'publish/now', token: so.token, id: story.id })).status, 409, 'not twice');
+      const log = (await rows(`select * from smm_publish_log where post_id = $1`, [story.id]))[0];
+      assert.equal(log.status, 'PUBLISHED'); assert.ok(log.approval_id && log.content_hash); assert.ok(!JSON.stringify(log).includes('TOKEN'), 'no token in the log');
+    });
+    await test('v26bm smm: a carousel waits for Instagram to process its video, then publishes with caption and hashtags', async () => {
+      await approve(car.id);
+      const p = await smm8.handle({ action: 'publish/now', token: so.token, id: car.id }); assert.equal(p.status, 200, JSON.stringify(p.body));
+      assert.equal(p.body.publish.status, 'PROCESSING'); assert.equal(p.body.post.status, 'PUBLISHING');
+      const kids = igCalls.filter((x) => x.path === '/v27.0/17841/media').slice(-2);
+      assert.ok(kids.every((x) => x.params.is_carousel_item === 'true') && kids.some((x) => x.params.media_type === 'VIDEO'));
+      assert.equal((await smm8.handle({ action: 'posts/update', token: so.token, id: car.id, fields: { caption: 'x' } })).status, 409, 'locked while publishing');
+      const s = await smm8.handle({ action: 'publish/status', token: so.token, id: car.id }); assert.equal(s.body.publish.status, 'PUBLISHED', JSON.stringify(s.body.publish));
+      const parent = igCalls.filter((x) => x.params.media_type === 'CAROUSEL').pop();
+      assert.equal(parent.params.children.split(',').length, 2); assert.match(parent.params.caption, /SMM Winter Cup is coming!\n\n#JVTPadel/);
+    });
+    await test('v26bm smm: a failed publish is logged and can be retried; the schedule finishes it; quota and expiry are respected', async () => {
+      await approve(reel.id);
+      ig.quotaUsed = 100;
+      assert.equal((await smm8.handle({ action: 'publish/now', token: so.token, id: reel.id })).status, 429, 'daily limit');
+      ig.quotaUsed = 4; ig.failCreate = 'The video format is not supported.';
+      const f = await smm8.handle({ action: 'publish/now', token: so.token, id: reel.id }); assert.equal(f.status, 200);
+      assert.equal(f.body.publish.status, 'FAILED'); assert.match(f.body.publish.error, /not supported/); assert.equal(f.body.post.status, 'FAILED');
+      const r = await smm8.handle({ action: 'publish/now', token: so.token, id: reel.id }); assert.equal(r.body.publish.status, 'PROCESSING', 'retried with the same approval');
+      const reelCall = igCalls.filter((x) => x.params.media_type === 'REELS').pop(); assert.match(reelCall.params.cover_url, /\.jpg/); assert.equal(reelCall.params.share_to_feed, 'true');
+      assert.equal((await smm8.handle({ action: 'cron/tick' })).status, 401); assert.equal((await smm8.handle({ action: 'cron/tick', cronSecret: 'nope' })).status, 401);
+      const t = await smm8.handle({ action: 'cron/tick', cronSecret: 'cron-secret-1' }); assert.equal(t.status, 200); assert.equal(t.body.advanced, 1);
+      assert.equal((await smm8.handle({ action: 'posts/get', token: so.token, id: reel.id })).body.post.status, 'PUBLISHED');
+      const h = await smm8.handle({ action: 'publish/history', token: so.token }); assert.deepEqual(h.body.items.filter((x) => x.postId === reel.id).map((x) => x.status), ['PUBLISHED', 'FAILED']);
+      // the sign-in: renewed by the schedule when under 10 days are left; an expired one stops publishing
+      await db0.query(`update smm_instagram_account set token_expires_at = now() + interval '5 days', refreshed_at = now() - interval '50 days'`);
+      const t2 = await smm8.handle({ action: 'cron/tick', cronSecret: 'cron-secret-1' }); assert.equal(t2.body.refreshed, true);
+      assert.equal(await openToken((await rows(`select token_encrypted from smm_instagram_account`))[0].token_encrypted, KEY), 'LONG-TOKEN-2');
+      await db0.query(`update smm_instagram_account set token_expires_at = now() - interval '1 minute'`);
+      const ex = await smm8.handle({ action: 'publish/now', token: so.token, id: car.id }); assert.equal(ex.status, 409);
+      assert.equal((await smm8.handle({ action: 'ig/status', token: so.token })).body.instagram.status, 'EXPIRED');
+    });
+    await test('v26bm smm: disconnect is admin only; players get 403; the new tables are closed', async () => {
+      assert.equal((await smm8.handle({ action: 'ig/disconnect', token: so.token })).status, 403);
+      assert.equal((await smm8.handle({ action: 'ig/refresh', token: so.token })).status, 403);
+      const d = await smm8.handle({ action: 'ig/disconnect', token: adm }); assert.equal(d.body.instagram.connected, false);
+      assert.equal((await rows(`select token_encrypted from smm_instagram_account`))[0].token_encrypted, '', 'the token is deleted');
+      for (const action of ['ig/status', 'ig/connectUrl', 'ig/disconnect', 'ig/refresh', 'publish/now', 'publish/status', 'publish/history', 'publish/quota']) {
+        assert.equal((await smm8.handle({ action, token: sp.token, id: car.id })).status, 403, action);
+      }
+      for (const t of ['smm_instagram_account', 'smm_oauth_states', 'smm_publish_log']) {
+        assert.equal((await rows(`select relrowsecurity r from pg_class where relname = $1`, [t]))[0].r, true, t);
+        assert.equal((await rows(`select count(*)::int c from information_schema.role_table_grants where table_name = $1 and grantee in ('anon', 'authenticated')`, [t]))[0].c, 0, t);
+      }
     });
   }
   console.log(`\n${passed} tests passed in total`);

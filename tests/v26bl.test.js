@@ -82,7 +82,7 @@ test('studio: waiting, approved and changes-requested states, with the last deci
   const hw = at(w, ['post', 'pst_1']);
   assert.ok(/Waiting for approval in the/.test(hw) && hw.includes('href="#/coach/social/approvals"') && hw.includes('Please &lt;look&gt;') && !hw.includes('data-form="smmSubmit"'));
   const a = loadUi(world(), 'org', 'supabase', server('organizer', post({ kind: 'REEL', status: 'APPROVED', storyboard: { scenes: [], musicId: '', endText: '', total: 0 }, review: { last: sub({ decision: 'APPROVED', note: '' }) } }))).UI;
-  assert.ok(/Approved\. Publishing to Instagram arrives in phase 8/.test(at(a, ['reel', 'pst_1'])));
+  assert.ok(/Approved\. Changing what would be published cancels the approval/.test(at(a, ['reel', 'pst_1'])));
   const c = loadUi(world(), 'org', 'supabase', server('organizer', post({ kind: 'STORY', story: { template: 'RESULTS', headline: 'H', lines: [], backgroundId: '', accent: 'yellow' }, status: 'CHANGES_REQUESTED', review: { last: sub({ decision: 'CHANGES_REQUESTED', note: 'Red <headline>' }) } }))).UI;
   const hc = at(c, ['stories', 'pst_1']);
   assert.ok(hc.includes('Changes requested') && hc.includes('Red &lt;headline&gt;') && hc.includes('data-form="smmSubmit"'), 'a story can be resubmitted after changes');

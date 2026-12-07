@@ -8,8 +8,9 @@
 //   player     nothing (group organizers and knockout recorders are players with a scoring job: nothing either)
 
 import { factSheet, factText, checkFacts } from './facts.js';
+import { sealToken, openToken, tokenKeyOk, IG_SCOPES } from './instagram.js';
 
-export const ROLE = { ORG: 'ORG', ADMIN: 'ADMIN', PUBLIC: 'PUBLIC', WORKER: 'WORKER' };      // WORKER: the Reel render worker (SMM_WORKER_SECRET), no user
+export const ROLE = { ORG: 'ORG', ADMIN: 'ADMIN', PUBLIC: 'PUBLIC', WORKER: 'WORKER', CRON: 'CRON' };      // v26bm CRON: the schedule (SMM_CRON_SECRET), no user      // WORKER: the Reel render worker (SMM_WORKER_SECRET), no user
 
 /** Every action and who may call it. An action that is not listed here does not exist (404), so nothing is open by accident. */
 export const PERMISSIONS = {
@@ -69,6 +70,15 @@ export const PERMISSIONS = {
   'approval/requestChanges': ROLE.ORG,
   'publish/check': ROLE.ORG,
   'settings/approval/set': ROLE.ADMIN,
+  'ig/status': ROLE.ORG,                // v26bm: phase 8, Instagram (connection: admins only; status without secrets: everyone with access)
+  'ig/connectUrl': ROLE.ADMIN,
+  'ig/disconnect': ROLE.ADMIN,
+  'ig/refresh': ROLE.ADMIN,
+  'publish/now': ROLE.ORG,              // organizers publish too (decision 1), and only through publishGate
+  'publish/status': ROLE.ORG,
+  'publish/history': ROLE.ORG,
+  'publish/quota': ROLE.ORG,
+  'cron/tick': ROLE.CRON,
   'worker/claim': ROLE.WORKER,
   'worker/finish': ROLE.WORKER,
 };
@@ -94,7 +104,7 @@ export const BUCKET = 'social-media';
 export const FORMATS = ['POST', 'CAROUSEL', 'STORY', 'REEL'];
 export const TONES = { FRIENDLY: 'warm and friendly', HYPE: 'energetic and exciting', FORMAL: 'clear and professional' };
 
-export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiPerHour = 40, signSeconds = 3600, workerSecret = '', startWorker = null }) {
+export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiPerHour = 40, signSeconds = 3600, workerSecret = '', startWorker = null, instagram = null, tokenKey = '', cronSecret = '', appUrl = '', publishSignSeconds = 6 * 3600 }) {
   const must = ({ data, error }) => { if (error) throw new Error(error.message || String(error)); return data; };
   const reply = (status, body) => ({ status, body });
   const ok = (o) => reply(200, Object.assign({ ok: true }, o || {}));
@@ -122,6 +132,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
   /** The single guard every action passes through. Returns { who } or { stop: reply }. */
   async function guard(req, need) {
     if (need === ROLE.PUBLIC) return { who: null };
+    if (need === ROLE.CRON) return secretIs(cronSecret, req.cronSecret) ? { who: { cron: true } } : { stop: reply(401, { ok: false, error: 'Cron secret required.' }) };
     if (need === ROLE.WORKER) return isWorker(req) ? { who: { worker: true } } : { stop: reply(401, { ok: false, error: 'Worker secret required.' }) };
     const who = await whoIs(req.token);
     if (!who) return { stop: unauth() };
@@ -365,11 +376,13 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     const sb = J(p.storyboard, null), items = J(p.items, []);
     const out = { id: p.id, campaignId: p.campaign_id, kind: p.kind, title: p.title, caption: p.caption, hashtags: cleanHashtags(p.hashtags), altText: p.alt_text,
       items, coverId: p.cover_id, storyboard: sb, musicId: p.music_id, issues: J(p.issues, []), blocked: !!p.blocked, status: p.status, contentHash: p.content_hash,
+      permalink: p.permalink || '', publishedAt: p.published_at || null,
       updatedAt: p.updated_at, createdAt: p.created_at };
     if (p.kind === 'STORY') { out.story = sb; out.imageStale = !!p.image_path && p.rendered_hash !== (await sha256(p.storyboard)); }
     if (p.kind === 'REEL') out.videoStale = !!p.video_path && !!sb && p.rendered_hash !== (await sha256(JSON.stringify(sb)));
     if (!full) return out;
     out.review = await reviewOf(p); out.ready = await readiness(p);      // v26bl
+    const pl = await lastLog(p.id); out.publish = pl ? { id: pl.id, status: pl.status, error: pl.error, permalink: pl.permalink, startedAt: pl.started_at, finishedAt: pl.finished_at } : null;      // v26bm
     const paths = [p.video_path, p.video_cover_path, p.image_path].filter(Boolean), signed = paths.length && storage ? await storage.signUrls(BUCKET, paths, signSeconds) : {};
     out.imageUrl = signed[p.image_path] || ''; out.videoUrl = signed[p.video_path] || ''; out.videoCoverUrl = signed[p.video_cover_path] || '';
     out.job = null;
@@ -393,7 +406,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
   // DRAFT -> IN_REVIEW (submit) -> APPROVED, or CHANGES_REQUESTED / REJECTED with a note. Every step is a row in smm_approvals
   // (append-only) holding the content_hash it was about. Any change to what would be published moves IN_REVIEW or APPROVED back
   // to DRAFT with an INVALIDATED row. Phase 8 publishes only through publishGate, and a database trigger checks the same rule.
-  const REVIEWED = ['IN_REVIEW', 'APPROVED'];
+  const REVIEWED = ['IN_REVIEW', 'APPROVED', 'FAILED'];      // v26bm: FAILED (a publish that did not go through) is still approved content
   const SUBMITTABLE = ['DRAFT', 'CHANGES_REQUESTED', 'REJECTED'];
   const NOTE_MAX = 500;
   const conflict = (why, extra) => reply(409, Object.assign({ ok: false, error: why, conflict: true }, extra || {}));
@@ -430,6 +443,12 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       const A = new Map((await campaignAssets(p.campaign_id)).map((a) => [a.id, a]));
       if (items.some((id) => !A.has(id))) out.push('A chosen photo or video is no longer in the campaign.');
       else if (items.some((id) => /hei[cf]/.test(A.get(id).mime))) out.push('Instagram cannot take HEIC photos. Upload a JPG of it.');
+      else {      // v26bm: Instagram takes JPEG photos between 4:5 (portrait) and 1.91:1 (landscape)
+        items.map((id) => A.get(id)).filter((a) => a.kind === 'PHOTO').forEach((a) => {
+          if (!/jpe?g/.test(a.mime)) out.push(`Instagram takes JPEG photos only: "${a.title || a.id}" is ${a.mime.replace('image/', '').toUpperCase()}. Upload a JPG of it.`);
+          else if (a.width > 0 && a.height > 0 && (a.width / a.height < 0.79 || a.width / a.height > 1.92)) out.push(`Instagram needs photos between 4:5 and 1.91:1: "${a.title || a.id}" is ${a.width}x${a.height}. Upload a cropped copy.`);
+        });
+      }
     }
     if (p.kind === 'REEL') {
       if (!p.video_path) out.push('Render the Reel first.');
@@ -453,7 +472,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
   /** Phase 8 calls this before it publishes. Returns '' when the post may be published, otherwise the reason. */
   async function publishGate(p) {
     if (!p) return 'That draft does not exist.';
-    if (p.status !== 'APPROVED') return 'Only approved content can be published.';
+    if (p.status !== 'APPROVED' && p.status !== 'FAILED') return p.status === 'PUBLISHED' ? 'This post is already on Instagram.' : 'Only approved content can be published.';
     if ((await contentHash(p)) !== p.content_hash) return 'The content changed after approval. Submit it again.';
     const last = (await approvalsOf(p.id)).pop();
     if (!last || last.decision !== 'APPROVED' || last.content_hash !== p.content_hash) return 'The approval does not match this content. Submit it again.';
@@ -574,6 +593,121 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
   const isWorker = (req) => !!workerSecret && typeof req.workerSecret === 'string' && req.workerSecret.length === workerSecret.length &&
     [...req.workerSecret].reduce((d, ch, i) => d | (ch.charCodeAt(0) ^ workerSecret.charCodeAt(i)), 0) === 0;
 
+  const secretIs = (secret, given) => !!secret && typeof given === 'string' && given.length === secret.length &&
+    [...given].reduce((d, ch, i) => d | (ch.charCodeAt(0) ^ secret.charCodeAt(i)), 0) === 0;
+
+  // ------------------------------------------------------------ v26bm: Instagram connection and publishing
+  // The token is sealed with SMM_TOKEN_KEY (AES-GCM) in smm_instagram_account and is never sent to a browser or written to a log.
+  // Publishing: publish/now (approved content only, through publishGate) creates Instagram's media containers, then each
+  // check (publish/status from the browser, cron/tick from the schedule) moves it on: container ready -> media_publish -> permalink.
+  const IG_DAYS_REFRESH = 10, IG_STATE_MINUTES = 15, PUBLISH_TIMEOUT_MIN = 30;
+  const frozen = (p) => p.status === 'PUBLISHING' ? conflict('This post is being published to Instagram. Wait until it is done.')
+    : p.status === 'PUBLISHED' ? conflict('This post is already on Instagram. Make a new draft to post something else.') : null;
+  const igReady = () => !!(instagram && instagram.configured && tokenKeyOk(tokenKey));
+  const igMissing = () => (instagram ? instagram.missing : ['SMM_IG_APP_ID', 'SMM_IG_APP_SECRET', 'SMM_IG_REDIRECT_URI']).concat(tokenKeyOk(tokenKey) ? [] : ['SMM_TOKEN_KEY']);
+  async function igAccount() { return must(await db.from('smm_instagram_account').select('*').eq('id', 'main').maybeSingle()); }
+  async function igSave(set) { must(await db.from('smm_instagram_account').upsert(Object.assign({ id: 'main', updated_at: new Date().toISOString() }, set), { onConflict: 'id' })); }
+  /** The live account with its token, or { stop } when publishing cannot use it. Marks an expired token. */
+  async function igLive() {
+    if (!igReady()) return { stop: reply(503, { ok: false, error: 'Instagram publishing is not set up yet. An admin adds the Meta app secrets to the smm function: ' + igMissing().join(', ') + '.' }) };
+    const a = await igAccount();
+    if (!a || a.status === 'DISCONNECTED' || !a.token_encrypted) return { stop: conflict('Instagram is not connected. An admin connects @JVT.PAdel.Lovers in Settings.') };
+    if (a.status === 'EXPIRED' || (a.token_expires_at && new Date(a.token_expires_at).getTime() < Date.now())) {
+      if (a.status !== 'EXPIRED') await igSave({ status: 'EXPIRED', last_error: 'The Instagram sign-in expired.' });
+      return { stop: conflict('The Instagram sign-in expired. An admin connects Instagram again in Settings.') };
+    }
+    let token;
+    try { token = await openToken(a.token_encrypted, tokenKey); } catch (_e) { return { stop: conflict('The stored Instagram sign-in cannot be read (was SMM_TOKEN_KEY changed?). An admin connects Instagram again.') }; }
+    return { a, token };
+  }
+  function presentAccount(a) {
+    const exp = a && a.token_expires_at ? new Date(a.token_expires_at) : null, live = a && a.status === 'CONNECTED' && exp && exp.getTime() > Date.now();
+    return { configured: igReady(), missing: igReady() ? [] : igMissing(), connected: !!live, status: !a ? 'DISCONNECTED' : live || a.status !== 'CONNECTED' ? a.status : 'EXPIRED',
+      username: a ? a.username : '', accountType: a ? a.account_type : '', expiresAt: exp ? exp.toISOString() : '', daysLeft: exp ? Math.max(0, Math.floor((exp.getTime() - Date.now()) / 86400000)) : 0,
+      connectedAt: a ? a.connected_at : null, refreshedAt: a ? a.refreshed_at : null, lastError: a ? a.last_error : '' };
+  }
+  async function igRefresh(a, token) {
+    const r = await instagram.refresh(token);
+    await igSave({ token_encrypted: await sealToken(r.token, tokenKey), token_expires_at: new Date(Date.now() + (r.expiresIn || 60 * 86400) * 1000).toISOString(), refreshed_at: new Date().toISOString(), status: 'CONNECTED', last_error: '' });
+  }
+  const captionOf = (p) => [String(p.caption || '').trim(), cleanHashtags(p.hashtags).map((h) => '#' + h).join(' ')].filter(Boolean).join('\n\n');
+  const igText = (e) => String((e && e.message) || e || 'Unknown error').slice(0, 400);
+  /** Links Meta can fetch: signed for a few hours (private bucket), or the public address of a linked event picture. */
+  async function publicUrls(p) {
+    const items = J(p.items, []), A = new Map((await campaignAssets(p.campaign_id)).map((a) => [a.id, a]));
+    const assets = items.map((id) => A.get(id)).filter(Boolean);
+    const paths = assets.filter((a) => a.source === 'UPLOAD').map((a) => a.path).concat([p.video_path, p.video_cover_path, p.image_path].filter(Boolean));
+    const signed = paths.length ? await storage.signUrls(BUCKET, paths, publishSignSeconds) : {};
+    return { assets: assets.map((a) => ({ id: a.id, kind: a.kind, url: a.source === 'UPLOAD' ? signed[a.path] || '' : a.url })), video: signed[p.video_path] || '', cover: signed[p.video_cover_path] || '', image: signed[p.image_path] || '' };
+  }
+  async function logRow(id) { return must(await db.from('smm_publish_log').select('*').eq('id', id).maybeSingle()); }
+  async function logSet(log, set) { Object.assign(log, set); must(await db.from('smm_publish_log').update(set).eq('id', log.id)); return log; }
+  async function publishFail(log, why) {
+    await logSet(log, { status: 'FAILED', error: String(why).slice(0, 600), finished_at: new Date().toISOString() });
+    must(await db.from('smm_posts').update({ status: 'FAILED', updated_at: new Date().toISOString() }).eq('id', log.post_id).eq('status', 'PUBLISHING'));
+    return log;
+  }
+  /** One step forward for a publish attempt that is waiting on Instagram. Safe to call again. */
+  async function advance(log) {
+    if (log.status === 'PUBLISHED' || log.status === 'FAILED') return log;
+    const live = await igLive();
+    if (live.stop) return publishFail(log, live.stop.body.error);
+    const { a, token } = live, tooOld = Date.now() - new Date(log.started_at).getTime() > PUBLISH_TIMEOUT_MIN * 60000;
+    try {
+      if (!log.container_id) {      // a carousel: its items first
+        const kids = J(log.children, []), st = [];
+        for (const k of kids) st.push((await instagram.status(token, k)).code);
+        if (st.some((c) => c === 'ERROR' || c === 'EXPIRED')) return publishFail(log, 'Instagram could not process a photo or video of the carousel. Check its format and try again.');
+        if (!st.every((c) => c === 'FINISHED')) return tooOld ? publishFail(log, 'Instagram took too long to process the carousel.') : logSet(log, { status: 'PROCESSING' });
+        const p = await postRow(log.post_id);
+        await logSet(log, { container_id: await instagram.createContainer(token, a.ig_user_id, { media_type: 'CAROUSEL', children: kids.join(','), caption: captionOf(p) }), status: 'PROCESSING' });
+      }
+      const s = await instagram.status(token, log.container_id);
+      if (s.code === 'ERROR' || s.code === 'EXPIRED') return publishFail(log, 'Instagram could not process it' + (s.detail ? ': ' + s.detail : '.'));
+      if (s.code !== 'FINISHED') return tooOld ? publishFail(log, 'Instagram took too long to process it.') : logSet(log, { status: 'PROCESSING' });
+      const mediaId = await instagram.publish(token, a.ig_user_id, log.container_id);
+      let link = '';
+      try { link = await instagram.permalink(token, mediaId); } catch (_e) { link = ''; }
+      const at = new Date().toISOString();
+      await logSet(log, { status: 'PUBLISHED', ig_media_id: mediaId, permalink: link, finished_at: at, error: '' });
+      must(await db.from('smm_posts').update({ status: 'PUBLISHED', ig_media_id: mediaId, permalink: link, published_at: at, updated_at: at }).eq('id', log.post_id));
+      return log;
+    } catch (e) {
+      if (e && e.tokenProblem) await igSave({ status: 'EXPIRED', last_error: igText(e) });
+      if (e && e.network && !tooOld) return logSet(log, { status: 'PROCESSING', error: igText(e) });      // try again on the next check
+      return publishFail(log, igText(e));
+    }
+  }
+  async function presentLogs(rows) {
+    const N = await namesOf(rows.map((l) => l.by_id)), P = new Map(must(await db.from('smm_posts').select('id,title,kind,campaign_id')).map((p) => [p.id, p]));
+    return rows.map((l) => ({ id: l.id, postId: l.post_id, postTitle: (P.get(l.post_id) || {}).title || '', kind: l.kind, status: l.status, permalink: l.permalink, error: l.error,
+      by: N.get(l.by_id) || '', startedAt: l.started_at, finishedAt: l.finished_at, contentHash: l.content_hash }));
+  }
+  async function lastLog(postId) { return must(await db.from('smm_publish_log').select('*').eq('post_id', postId)).sort((a, b) => (String(a.started_at) < String(b.started_at) ? 1 : -1))[0] || null; }
+
+  /** Meta sends the admin's browser back here after Instagram sign-in (GET on the function). Returns where to send the browser next. */
+  async function oauthCallback({ code, state, error }) {
+    const back = (r) => ({ location: (appUrl ? appUrl.replace(/\/+$/, '') + '/' : '') + '#/coach/social/settings?ig=' + encodeURIComponent(r) });
+    try {
+      const st = state ? must(await db.from('smm_oauth_states').select('*').eq('state', String(state)).maybeSingle()) : null;
+      if (st) must(await db.from('smm_oauth_states').delete().eq('state', st.state));      // single use
+      if (!st || Date.now() - new Date(st.created_at).getTime() > IG_STATE_MINUTES * 60000) return back('expired');
+      const p = must(await db.from('players').select('id,role,blocked,is_approved,approval_status').eq('id', st.created_by).maybeSingle());
+      if (!p || p.role !== 'admin' || E.accessMessage(p)) return back('forbidden');
+      if (error || !code) return back('denied');
+      if (!igReady()) return back('setup');
+      const t = await instagram.exchangeCode(code);
+      if (t.permissions.length && IG_SCOPES.some((x) => t.permissions.indexOf(x) < 0)) return back('permissions');
+      const me = await instagram.me(t.token), at = new Date().toISOString();
+      await igSave({ ig_user_id: me.igUserId, username: me.username, account_type: me.accountType, token_encrypted: await sealToken(t.token, tokenKey),
+        token_expires_at: new Date(Date.now() + (t.expiresIn || 60 * 86400) * 1000).toISOString(), scopes: t.permissions.join(','), status: 'CONNECTED', last_error: '', connected_by: p.id, connected_at: at, refreshed_at: at });
+      return back('connected');
+    } catch (e) {
+      try { await igSave({ last_error: igText(e) }); } catch (_e) { /* nothing more to do */ }
+      return back('failed');
+    }
+  }
+
   const actions = {
     'ping': async () => ok({ module: 'smm' }),
     'smm/me': async (_req, who) => ok({
@@ -616,7 +750,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
         recent: await decorate(active.sort(byNewest).slice(0, 5)),
         media: (() => { const m = mediaRows.filter((a) => !a.archived); return { photos: m.filter((a) => a.kind === 'PHOTO').length, videos: m.filter((a) => a.kind === 'VIDEO').length }; })(),   // v26bi
         ai: { on: !!ai },
-        instagram: { connected: false },                   // phase 8
+        instagram: presentAccount(await igAccount()),      // v26bm
         approvals: await (async () => { const ps = must(await db.from('smm_posts').select('id,status')); return { waiting: ps.filter((x) => x.status === 'IN_REVIEW').length, approved: ps.filter((x) => x.status === 'APPROVED').length }; })(),   // v26bl
       });
     },
@@ -878,6 +1012,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     'posts/update': async (req, who) => {
       const p = await postRow(req.id);
       if (!p) return noPost();
+      { const fz = frozen(p); if (fz) return fz; }      // v26bm: being published or already on Instagram
       if (p.status === 'ARCHIVED') return invalid('Restore the draft before editing it.');
       const c = await campaignRow(p.campaign_id), f = req.fields || {}, set = {};
       if ('title' in f) { const t = String(f.title || '').trim(); if (!t || t.length > 120) return invalid('Give the draft a title under 120 characters.'); set.title = t; }
@@ -915,6 +1050,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     'posts/archive': async (req, who) => {
       const p = await postRow(req.id);
       if (!p) return noPost();
+      { const fz = frozen(p); if (fz) return fz; }      // v26bm: being published or already on Instagram
       if (typeof req.archived !== 'boolean') return invalid('Say whether to archive or restore the draft.');
       if (req.archived && REVIEWED.indexOf(p.status) >= 0) await invalidate(p, who, 'Archived.');
       must(await db.from('smm_posts').update({ status: req.archived ? 'ARCHIVED' : 'DRAFT', updated_by: who.userId, updated_at: new Date().toISOString() }).eq('id', p.id));
@@ -923,6 +1059,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     'posts/generate': async (req, who) => {
       const p = await postRow(req.id);
       if (!p) return noPost();
+      { const fz = frozen(p); if (fz) return fz; }      // v26bm: being published or already on Instagram
       if (p.status === 'ARCHIVED') return invalid('Restore the draft before editing it.');
       const extra = String(req.extra || '').trim();
       if (extra.length > 500) return invalid('Keep the extra instructions under 500 characters.');
@@ -939,6 +1076,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     'reel/storyboard': async (req, who) => {
       const p = await postRow(req.id);
       if (!p || p.kind !== 'REEL') return noPost();
+      { const fz = frozen(p); if (fz) return fz; }      // v26bm: being published or already on Instagram
       if (p.status === 'ARCHIVED') return invalid('Restore the draft before editing it.');
       const request = String(req.request || '').trim();
       if (request.length > 500) return invalid('Keep the request under 500 characters.');
@@ -963,6 +1101,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     'reel/render': async (req, who) => {
       const p = await postRow(req.id);
       if (!p || p.kind !== 'REEL') return noPost();
+      { const fz = frozen(p); if (fz) return fz; }      // v26bm: being published or already on Instagram
       if (p.status === 'ARCHIVED') return invalid('Restore the draft before rendering it.');
       const assets = await campaignAssets(p.campaign_id), sb0 = J(p.storyboard, null);
       if (!sb0) return invalid('Make a storyboard first.');
@@ -1000,6 +1139,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       if (!storage) return noStorage();
       const p = await postRow(req.id);
       if (!p || p.kind !== 'STORY') return noPost();
+      { const fz = frozen(p); if (fz) return fz; }      // v26bm: being published or already on Instagram
       const path = String(req.path || '');
       if (!new RegExp(`^stories/${p.id}/[0-9a-f-]{36}\\.jpg$`).test(path)) return invalid('Unknown upload.');
       if (!p.storyboard) return invalid('Write the story first.');
@@ -1212,6 +1352,100 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       must(await db.from('smm_settings').upsert({ id: 'approval', value: JSON.stringify({ selfApprove: req.selfApprove }), updated_at: new Date().toISOString(), updated_by: who.userId }, { onConflict: 'id' }));
       return ok({ approval: { selfApprove: req.selfApprove } });
     },
+    // ---- v26bm: Instagram connection (admins) and publishing (admins and organizers, approved content only)
+    'ig/status': async () => ok({ instagram: presentAccount(await igAccount()) }),
+    'ig/connectUrl': async (req, who) => {
+      if (!igReady()) return reply(503, { ok: false, error: 'Add these secrets to the smm function first: ' + igMissing().join(', ') + '.', missing: igMissing() });
+      const old = must(await db.from('smm_oauth_states').select('state,created_at'));
+      const stale = old.filter((x) => Date.now() - new Date(x.created_at).getTime() > IG_STATE_MINUTES * 60000).map((x) => x.state);
+      if (stale.length) must(await db.from('smm_oauth_states').delete().in('state', stale));
+      const state = [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, '0')).join('');
+      must(await db.from('smm_oauth_states').insert({ state, created_by: who.userId, created_at: new Date().toISOString() }));
+      return ok({ url: instagram.authorizeUrl(state) });
+    },
+    'ig/disconnect': async () => {
+      await igSave({ token_encrypted: '', token_expires_at: null, status: 'DISCONNECTED', last_error: '' });
+      return ok({ instagram: presentAccount(await igAccount()) });
+    },
+    'ig/refresh': async () => {
+      const live = await igLive();
+      if (live.stop) return live.stop;
+      try { await igRefresh(live.a, live.token); } catch (e) { await igSave({ last_error: igText(e) }); return reply(502, { ok: false, error: 'Instagram did not renew the sign-in: ' + igText(e) }); }
+      return ok({ instagram: presentAccount(await igAccount()) });
+    },
+    'publish/quota': async () => {
+      const live = await igLive();
+      if (live.stop) return live.stop;
+      try { return ok({ quota: await instagram.quota(live.token, live.a.ig_user_id) }); } catch (e) { return reply(502, { ok: false, error: igText(e) }); }
+    },
+    'publish/now': async (req, who) => {
+      const p = await postRow(req.id);
+      if (!p) return noPost();
+      const fz = frozen(p); if (fz) return fz;
+      const why = await publishGate(p);
+      if (why) return conflict(why);
+      const live = await igLive();
+      if (live.stop) return live.stop;
+      const { a, token } = live;
+      try {
+        const q = await instagram.quota(token, a.ig_user_id);
+        if (q.total && q.used >= q.total) return reply(429, { ok: false, error: `Instagram allows ${q.total} posts through the API in ${q.hours} hours, and they are used up. Try again later.` });
+      } catch (_e) { /* the limit check is a courtesy: Instagram refuses on its side anyway */ }
+      const appr = (await approvalsOf(p.id)).pop(), at = new Date().toISOString();
+      must(await db.from('smm_posts').update({ status: 'PUBLISHING', updated_by: who.userId, updated_at: at }).eq('id', p.id));      // the database checks the approval again here
+      const log = { id: newId('pub_'), post_id: p.id, approval_id: appr.id, content_hash: p.content_hash, kind: p.kind, status: 'STARTED', children: '[]', container_id: '', ig_media_id: '', permalink: '', error: '', by_id: who.userId, started_at: at };
+      must(await db.from('smm_publish_log').insert(log));
+      try {
+        const u = await publicUrls(p), ig = a.ig_user_id;
+        if (p.kind === 'POST') {
+          const ph = u.assets[0];
+          log.container_id = await instagram.createContainer(token, ig, { image_url: ph.url, caption: captionOf(p), alt_text: p.alt_text || '' });
+        } else if (p.kind === 'CAROUSEL') {
+          const kids = [];
+          for (const x of u.assets) kids.push(await instagram.createContainer(token, ig, x.kind === 'VIDEO' ? { media_type: 'VIDEO', video_url: x.url, is_carousel_item: 'true' } : { image_url: x.url, is_carousel_item: 'true' }));
+          log.children = JSON.stringify(kids);
+        } else if (p.kind === 'REEL') {
+          log.container_id = await instagram.createContainer(token, ig, { media_type: 'REELS', video_url: u.video, cover_url: u.cover, caption: captionOf(p), share_to_feed: 'true' });
+        } else if (p.kind === 'STORY') {
+          log.container_id = await instagram.createContainer(token, ig, { media_type: 'STORIES', image_url: u.image });
+        }
+        await logSet(log, { children: log.children, container_id: log.container_id, status: 'PROCESSING' });
+        await advance(log);
+      } catch (e) {
+        if (e && e.tokenProblem) await igSave({ status: 'EXPIRED', last_error: igText(e) });
+        await publishFail(log, igText(e));
+      }
+      const done = await logRow(log.id);
+      return ok({ publish: (await presentLogs([done]))[0], post: await presentPost(await postRow(p.id), true) });
+    },
+    'publish/status': async (req) => {
+      const p = await postRow(req.id);
+      if (!p) return noPost();
+      let log = await lastLog(p.id);
+      if (log && (log.status === 'STARTED' || log.status === 'PROCESSING')) log = await advance(log);
+      return ok({ publish: log ? (await presentLogs([log]))[0] : null, post: await presentPost(await postRow(p.id), true) });
+    },
+    'publish/history': async (req) => {
+      let rows = must(await db.from('smm_publish_log').select('*'));
+      if (req.postId) rows = rows.filter((l) => l.post_id === String(req.postId));
+      rows = rows.sort((a, b) => (String(a.started_at) < String(b.started_at) ? 1 : -1)).slice(0, 100);
+      return ok({ items: await presentLogs(rows), instagram: presentAccount(await igAccount()) });
+    },
+    'cron/tick': async () => {
+      const out = { advanced: 0, refreshed: false, expired: 0 };
+      for (const l of must(await db.from('smm_publish_log').select('*')).filter((x) => x.status === 'STARTED' || x.status === 'PROCESSING')) { await advance(l); out.advanced++; }
+      const a = await igAccount();
+      if (a && a.status === 'CONNECTED' && igReady() && a.token_expires_at) {
+        const left = new Date(a.token_expires_at).getTime() - Date.now(), age = Date.now() - new Date(a.refreshed_at || a.connected_at || 0).getTime();
+        if (left <= 0) await igSave({ status: 'EXPIRED', last_error: 'The Instagram sign-in expired.' });
+        else if (left < IG_DAYS_REFRESH * 86400000 && age > 86400000) {
+          try { await igRefresh(a, await openToken(a.token_encrypted, tokenKey)); out.refreshed = true; } catch (e) { await igSave({ last_error: 'Automatic renewal failed: ' + igText(e) }); }
+        }
+      }
+      const states = must(await db.from('smm_oauth_states').select('state,created_at')).filter((x) => Date.now() - new Date(x.created_at).getTime() > IG_STATE_MINUTES * 60000).map((x) => x.state);
+      if (states.length) { must(await db.from('smm_oauth_states').delete().in('state', states)); out.expired = states.length; }
+      return ok(out);
+    },
     'worker/claim': async (req) => {
       if (!storage) return noStorage();
       const now = Date.now(), jobs = must(await db.from('smm_render_jobs').select('*'))
@@ -1279,5 +1513,5 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     }
   }
 
-  return { handle, whoIs, guard };
+  return { handle, whoIs, guard, oauthCallback };
 }

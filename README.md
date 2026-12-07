@@ -807,6 +807,21 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bm — Social Media Manager, phase 8: publishing to Instagram
+
+Approved posts can now be published to @JVT.PAdel.Lovers through Meta's official Instagram API with Instagram Login. Nothing is published automatically and nothing without a matching approval. Tournaments, leagues and players are unchanged.
+- **Connect Instagram** (admins only) in Social > Settings: Meta's own login page, then back to the app. The token is encrypted (AES-GCM, `SMM_TOKEN_KEY`) and never sent to the browser; renewed automatically before its 60 days run out. Admins can renew or disconnect; organizers see the status only.
+- **Publish to Instagram** on approved posts, carousels, Reels and stories (admins and organizers, your decision 1), in the studios and the Approval Centre. The server re-checks the approval against the content fingerprint, the connection and the 24-hour publishing quota first.
+- Publishing runs in steps because Instagram processes videos: the post shows **Publishing**, then **Published** with the Instagram link (and is locked against edits), or **Failed** with Instagram's reason and a retry button.
+- **Publishing history** (`#/coach/social/history`): every attempt, who started it, the result and link.
+- Photos must now be JPEG with an aspect ratio between 4:5 and 1.91:1 before a draft can be submitted (Instagram's rule).
+- Server: new `smm` actions `ig/status`, `ig/connectUrl`, `ig/refresh`, `ig/disconnect`, `publish/now`, `publish/status`, `publish/history`, `publish/quota` and `cron/tick` (schedule secret only); players get HTTP 403. The Instagram calls live in `supabase/functions/smm/instagram.js`.
+- New migration 49: `smm_instagram_account` (one row), `smm_oauth_states`, `smm_publish_log`, and the Instagram link columns on `smm_posts`. No existing app table is changed.
+- Setup guide: `docs/SOCIAL_INSTAGRAM.md` (Meta app, secrets, schedule).
+- New tests: `tests/v26bm.test.js`, five server tests (with a fake Instagram, no real calls) and eleven database tests.
+
+Deploy: run `supabase/49_social_instagram.sql` (after 48); set the secrets in `docs/SOCIAL_INSTAGRAM.md`; `supabase functions deploy smm --no-verify-jwt`; add the `smm-tick` schedule; upload the inner folder to Netlify.
+
 ## Update 26bl — Social Media Manager, phase 7: Approval Centre
 
 Nothing reaches Instagram without approval, and an approval covers exactly the content that was approved. Publishing itself arrives in phase 8. Tournaments, leagues and players are unchanged.

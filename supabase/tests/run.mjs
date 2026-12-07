@@ -31,7 +31,7 @@ const MOCK = `
   grant select on storage.buckets to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 `;
-const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql'];
+const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql'];
 
 const U = { admin: '00000000-0000-0000-0000-0000000000a1', org: '00000000-0000-0000-0000-0000000000a2',
             p3: '00000000-0000-0000-0000-000000000003', p4: '00000000-0000-0000-0000-000000000004', p5: '00000000-0000-0000-0000-000000000005' };
@@ -128,6 +128,12 @@ async function checks(db) {
   await throws(db.query(`update smm_posts set status = 'PUBLISHED' where id = 'pst_t'`), /not approved/, 'a later invalidation wins over an older approval');
   for (const who of ['anon', 'p3', 'admin']) await as(db, who, async () => { await throws(db.query('select * from smm_approvals'), /permission denied/, who + ' cannot read approvals'); });
   ok((await q(db, `select value from smm_settings where id = 'approval'`))[0].value === '{"selfApprove":true}', 'approving your own submission starts allowed');
+  // ---- v26bm: Instagram account, sign-in states and the publish log are server-only; one account row
+  for (const who of ['anon', 'p3', 'admin']) await as(db, who, async () => {
+    for (const t of ['smm_instagram_account', 'smm_oauth_states', 'smm_publish_log']) await throws(db.query(`select * from ${t}`), /permission denied/, who + ' cannot read ' + t);
+  });
+  await throws(db.query(`insert into smm_instagram_account (id) values ('second')`), /check/, 'only one connected account');
+  await throws(db.query(`insert into smm_publish_log (id, post_id, content_hash, kind, status) values ('pub_t', 'pst_t', 'h1', 'POST', 'MAYBE')`), /check/, 'publish status is checked');
   // ---- a player
   await as(db, 'p3', async () => {
     ok((await q(db, 'select "firstName" from players')).length === 5, 'player reads the player list');

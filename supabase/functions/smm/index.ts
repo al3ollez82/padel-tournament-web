@@ -1,10 +1,11 @@
 // Edge Function "smm": the Social Media Manager server (26bg-1). Admins and organizers only; every action is checked in core.js.
 // Deploy:  supabase functions deploy smm --no-verify-jwt     (the user's own Supabase token travels in the request body, as for "api")
-// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically. Needs migrations 43 to 47.
+// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically. Needs migrations 43 to 49.
 // The rules engine is shared with the "api" function (one copy, built by tools/build-edge.js); this function only reads it.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import Anthropic from 'npm:@anthropic-ai/sdk';
 import { makeSmmApi } from './core.js';
+import { makeInstagram } from './instagram.js';
 import engine from '../api/engine.generated.js';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -12,7 +13,7 @@ const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 };
 
 // v26bi: files live in the PRIVATE bucket "social-media" (migration 45). The browser uploads with one-time signed links and
@@ -93,6 +94,20 @@ async function startWorker(jobId: string) {
   return false;
 }
 
+// v26bm: publishing through Meta's official Instagram API with Instagram Login (no unofficial automation).
+//   SMM_IG_APP_ID, SMM_IG_APP_SECRET   the Instagram app ID and secret from the Meta app dashboard (Instagram > API setup with Instagram login)
+//   SMM_IG_REDIRECT_URI                this function's address, registered in the Meta app as the OAuth redirect URI
+//                                      (default: <SUPABASE_URL>/functions/v1/smm)
+//   SMM_TOKEN_KEY                      32 random bytes, base64 (openssl rand -base64 32): encrypts the stored Instagram token
+//   SMM_CRON_SECRET                    lets the schedule (cron/tick) finish publishing and renew the sign-in
+//   APP_URL                            the site address, where the admin lands after connecting (already used by WhatsApp)
+//   optional SMM_IG_API_VERSION        default v27.0
+const IG_REDIRECT = Deno.env.get('SMM_IG_REDIRECT_URI') || (Deno.env.get('SUPABASE_URL') ? Deno.env.get('SUPABASE_URL')!.replace(/\/+$/, '') + '/functions/v1/smm' : '');
+const instagram = makeInstagram({
+  appId: Deno.env.get('SMM_IG_APP_ID') || '', appSecret: Deno.env.get('SMM_IG_APP_SECRET') || '', redirectUri: IG_REDIRECT,
+  version: Deno.env.get('SMM_IG_API_VERSION') || 'v27.0', fetch: (u: string, i: RequestInit) => fetch(u, i),
+});
+
 const api = makeSmmApi({
   db: admin,
   engine,
@@ -100,6 +115,10 @@ const api = makeSmmApi({
   ai,
   workerSecret: WORKER_SECRET,
   startWorker,
+  instagram,
+  tokenKey: Deno.env.get('SMM_TOKEN_KEY') || '',
+  cronSecret: Deno.env.get('SMM_CRON_SECRET') || '',
+  appUrl: Deno.env.get('APP_URL') || '',
   auth: {
     async userFromToken(jwt: string) { const { data } = await admin.auth.getUser(jwt); return data?.user?.id ?? null; },
   },
@@ -107,6 +126,14 @@ const api = makeSmmApi({
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  if (req.method === 'GET') {      // v26bm: Meta sends the admin back here after Instagram sign-in
+    const q = new URL(req.url).searchParams;
+    if (q.get('state') && (q.get('code') || q.get('error'))) {
+      const r = await api.oauthCallback({ code: q.get('code') || '', state: q.get('state') || '', error: q.get('error') || '' });
+      if (/^https?:\/\//.test(r.location)) return new Response(null, { status: 302, headers: { Location: r.location } });
+      return new Response('Instagram: ' + r.location.split('ig=').pop() + '. You can close this window and open the Social Media Manager settings.', { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+  }
   if (req.method !== 'POST') return new Response(JSON.stringify({ ok: false, error: 'Use POST.' }), { status: 405, headers: { ...CORS, 'Content-Type': 'application/json' } });
   let body: Record<string, unknown>;
   try { body = JSON.parse(await req.text() || '{}'); } catch { body = {}; }
