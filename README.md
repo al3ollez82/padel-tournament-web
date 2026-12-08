@@ -807,6 +807,18 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bo — Instagram connection through Facebook Login for Business
+
+JVT's Meta app only offers Facebook Login for Business (no "Instagram Login" with its own app ID and secret), so the Social Media Manager's Instagram connection now signs in with Facebook. Publishing, approvals, the encrypted token, the schedule and every other part of the app are unchanged.
+- **Sign-in**: Settings > Connect Instagram opens Facebook's dialog with the login configuration (`config_id`); the server swaps the code for a long-lived token on `graph.facebook.com`, checks that `instagram_basic` and `instagram_content_publish` were granted, and finds the Instagram account from the assets granted in the login (`debug_token`), or else through the admin's Facebook Pages (`me/accounts`).
+- **Publishing** calls the same endpoints (media containers, status, `media_publish`, permalink, `content_publishing_limit`) on `graph.facebook.com`.
+- **Renewal**: the token is exchanged again in its last 10 days; the expiry shown is the earlier of Meta's token expiry and its 90-day data-access limit, so an admin reconnects about every two months.
+- **New secrets** (in the `smm` function): `SMM_META_APP_ID`, `SMM_META_APP_SECRET` (App settings > Basic), `SMM_META_CONFIG_ID` (Facebook Login for Business > Configurations), optional `SMM_IG_USER_ID`. The 26bm names `SMM_IG_APP_ID` / `SMM_IG_APP_SECRET` still work as a fallback.
+- `docs/SOCIAL_INSTAGRAM.md` rewritten for this setup, with a table of which value goes in which secret.
+- Tests: the fake Meta in `supabase/tests/api.test.mjs` now speaks the Facebook Login flow (plus a test for the Pages fallback, the account choice and renewal); new `tests/v26bo.test.js`.
+
+Deploy: `supabase functions deploy smm --no-verify-jwt` and set the secrets above. No SQL, no Netlify change needed (the browser text in `js/social.js` changed slightly, so uploading the site is optional).
+
 ## Update 26bn — Privacy Policy and Data Deletion pages
 
 Two public pages for Meta (Facebook/Instagram) App Review. They open without signing in and without JavaScript, so Meta's checker can read them. Tournaments, leagues, players and the Social Media Manager are unchanged.

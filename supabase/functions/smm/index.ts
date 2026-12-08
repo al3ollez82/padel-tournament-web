@@ -94,18 +94,24 @@ async function startWorker(jobId: string) {
   return false;
 }
 
-// v26bm: publishing through Meta's official Instagram API with Instagram Login (no unofficial automation).
-//   SMM_IG_APP_ID, SMM_IG_APP_SECRET   the Instagram app ID and secret from the Meta app dashboard (Instagram > API setup with Instagram login)
-//   SMM_IG_REDIRECT_URI                this function's address, registered in the Meta app as the OAuth redirect URI
-//                                      (default: <SUPABASE_URL>/functions/v1/smm)
-//   SMM_TOKEN_KEY                      32 random bytes, base64 (openssl rand -base64 32): encrypts the stored Instagram token
-//   SMM_CRON_SECRET                    lets the schedule (cron/tick) finish publishing and renew the sign-in
-//   APP_URL                            the site address, where the admin lands after connecting (already used by WhatsApp)
-//   optional SMM_IG_API_VERSION        default v27.0
+// v26bm/v26bo: publishing through Meta's official Instagram API with Facebook Login for Business (no unofficial automation).
+//   SMM_META_APP_ID, SMM_META_APP_SECRET  App ID and App secret from the Meta app: App settings > Basic
+//                                         (26bm's SMM_IG_APP_ID / SMM_IG_APP_SECRET are still read if the new names are not set)
+//   SMM_META_CONFIG_ID                    the Facebook Login for Business configuration ID (Facebook Login for Business > Configurations);
+//                                         without it the sign-in asks for the permissions by name
+//   optional SMM_IG_USER_ID               the Instagram account id to publish to, when the sign-in reaches more than one
+//   SMM_IG_REDIRECT_URI                   this function's address, registered in the Meta app as a Valid OAuth Redirect URI
+//                                         (default: <SUPABASE_URL>/functions/v1/smm)
+//   SMM_TOKEN_KEY                         32 random bytes, base64 (openssl rand -base64 32): encrypts the stored token
+//   SMM_CRON_SECRET                       lets the schedule (cron/tick) finish publishing and renew the sign-in
+//   APP_URL                               the site address, where the admin lands after connecting (already used by WhatsApp)
+//   optional SMM_IG_API_VERSION           Graph API version, default v27.0
 const IG_REDIRECT = Deno.env.get('SMM_IG_REDIRECT_URI') || (Deno.env.get('SUPABASE_URL') ? Deno.env.get('SUPABASE_URL')!.replace(/\/+$/, '') + '/functions/v1/smm' : '');
+const env = (...names: string[]) => names.map((n) => Deno.env.get(n) || '').find(Boolean) || '';
 const instagram = makeInstagram({
-  appId: Deno.env.get('SMM_IG_APP_ID') || '', appSecret: Deno.env.get('SMM_IG_APP_SECRET') || '', redirectUri: IG_REDIRECT,
-  version: Deno.env.get('SMM_IG_API_VERSION') || 'v27.0', fetch: (u: string, i: RequestInit) => fetch(u, i),
+  appId: env('SMM_META_APP_ID', 'SMM_IG_APP_ID'), appSecret: env('SMM_META_APP_SECRET', 'SMM_IG_APP_SECRET'), redirectUri: IG_REDIRECT,
+  configId: env('SMM_META_CONFIG_ID'), igUserId: env('SMM_IG_USER_ID'),
+  version: env('SMM_IG_API_VERSION') || 'v27.0', fetch: (u: string, i: RequestInit) => fetch(u, i),
 });
 
 const api = makeSmmApi({

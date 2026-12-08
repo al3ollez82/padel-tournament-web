@@ -604,7 +604,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
   const frozen = (p) => p.status === 'PUBLISHING' ? conflict('This post is being published to Instagram. Wait until it is done.')
     : p.status === 'PUBLISHED' ? conflict('This post is already on Instagram. Make a new draft to post something else.') : null;
   const igReady = () => !!(instagram && instagram.configured && tokenKeyOk(tokenKey));
-  const igMissing = () => (instagram ? instagram.missing : ['SMM_IG_APP_ID', 'SMM_IG_APP_SECRET', 'SMM_IG_REDIRECT_URI']).concat(tokenKeyOk(tokenKey) ? [] : ['SMM_TOKEN_KEY']);
+  const igMissing = () => (instagram ? instagram.missing : ['SMM_META_APP_ID', 'SMM_META_APP_SECRET', 'SMM_IG_REDIRECT_URI']).concat(tokenKeyOk(tokenKey) ? [] : ['SMM_TOKEN_KEY']);
   async function igAccount() { return must(await db.from('smm_instagram_account').select('*').eq('id', 'main').maybeSingle()); }
   async function igSave(set) { must(await db.from('smm_instagram_account').upsert(Object.assign({ id: 'main', updated_at: new Date().toISOString() }, set), { onConflict: 'id' })); }
   /** The live account with its token, or { stop } when publishing cannot use it. Marks an expired token. */

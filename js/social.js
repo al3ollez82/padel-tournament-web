@@ -17,6 +17,7 @@
  * the decision history. Approvals are tied to the content fingerprint, so any change to what would be published cancels them.
  * v26bm (phase 8): publishing to Instagram through Meta's official API: the admin connects @JVT.PAdel.Lovers in Settings, approved
  * content gets a "Publish to Instagram" button, and Publishing History (#/coach/social/history) lists every attempt, its link and errors.
+ * v26bo: the Instagram connection signs in with Facebook Login for Business (the Meta app has no Instagram Login), see docs/SOCIAL_INSTAGRAM.md.
  */
 (function () {
   'use strict';
@@ -145,7 +146,7 @@
   }
   /** v26bm: the Instagram connection. Admins connect, renew and disconnect; everyone with access sees the status. The token never comes here. */
   var IG_RESULT = { connected: ['Instagram is connected.', ''], denied: ['The Instagram sign-in was cancelled.', 'bad'], expired: ['That sign-in link expired. Try again.', 'bad'], forbidden: ['Only an admin can connect Instagram.', 'bad'],
-    permissions: ['Instagram did not grant permission to publish. Try again and allow publishing.', 'bad'], setup: ['Instagram publishing is not set up yet.', 'bad'], failed: ['Connecting Instagram failed. See the error below.', 'bad'] };
+    permissions: ['Facebook did not grant permission to publish to Instagram. Try again, choose the Instagram account and allow publishing.', 'bad'], setup: ['Instagram publishing is not set up yet.', 'bad'], failed: ['Connecting Instagram failed. See the error below.', 'bad'] };
   function instagramCard() {
     var d = fetchOnce('ig', 'ig/status', {}), q = (UI.route && UI.route.query) || {}, res = IG_RESULT[q.ig];
     if (d.loading || d.error) return '<div class="card smm-card"><h2>Instagram connection</h2>' + stateBox(d) + '</div>';
@@ -154,7 +155,7 @@
     else if (g.connected) body = '<p>Connected to <b>@' + esc(g.username) + '</b>' + (g.accountType ? ' (' + esc(String(g.accountType).toLowerCase().replace('_', ' ')) + ' account)' : '') + '. The sign-in lasts until ' + esc(String(g.expiresAt).slice(0, 10)) + ' (' + esc(g.daysLeft) + ' days) and renews itself.</p>' +
       (isAdmin() ? '<div class="row wrap" style="gap:6px"><button class="btn ghost small" data-act="smm-ig-refresh">Renew now</button><button class="btn ghost small" data-act="smm-ig-disconnect">Disconnect</button></div>' : '');
     else body = '<p>' + (g.status === 'EXPIRED' ? 'The Instagram sign-in expired.' : 'Not connected.') + (isAdmin() ? '' : ' An admin connects the account.') + '</p>' +
-      (isAdmin() ? '<p class="muted small">Sign in as @JVT.PAdel.Lovers (a Business or Creator account) and allow publishing. Only Meta\'s official Instagram API is used.</p><div><button class="btn" data-act="smm-ig-connect">Connect Instagram</button></div>' : '');
+      (isAdmin() ? '<p class="muted small">Sign in with the Facebook account that manages @JVT.PAdel.Lovers, choose that Instagram account (and its Facebook Page) and allow publishing. Only Meta\'s official Instagram API is used.</p><div><button class="btn" data-act="smm-ig-connect">Connect Instagram</button></div>' : '');
     return '<div class="card smm-card stack"><h2 style="margin:0">Instagram connection</h2>' + (res ? UI.banner(res[0], res[1]) : '') + body + (g.lastError && isAdmin() ? '<p class="small" style="margin:0;color:#D92532">Last error: ' + esc(g.lastError) + '</p>' : '') + '</div>';
   }
   A['smm-ig-connect'] = function (el) {

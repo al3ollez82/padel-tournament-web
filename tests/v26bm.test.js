@@ -79,8 +79,8 @@ test('settings: connected account, expiry, renew and disconnect (admin); missing
   assert.ok(a.calls.some((c) => c[0] === 'ig/disconnect') && a.calls.some((c) => c[0] === 'ig/refresh'));
   const o = loadUi(world(), 'org', 'supabase', server('organizer', null, { ig })).UI;
   const ho = at(o, ['settings']); assert.ok(/Connected to/.test(ho) && !ho.includes('smm-ig-disconnect') && !ho.includes('Old &lt;error&gt;'), 'errors and controls are for admins');
-  const m = loadUi(world(), 'adm', 'supabase', server('admin', null, { ig: IG({ configured: false, missing: ['SMM_IG_APP_ID', 'SMM_TOKEN_KEY'] }) })).UI;
-  assert.ok(/SMM_IG_APP_ID, SMM_TOKEN_KEY/.test(at(m, ['settings'])));
+  const m = loadUi(world(), 'adm', 'supabase', server('admin', null, { ig: IG({ configured: false, missing: ['SMM_META_APP_ID', 'SMM_TOKEN_KEY'] }) })).UI;
+  assert.ok(/SMM_META_APP_ID, SMM_TOKEN_KEY/.test(at(m, ['settings'])));
   const d = loadUi(world(), 'adm', 'supabase', server('admin')).UI;
   assert.ok(/sign-in was cancelled/.test(at(d, ['settings'], { ig: 'denied' })));
 });
@@ -133,9 +133,9 @@ test('players get Access denied on history and settings and no server call', () 
 
 test('no Instagram or Meta secret in the browser code; only official endpoints in the server', () => {
   const js = rd('js/social.js'), ig = rd('supabase/functions/smm/instagram.js');
-  assert.ok(!/SMM_IG_APP_SECRET|SMM_TOKEN_KEY|access_token|client_secret/.test(js), 'the browser never handles secrets or tokens');
+  assert.ok(!/SMM_IG_APP_SECRET|SMM_META_APP_SECRET|SMM_TOKEN_KEY|access_token|client_secret/.test(js), 'the browser never handles secrets or tokens');
   const hosts = [...ig.matchAll(/https:\/\/([a-z.]+)\//g)].map((m) => m[1]).filter((h) => h !== 'developers.facebook.com');
-  assert.deepStrictEqual([...new Set(hosts)].sort(), ['api.instagram.com', 'graph.instagram.com', 'www.instagram.com']);
+  assert.deepStrictEqual([...new Set(hosts)].sort(), ['graph.facebook.com', 'www.facebook.com']);      // v26bo: Facebook Login for Business
 });
 
 test('migration 49: closed tables, one account row, nothing outside the module changed, in both test lists', () => {
