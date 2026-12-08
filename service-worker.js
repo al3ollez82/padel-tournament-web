@@ -8,7 +8,7 @@
  * - update: a new service worker activates immediately; the page reloads itself when it is safe (not while a score is being entered).
  * BUILD is rewritten by `node tools/build-pwa.js` (a hash of the shell files), so a changed file always means a new cache. */
 'use strict';
-var BUILD = 'v24-507893107a';
+var BUILD = 'v24-73534a0196';
 var PREFIX = 'jvt-padel-';
 var SHELL_CACHE = PREFIX + 'shell-' + BUILD;
 var RUNTIME_CACHE = PREFIX + 'runtime-' + BUILD;

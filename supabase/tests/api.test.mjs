@@ -1897,18 +1897,31 @@ console.log('store.js in Supabase mode');
       await assert.rejects(db0.query(`update smm_posts set status = 'PUBLISHED' where id = $1`, [reel.id]), /not approved/, 'the database refuses to publish what is not approved');
     });
 
-    // ---- v26bm: Instagram (Meta's official API, faked here: no test ever reaches Meta)
+    // ---- v26bm/v26bo: Instagram through Facebook Login for Business (Meta's official API, faked here: no test ever reaches Meta)
     const { makeInstagram, openToken } = await import('../functions/smm/instagram.js');
-    const igCalls = [], ig = { statuses: {}, n: 0, quotaUsed: 3, failCreate: '', token: 'LONG-TOKEN-1' };
+    const igCalls = [], ig = { statuses: {}, n: 0, quotaUsed: 3, failCreate: '', token: 'LONG-TOKEN-1', granular: true, pages: [] };
     const igFetch = async (url, init) => {
       const u = new URL(url), params = Object.fromEntries(init.method === 'POST' ? new URLSearchParams(init.body) : u.searchParams);
       igCalls.push({ method: init.method, host: u.host, path: u.pathname, params });
       const J = (body, status) => ({ ok: !status || status < 400, status: status || 200, json: async () => body });
-      if (u.host === 'api.instagram.com') return params.code === 'good-code' && params.client_secret === 'app-secret' ? J({ data: [{ access_token: 'SHORT-T', user_id: '99', permissions: 'instagram_business_basic,instagram_business_content_publish' }] }) : J({ error_type: 'OAuthException', code: 400, error_message: 'bad code' }, 400);
-      if (u.pathname === '/access_token') return J({ access_token: ig.token, token_type: 'bearer', expires_in: 5184000 });
-      if (u.pathname === '/refresh_access_token') return J({ access_token: 'LONG-TOKEN-2', token_type: 'bearer', expires_in: 5184000 });
+      if (u.host !== 'graph.facebook.com') return J({ error: { message: 'Unknown host ' + u.host } }, 404);
+      if (u.pathname === '/v27.0/oauth/access_token') {
+        if (params.client_id !== 'app-id' || params.client_secret !== 'app-secret') return J({ error: { message: 'Invalid client secret', code: 1 } }, 400);
+        if (params.code) return params.code === 'good-code' && params.redirect_uri === 'https://fn.test/functions/v1/smm' ? J({ access_token: 'SHORT-T', token_type: 'bearer', expires_in: 5000 }) : J({ error: { message: 'Invalid verification code format.', code: 100 } }, 400);
+        if (params.grant_type === 'fb_exchange_token') return params.fb_exchange_token === 'SHORT-T' ? J({ access_token: ig.token, token_type: 'bearer', expires_in: 5184000 })
+          : params.fb_exchange_token === ig.token ? J({ access_token: 'LONG-TOKEN-2', token_type: 'bearer', expires_in: 5184000 }) : J({ error: { message: 'Invalid OAuth access token.', code: 190 } }, 400);
+      }
+      if (u.pathname === '/v27.0/debug_token') {
+        if (params.access_token !== 'app-id|app-secret') return J({ error: { message: 'Invalid app token', code: 190 } }, 400);
+        const now = Math.floor(Date.now() / 1000);
+        return J({ data: { app_id: 'app-id', is_valid: true, expires_at: now + 60 * 86400, data_access_expires_at: now + 90 * 86400,
+          granular_scopes: ig.granular ? [{ scope: 'instagram_basic', target_ids: ['17841'] }, { scope: 'instagram_content_publish', target_ids: ['17841'] }, { scope: 'business_management' }] : [{ scope: 'business_management' }] } });
+      }
       if (params.access_token !== ig.token && params.access_token !== 'LONG-TOKEN-2') return J({ error: { message: 'Invalid OAuth access token.', code: 190 } }, 400);
-      if (u.pathname === '/v27.0/me') return J({ user_id: '17841', username: 'jvt.padel.lovers', account_type: 'BUSINESS' });
+      if (u.pathname === '/v27.0/me/permissions') return J({ data: ['instagram_basic', 'instagram_content_publish', 'pages_show_list'].map((permission) => ({ permission, status: 'granted' })).concat([{ permission: 'ads_read', status: 'declined' }]) });
+      if (u.pathname === '/v27.0/me/accounts') return J({ data: ig.pages });
+      if (u.pathname === '/v27.0/17841' && params.fields === 'id,username') return J({ id: '17841', username: 'jvt.padel.lovers' });
+      if (u.pathname === '/v27.0/17999' && params.fields === 'id,username') return J({ id: '17999', username: 'other.account' });
       if (u.pathname === '/v27.0/17841/content_publishing_limit') return J({ data: [{ quota_usage: ig.quotaUsed, config: { quota_total: 100, quota_duration: 86400 } }] });
       if (u.pathname === '/v27.0/17841/media') {
         if (ig.failCreate) { const m = ig.failCreate; ig.failCreate = ''; return J({ error: { message: m, code: 9004 } }, 400); }
@@ -1921,7 +1934,7 @@ console.log('store.js in Supabase mode');
       return J({ error: { message: 'Unknown path ' + u.pathname } }, 404);
     };
     const KEY = Buffer.alloc(32, 7).toString('base64');
-    const igClient = makeInstagram({ appId: 'app-id', appSecret: 'app-secret', redirectUri: 'https://fn.test/functions/v1/smm', fetch: igFetch });
+    const igClient = makeInstagram({ appId: 'app-id', appSecret: 'app-secret', redirectUri: 'https://fn.test/functions/v1/smm', configId: 'cfg-1', fetch: igFetch });
     const smm8 = makeSmmApi({ db, auth, engine: E, storage: fakeStorage, ai: fakeAi, workerSecret: 'w-secret-123', instagram: igClient, tokenKey: KEY, cronSecret: 'cron-secret-1', appUrl: 'https://jvt.test/' });
     const stateOf = (url) => new URL(url).searchParams.get('state');
     const approve = async (id) => {
@@ -1935,15 +1948,18 @@ console.log('store.js in Supabase mode');
       assert.equal((await smm8.handle({ action: 'ig/connectUrl', token: so.token })).status, 403, 'organizers cannot connect Instagram');
       assert.equal((await smm8.handle({ action: 'publish/now', token: so.token, id: story.id })).status, 409, 'not connected');
       const c = await smm8.handle({ action: 'ig/connectUrl', token: adm }); assert.equal(c.status, 200);
-      const au = new URL(c.body.url); assert.equal(au.host, 'www.instagram.com'); assert.equal(au.searchParams.get('scope'), 'instagram_business_basic,instagram_business_content_publish');
+      const au = new URL(c.body.url); assert.equal(au.host, 'www.facebook.com'); assert.equal(au.pathname, '/v27.0/dialog/oauth');
+      assert.equal(au.searchParams.get('config_id'), 'cfg-1'); assert.equal(au.searchParams.get('response_type'), 'code'); assert.equal(au.searchParams.get('override_default_response_type'), 'true');
+      assert.equal(au.searchParams.get('redirect_uri'), 'https://fn.test/functions/v1/smm'); assert.equal(au.searchParams.get('scope'), null, 'the login configuration decides the permissions');
       assert.equal(au.searchParams.get('client_id'), 'app-id'); assert.ok(!c.body.url.includes('app-secret'), 'the app secret never reaches a browser');
       assert.match((await smm8.oauthCallback({ code: 'good-code', state: 'made-up' })).location, /#\/coach\/social\/settings\?ig=expired$/);
       assert.match((await smm8.oauthCallback({ error: 'access_denied', state: stateOf(c.body.url) })).location, /ig=denied$/);
       assert.match((await smm8.oauthCallback({ code: 'good-code', state: stateOf(c.body.url) })).location, /ig=expired$/, 'a state works once');
       const c2 = await smm8.handle({ action: 'ig/connectUrl', token: adm });
-      const back = await smm8.oauthCallback({ code: 'good-code#_', state: stateOf(c2.body.url) }); assert.equal(back.location, 'https://jvt.test/#/coach/social/settings?ig=connected');
+      const back = await smm8.oauthCallback({ code: 'good-code#_=_', state: stateOf(c2.body.url) }); assert.equal(back.location, 'https://jvt.test/#/coach/social/settings?ig=connected');
+      assert.ok(igCalls.some((x) => x.path === '/v27.0/oauth/access_token' && x.params.grant_type === 'fb_exchange_token'), 'exchanged for a long-lived token');
       const row = (await rows(`select * from smm_instagram_account`))[0];
-      assert.equal(row.status, 'CONNECTED'); assert.equal(row.ig_user_id, '17841'); assert.match(row.token_encrypted, /^v1:/); assert.ok(!row.token_encrypted.includes('LONG-TOKEN'), 'stored encrypted');
+      assert.equal(row.status, 'CONNECTED'); assert.equal(row.ig_user_id, '17841'); assert.equal(row.scopes, 'instagram_basic,instagram_content_publish,pages_show_list'); assert.match(row.token_encrypted, /^v1:/); assert.ok(!row.token_encrypted.includes('LONG-TOKEN'), 'stored encrypted');
       assert.equal(await openToken(row.token_encrypted, KEY), 'LONG-TOKEN-1');
       const st = await smm8.handle({ action: 'ig/status', token: so.token });
       assert.equal(st.body.instagram.connected, true); assert.equal(st.body.instagram.username, 'jvt.padel.lovers'); assert.ok(st.body.instagram.daysLeft >= 59);
@@ -1996,6 +2012,22 @@ console.log('store.js in Supabase mode');
       await db0.query(`update smm_instagram_account set token_expires_at = now() - interval '1 minute'`);
       const ex = await smm8.handle({ action: 'publish/now', token: so.token, id: car.id }); assert.equal(ex.status, 409);
       assert.equal((await smm8.handle({ action: 'ig/status', token: so.token })).body.instagram.status, 'EXPIRED');
+    });
+    await test('v26bo smm: Facebook Login for Business: without a configuration the permissions are asked by name; the account is found through Pages; SMM_IG_USER_ID picks one', async () => {
+      const plain = makeInstagram({ appId: 'app-id', appSecret: 'app-secret', redirectUri: 'https://fn.test/functions/v1/smm', fetch: igFetch });
+      const q = new URL(plain.authorizeUrl('s1')).searchParams;
+      assert.equal(q.get('config_id'), null); assert.deepEqual(q.get('scope').split(','), ['instagram_basic', 'instagram_content_publish', 'pages_show_list', 'pages_read_engagement', 'business_management']);
+      assert.deepEqual(makeInstagram({ fetch: igFetch }).missing, ['SMM_META_APP_ID', 'SMM_META_APP_SECRET', 'SMM_IG_REDIRECT_URI']);
+      ig.granular = false; ig.pages = [{ id: 'pg1', name: 'No IG' }, { id: 'pg2', name: 'JVT', instagram_business_account: { id: '17841' } }];
+      assert.deepEqual(await plain.me('LONG-TOKEN-2'), { igUserId: '17841', username: 'jvt.padel.lovers', accountType: 'BUSINESS' });
+      ig.pages = [];
+      await assert.rejects(plain.me('LONG-TOKEN-2'), /No Instagram professional account/);
+      ig.granular = true; ig.pages = [{ id: 'pg2', instagram_business_account: { id: '17841' } }];
+      const pin = makeInstagram({ appId: 'app-id', appSecret: 'app-secret', redirectUri: 'x', igUserId: '17999', fetch: igFetch });
+      await assert.rejects(pin.me('LONG-TOKEN-2'), /does not include the Instagram account 17999/);
+      await assert.rejects(plain.exchangeCode('bad-code'), (e) => !String(e.message).includes('app-secret') && !String(e.message).includes('bad-code'));
+      const r = await plain.refresh('LONG-TOKEN-1'); assert.equal(r.token, 'LONG-TOKEN-2'); assert.ok(r.expiresIn > 59 * 86400 && r.expiresIn <= 60 * 86400, 'the expiry Meta reports');
+      ig.pages = [];
     });
     await test('v26bm smm: disconnect is admin only; players get 403; the new tables are closed', async () => {
       assert.equal((await smm8.handle({ action: 'ig/disconnect', token: so.token })).status, 403);

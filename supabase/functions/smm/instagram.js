@@ -1,23 +1,31 @@
-// v26bm: Meta's official Instagram API with Instagram Login (graph.instagram.com), used by the "smm" function only.
-// Business Login for Instagram:  https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login
+// v26bo: Meta's official Instagram API with Facebook Login for Business (graph.facebook.com), used by the "smm" function only.
+// (26bm used "Instagram API with Instagram Login"; JVT's Meta app offers only Facebook Login for Business, so 26bo switched.)
+// Facebook Login for Business: https://developers.facebook.com/docs/facebook-login/facebook-login-for-business
+// Instagram with Facebook Login: https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login
 // Content publishing:            https://developers.facebook.com/docs/instagram-platform/content-publishing/
-// No unofficial automation: every call here is a documented endpoint, made with the account's own access token.
-// `fetch` is passed in, so tests never reach Meta. Errors never contain the access token.
+// No unofficial automation: every call here is a documented endpoint, made with the admin's own access token.
+// `fetch` is passed in, so tests never reach Meta. Errors never contain the access token or the app secret.
 
-export const IG_SCOPES = ['instagram_business_basic', 'instagram_business_content_publish'];
+/** Permissions publishing needs. The login configuration (SMM_META_CONFIG_ID) grants them; without one they are asked for by name. */
+export const IG_SCOPES = ['instagram_basic', 'instagram_content_publish'];
+const ASK_SCOPES = IG_SCOPES.concat(['pages_show_list', 'pages_read_engagement', 'business_management']);
+const NEVER = 3650 * 86400;      // a token Meta says never expires: kept for 10 years
 
 export class IgError extends Error {
   constructor(message, info) { super(message); this.name = 'IgError'; Object.assign(this, info || {}); }
 }
 
 /**
- * @param {{ appId: string, appSecret: string, redirectUri: string, version?: string, fetch: typeof fetch }} o
+ * @param {{ appId: string, appSecret: string, redirectUri: string, configId?: string, igUserId?: string, version?: string, fetch: typeof fetch }} o
+ *   appId / appSecret: App settings > Basic of the Meta app. configId: the Facebook Login for Business configuration.
+ *   igUserId: optional, picks this Instagram account when the login reaches more than one.
  */
-export function makeInstagram({ appId = '', appSecret = '', redirectUri = '', version = 'v27.0', fetch: f }) {
+export function makeInstagram({ appId = '', appSecret = '', redirectUri = '', configId = '', igUserId: pinned = '', version = 'v27.0', fetch: f }) {
   const configured = !!(appId && appSecret && redirectUri);
-  const missing = [!appId && 'SMM_IG_APP_ID', !appSecret && 'SMM_IG_APP_SECRET', !redirectUri && 'SMM_IG_REDIRECT_URI'].filter(Boolean);
-  const G = `https://graph.instagram.com/${version}`;
+  const missing = [!appId && 'SMM_META_APP_ID', !appSecret && 'SMM_META_APP_SECRET', !redirectUri && 'SMM_IG_REDIRECT_URI'].filter(Boolean);
+  const G = `https://graph.facebook.com/${version}`;
   const hide = (text, secrets) => secrets.filter(Boolean).reduce((t, s) => t.split(s).join('***'), String(text || ''));
+  const appToken = () => appId + '|' + appSecret;
 
   /** One HTTP call. GET puts params in the query; POST sends them form-encoded. Returns the JSON body or throws IgError. */
   async function call(method, url, params, secrets) {
@@ -38,34 +46,62 @@ export function makeInstagram({ appId = '', appSecret = '', redirectUri = '', ve
     }
     return body || {};
   }
+  /** What Meta knows about a user token: seconds until it (or its data access) ends, and the Instagram accounts it was granted. */
+  async function inspect(token) {
+    const d = (await call('GET', `${G}/debug_token`, { input_token: token, access_token: appToken() }, [token, appSecret])).data || {};
+    if (d.is_valid === false) throw new IgError('Meta says the sign-in is not valid.', { tokenProblem: true });
+    const now = Date.now() / 1000, ends = [Number(d.expires_at) || 0, Number(d.data_access_expires_at) || 0].filter((x) => x > 0);
+    const igIds = [];
+    (Array.isArray(d.granular_scopes) ? d.granular_scopes : []).forEach((g) => {
+      if (IG_SCOPES.indexOf(g.scope) >= 0) (g.target_ids || []).forEach((id) => { if (igIds.indexOf(String(id)) < 0) igIds.push(String(id)); });
+    });
+    return { expiresIn: ends.length ? Math.max(0, Math.floor(Math.min.apply(null, ends) - now)) : NEVER, igIds };
+  }
+  /** short- or long-lived user token -> long-lived user token (about 60 days). */
+  async function longLived(token) {
+    const r = await call('GET', `${G}/oauth/access_token`, { grant_type: 'fb_exchange_token', client_id: appId, client_secret: appSecret, fb_exchange_token: token }, [appSecret, token]);
+    if (!r.access_token) throw new IgError('Meta did not return a long-lived token.');
+    let expiresIn = Number(r.expires_in) || 0;
+    try { const i = await inspect(r.access_token); expiresIn = expiresIn ? Math.min(expiresIn, i.expiresIn) : i.expiresIn; } catch (_e) { /* expires_in alone */ }
+    return { token: r.access_token, expiresIn };
+  }
 
   return {
-    configured, missing, version,
-    /** The address the admin opens to sign in to Instagram and allow publishing. */
+    configured, missing, version, configId,
+    /** The address the admin opens to sign in with Facebook and allow publishing to the Instagram account. */
     authorizeUrl(state) {
-      const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, response_type: 'code', scope: IG_SCOPES.join(','), state, enable_fb_login: 'false', force_reauth: 'true' });
-      return 'https://www.instagram.com/oauth/authorize?' + q.toString();
+      const q = new URLSearchParams({ client_id: appId, redirect_uri: redirectUri, response_type: 'code', state });
+      if (configId) { q.set('config_id', configId); q.set('override_default_response_type', 'true'); }
+      else q.set('scope', ASK_SCOPES.join(','));
+      return `https://www.facebook.com/${version}/dialog/oauth?` + q.toString();
     },
-    /** code -> short-lived token -> long-lived token (60 days). */
+    /** code -> short-lived user token -> long-lived user token, and the permissions the admin granted. */
     async exchangeCode(code) {
-      const clean = String(code || '').replace(/#_$/, '');
-      const r = await call('POST', 'https://api.instagram.com/oauth/access_token', { client_id: appId, client_secret: appSecret, grant_type: 'authorization_code', redirect_uri: redirectUri, code: clean }, [appSecret, clean]);
-      const d = Array.isArray(r.data) ? r.data[0] || {} : r;
-      if (!d.access_token) throw new IgError('Instagram did not return an access token.');
-      const permissions = Array.isArray(d.permissions) ? d.permissions : String(d.permissions || '').split(',').map((x) => x.trim()).filter(Boolean);
-      const ll = await call('GET', 'https://graph.instagram.com/access_token', { grant_type: 'ig_exchange_token', client_secret: appSecret, access_token: d.access_token }, [appSecret, d.access_token]);
-      if (!ll.access_token) throw new IgError('Instagram did not return a long-lived token.');
-      return { token: ll.access_token, expiresIn: Number(ll.expires_in) || 0, permissions };
+      const clean = String(code || '').replace(/#_=?_?$/, '');
+      const r = await call('GET', `${G}/oauth/access_token`, { client_id: appId, client_secret: appSecret, redirect_uri: redirectUri, code: clean }, [appSecret, clean]);
+      if (!r.access_token) throw new IgError('Meta did not return an access token.');
+      const ll = await longLived(r.access_token);
+      const pr = await call('GET', `${G}/me/permissions`, { access_token: ll.token }, [ll.token]);
+      const permissions = (Array.isArray(pr.data) ? pr.data : []).filter((x) => x.status === 'granted').map((x) => String(x.permission));
+      return { token: ll.token, expiresIn: ll.expiresIn, permissions };
     },
-    /** A long-lived token at least 24 hours old gets a new 60-day life. */
-    async refresh(token) {
-      const r = await call('GET', 'https://graph.instagram.com/refresh_access_token', { grant_type: 'ig_refresh_token', access_token: token }, [token]);
-      if (!r.access_token) throw new IgError('Instagram did not return a refreshed token.');
-      return { token: r.access_token, expiresIn: Number(r.expires_in) || 0 };
-    },
+    /** Facebook user tokens have no refresh call: a long-lived token is exchanged again. Meta's data-access limit
+     *  (90 days after the last sign-in) still applies, so the expiry shown never passes it. */
+    async refresh(token) { return longLived(token); },
+    /** The Instagram professional account this sign-in can publish to: from the accounts granted in the login
+     *  (debug_token), else from the Facebook Pages the admin manages (me/accounts). SMM_IG_USER_ID picks one when there are several. */
     async me(token) {
-      const r = await call('GET', `${G}/me`, { fields: 'user_id,username,account_type', access_token: token }, [token]);
-      return { igUserId: String(r.user_id || r.id || ''), username: String(r.username || ''), accountType: String(r.account_type || '') };
+      let ids = [];
+      try { ids = (await inspect(token)).igIds; } catch (e) { if (e && e.tokenProblem) throw e; }
+      if (!ids.length) {
+        const pages = await call('GET', `${G}/me/accounts`, { fields: 'id,name,instagram_business_account', limit: 100, access_token: token }, [token]);
+        (Array.isArray(pages.data) ? pages.data : []).forEach((p) => { const id = p.instagram_business_account && p.instagram_business_account.id; if (id && ids.indexOf(String(id)) < 0) ids.push(String(id)); });
+      }
+      if (pinned && ids.length && ids.indexOf(String(pinned)) < 0) throw new IgError(`This sign-in does not include the Instagram account ${pinned} (SMM_IG_USER_ID). Choose that account when Facebook asks.`);
+      const id = pinned && ids.indexOf(String(pinned)) >= 0 ? String(pinned) : ids[0];
+      if (!id) throw new IgError('No Instagram professional account came with this sign-in. Choose the Instagram account (and its Facebook Page) when Facebook asks, and allow publishing.');
+      const r = await call('GET', `${G}/${encodeURIComponent(id)}`, { fields: 'id,username', access_token: token }, [token]);
+      return { igUserId: String(r.id || id), username: String(r.username || ''), accountType: 'BUSINESS' };
     },
     /** POST /<IG_ID>/media: a media container. Returns its id. */
     async createContainer(token, igUserId, params) {
