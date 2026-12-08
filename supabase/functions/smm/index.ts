@@ -1,6 +1,6 @@
 // Edge Function "smm": the Social Media Manager server (26bg-1). Admins and organizers only; every action is checked in core.js.
 // Deploy:  supabase functions deploy smm --no-verify-jwt     (the user's own Supabase token travels in the request body, as for "api")
-// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically. Needs migrations 43 to 49.
+// SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically. Needs migrations 43 to 50.
 // The rules engine is shared with the "api" function (one copy, built by tools/build-edge.js); this function only reads it.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import Anthropic from 'npm:@anthropic-ai/sdk';
@@ -80,18 +80,47 @@ const ai = client ? {
 // v26bj: the Reel render worker (worker/smm-render) calls this function with SMM_WORKER_SECRET and gets signed links only.
 // Optional: start the worker as soon as a Reel is queued, instead of waiting for its schedule:
 //   SMM_GITHUB_TOKEN + SMM_GITHUB_REPO (owner/name): runs the GitHub Actions workflow smm-render.yml
+//     (fine-grained token, this repository only, permission "Actions: Read and write"; optional SMM_GITHUB_REF, default main)
 //   SMM_WORKER_WEBHOOK: any HTTPS address that starts the job (for example a Cloud Run Job or Azure job start link); called with POST
 const WORKER_SECRET = Deno.env.get('SMM_WORKER_SECRET') || '';
-const GH_TOKEN = Deno.env.get('SMM_GITHUB_TOKEN') || '', GH_REPO = Deno.env.get('SMM_GITHUB_REPO') || '', HOOK = Deno.env.get('SMM_WORKER_WEBHOOK') || '';
+const GH_TOKEN = (Deno.env.get('SMM_GITHUB_TOKEN') || '').trim(), GH_REPO = (Deno.env.get('SMM_GITHUB_REPO') || '').trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
+const GH_REF = (Deno.env.get('SMM_GITHUB_REF') || 'main').trim(), HOOK = Deno.env.get('SMM_WORKER_WEBHOOK') || '';
+const GH_OK = /^[\w.-]+\/[\w.-]+$/.test(GH_REPO);
+// v26bq: how a queued Reel starts a worker, and what is wrong with that setup. Shown on Reel Studio and Settings (never a secret).
+const workerSetup = GH_TOKEN && GH_OK ? { via: 'GITHUB', problem: '' }
+  : GH_TOKEN || GH_REPO ? { via: 'GITHUB', problem: !GH_TOKEN ? 'SMM_GITHUB_REPO is set but SMM_GITHUB_TOKEN is not.' : !GH_REPO ? 'SMM_GITHUB_TOKEN is set but SMM_GITHUB_REPO is not.' : `SMM_GITHUB_REPO must look like owner/name (it is "${GH_REPO}").` }
+  : /^https:\/\//.test(HOOK) ? { via: 'WEBHOOK', problem: '' } : { via: '', problem: '' };
+const GH_HEAD = () => ({ Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'jvt-smm' });
+const GH_WHY: Record<number, string> = {
+  401: 'the token is wrong or expired (SMM_GITHUB_TOKEN)',
+  403: 'the token may not run workflows: give it "Actions: Read and write" on this repository',
+  404: 'GitHub cannot see the repository or .github/workflows/smm-render.yml with this token (check SMM_GITHUB_REPO, the token\'s repository access, and that the workflow is on the ' + GH_REF + ' branch)',
+  422: 'the workflow cannot be started on branch ' + GH_REF + ' (set SMM_GITHUB_REF if the default branch is not main)',
+};
 async function startWorker(jobId: string) {
-  if (GH_TOKEN && /^[\w.-]+\/[\w.-]+$/.test(GH_REPO)) {
-    const r = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/smm-render.yml/dispatches`, {
-      method: 'POST', headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'jvt-smm' }, body: JSON.stringify({ ref: 'main' }),
-    });
-    return r.ok;
+  if (workerSetup.via === 'GITHUB') {
+    if (workerSetup.problem) return { ok: false, via: 'GITHUB', error: workerSetup.problem };
+    try {
+      const r = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/smm-render.yml/dispatches`, { method: 'POST', headers: GH_HEAD(), body: JSON.stringify({ ref: GH_REF }) });
+      if (r.ok) return { ok: true, via: 'GITHUB' };
+      const t = (await r.text().catch(() => '')).slice(0, 200);
+      return { ok: false, via: 'GITHUB', error: `GitHub refused to start the render workflow (HTTP ${r.status}): ${GH_WHY[r.status] || t || 'unknown reason'}.` };
+    } catch (e) { return { ok: false, via: 'GITHUB', error: 'GitHub could not be reached: ' + String((e as Error)?.message || e).slice(0, 200) }; }
   }
-  if (/^https:\/\//.test(HOOK)) { const r = await fetch(HOOK, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jobId }) }); return r.ok; }
-  return false;
+  if (workerSetup.via === 'WEBHOOK') {
+    try { const r = await fetch(HOOK, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jobId }) }); return r.ok ? { ok: true, via: 'WEBHOOK' } : { ok: false, via: 'WEBHOOK', error: `The worker webhook answered HTTP ${r.status}.` }; }
+    catch (e) { return { ok: false, via: 'WEBHOOK', error: 'The worker webhook could not be reached: ' + String((e as Error)?.message || e).slice(0, 200) }; }
+  }
+  return { ok: false, via: '', error: 'No automatic worker start is set up.' };
+}
+/** v26bq: the latest run of the render workflow started since `since` (so a failed run shows its reason in the app instead of a spinner). */
+async function workerRun(since: string) {
+  if (workerSetup.via !== 'GITHUB' || workerSetup.problem) return null;
+  const from = new Date(new Date(since).getTime() - 60000).toISOString().slice(0, 19) + 'Z';
+  const r = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/smm-render.yml/runs?per_page=1&created=%3E%3D${encodeURIComponent(from)}`, { headers: GH_HEAD() });
+  if (!r.ok) return null;
+  const run = ((await r.json()).workflow_runs || [])[0];
+  return run ? { status: String(run.status || ''), conclusion: String(run.conclusion || ''), url: String(run.html_url || '') } : null;
 }
 
 // v26bm/v26bo: publishing through Meta's official Instagram API with Facebook Login for Business (no unofficial automation).
@@ -121,6 +150,9 @@ const api = makeSmmApi({
   ai,
   workerSecret: WORKER_SECRET,
   startWorker,
+  workerSetup,
+  workerRun,
+  log: (line: string) => console.log(line),      // v26bq: audit lines in Supabase > Edge Functions > smm > Logs
   instagram,
   tokenKey: Deno.env.get('SMM_TOKEN_KEY') || '',
   cronSecret: Deno.env.get('SMM_CRON_SECRET') || '',

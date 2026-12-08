@@ -807,6 +807,16 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bp — SMM_TOKEN_KEY accepts any long random secret
+
+Settings kept saying "Add these secrets to the smm function: SMM_TOKEN_KEY" when the secret was set but was not exactly 32 bytes in base64 or 64 hex characters (for example a 40-character random string). Now:
+- `SMM_TOKEN_KEY` works as 64 hex characters, base64 or base64url of 32 bytes (unchanged, so a key already in use keeps working), **or any secret of at least 32 characters** (turned into the 32-byte key with SHA-256). Quotes and spaces around it are ignored.
+- When it is set but shorter than 32 characters, Settings says so ("it is set but too short") instead of calling it missing.
+- `docs/SOCIAL_INSTAGRAM.md`: how to choose the key without OpenSSL, and that the function needs redeploying after changing secrets.
+- Test in `supabase/tests/api.test.mjs`. Nothing else changed.
+
+Deploy: `supabase functions deploy smm --no-verify-jwt`. No SQL, no Netlify change.
+
 ## Update 26bo — Instagram connection through Facebook Login for Business
 
 JVT's Meta app only offers Facebook Login for Business (no "Instagram Login" with its own app ID and secret), so the Social Media Manager's Instagram connection now signs in with Facebook. Publishing, approvals, the encrypted token, the schedule and every other part of the app are unchanged.
@@ -1043,3 +1053,26 @@ New look for the whole app, chosen from four design concepts. Rankings, draws, s
 - New test `tests/v26ax.test.js`.
 
 Deploy: run `supabase/40_theme_black_gold.sql` (adds the Black & Gold theme to the themes table), then upload the inner folder to Netlify. No edge-function logic change (the engine's theme list gained one key, so redeploy the function with `supabase functions deploy api` to accept it).
+
+## Update 26bq — carousels publish every photo; Reel renders never wait forever
+
+**Carousel publishing.** Investigation: the server already sent every carousel item, but (1) a **Photo post** (the default
+type) holds exactly one photo, and the studio labelled that photo "Cover", so a 4-photo upload went out as one photo; and
+(2) the carousel **Cover** choice was ignored, because Instagram always uses a carousel's first item as its cover. Now:
+- Carousel: **Cover** moves the photo to the front; the rest keep their order; the studio and the Approval Centre say
+  "All N are published as one carousel, in this order". Older drafts whose cover is not first must be fixed before approval.
+- Photo post: says it publishes one photo and offers **Turn into a carousel** (`posts/update` with `kind`).
+- Before sending, the server checks every chosen photo is still there and has a link; otherwise nothing is published.
+- Audit trail per attempt in `smm_publish_log.detail` (payload: total chosen, cover, items sent in order; each container;
+  status changes; media id or error), shown under **Steps** in Publishing History and logged as JSON in the function logs.
+
+**Reel renders.** The page waited forever when no worker ran (GitHub secrets not set, start refused, run failed).
+Now the start result is recorded; with no way to start a worker the render fails at once with the settings to add; a run that
+failed on GitHub is reported with its link; a job nobody takes in 10 minutes, or whose worker goes silent for 35 minutes,
+ends as Failed; **Stop** and **Render again** work; the worker reports progress (`worker/progress`); Settings has a
+**Reel render worker** card. Setup steps (including a PowerShell line for the secret): `docs/SOCIAL_INSTAGRAM.md`.
+
+Also fixed: publish attempts started in the same second could be listed in the wrong order.
+Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Deploy: run it, then
+`supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
+

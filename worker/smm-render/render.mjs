@@ -122,7 +122,8 @@ async function upload(url, file, type) {
  * Renders one job as the smm function describes it (worker/claim) into dir. Downloads with the given fetch-based helpers.
  * Returns { ok, log, out, cover, probe }.
  */
-export async function renderJob(job, dir, io = { download, upload }) {
+export async function renderJob(job, dir, io = { download, upload }, progress = async () => {}) {
+  await progress('DOWNLOADING', `${job.scenes.length} scenes`);
   const local = { scenes: [], end: { seconds: job.end && job.end.seconds }, logo: '', music: '', brand: job.brand || {} };
   for (const [i, s] of job.scenes.entries()) {
     const file = path.join(dir, `scene${i}` + (s.kind === 'VIDEO' ? '.mp4' : '.img'));
@@ -136,7 +137,8 @@ export async function renderJob(job, dir, io = { download, upload }) {
   if (job.end && job.end.text) { local.end.textFile = path.join(dir, 'end.txt'); await writeFile(local.end.textFile, wrap(job.end.text, 24)); }
   if (job.end && job.end.handle) { local.end.handleFile = path.join(dir, 'handle.txt'); await writeFile(local.end.handleFile, job.end.handle); }
   const out = path.join(dir, 'reel.mp4'), cover = path.join(dir, 'cover.jpg');
-  const { args } = buildArgs(local, out);
+  const { args, total } = buildArgs(local, out);
+  await progress('RENDERING', `${total.toFixed(1)} s`);
   const r = await run(FFMPEG, args);
   if (r.code !== 0) return { ok: false, log: 'FFmpeg failed:\n' + r.err.slice(-4000) };
   const p = await probe(out);
@@ -156,10 +158,19 @@ export function wrap(t, max) {
 }
 
 async function callSmm(body) {
-  const r = await fetch(process.env.SMM_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ workerSecret: process.env.SMM_WORKER_SECRET }, body)) });
+  let r;
+  try { r = await fetch(process.env.SMM_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ workerSecret: process.env.SMM_WORKER_SECRET }, body)) }); }
+  catch (e) { throw new Error(`smm ${body.action}: cannot reach SMM_URL (${(e && e.message) || e}). It must be https://<project>.supabase.co/functions/v1/smm`); }
   const j = await r.json().catch(() => ({}));
+  // v26bq: say which setting is wrong, so the GitHub Actions log explains a failed run
+  if (r.status === 401) throw new Error(`smm ${body.action}: HTTP 401 ${j.error || ''} The SMM_WORKER_SECRET given to the worker is not the smm function's SMM_WORKER_SECRET (or the function has none).`);
+  if (r.status === 404 && !j.error) throw new Error(`smm ${body.action}: HTTP 404. SMM_URL does not point at the smm function (https://<project>.supabase.co/functions/v1/smm), or the function is not deployed.`);
   if (!r.ok && r.status !== 204) throw new Error(`smm ${body.action}: HTTP ${r.status} ${j.error || ''}`);
   return j;
+}
+/** v26bq: tells the function what the worker is doing; false when the job was stopped or timed out (the worker then gives up on it). */
+async function report(jobId, stage, note) {
+  try { const r = await callSmm({ action: 'worker/progress', jobId, stage, note }); return r.running !== false; } catch (e) { console.log(`${jobId}: progress not sent (${e.message})`); return true; }
 }
 
 /** Claims and renders up to max jobs. Returns the number done. */
@@ -169,15 +180,20 @@ export async function work({ max = 1, loop = false } = {}) {
     const c = await callSmm({ action: 'worker/claim', worker: process.env.HOSTNAME || 'worker' });
     if (!c.job) { if (loop) { await new Promise((r) => setTimeout(r, 15000)); continue; } break; }
     const job = c.job, dir = await mkdtemp(path.join(process.env.SMM_TMP || tmpdir(), 'reel-'));
-    let res;
+    let res, stopped = false;
+    console.log(`${job.id}: claimed (${job.scenes.length} scenes)`);
+    const progress = async (stage, note) => { console.log(`${job.id}: ${stage} ${note || ''}`); if (!(await report(job.id, stage, note))) { stopped = true; throw new Error('Stopped in the app.'); } };
     try {
-      res = await renderJob(job, dir);
-      if (res.ok) { await upload(job.upload.videoUrl, res.out, 'video/mp4'); await upload(job.upload.coverUrl, res.cover, 'image/jpeg'); }
+      res = await renderJob(job, dir, { download, upload }, progress);
+      if (res.ok) { await progress('UPLOADING', ''); await upload(job.upload.videoUrl, res.out, 'video/mp4'); await upload(job.upload.coverUrl, res.cover, 'image/jpeg'); }
     } catch (e) { res = { ok: false, log: String((e && e.message) || e) }; }
     const size = res.ok ? (await stat(res.out)).size : 0;
-    await callSmm({ action: 'worker/finish', jobId: job.id, ok: !!res.ok, log: res.log, duration: res.probe ? res.probe.duration : 0, bytes: size });
+    if (!stopped) {
+      try { await callSmm({ action: 'worker/finish', jobId: job.id, ok: !!res.ok, log: res.log, duration: res.probe ? res.probe.duration : 0, bytes: size }); }
+      catch (e) { console.error(`${job.id}: could not report the result: ${e.message}`); }
+    }
     await rm(dir, { recursive: true, force: true });
-    console.log(`${job.id}: ${res.ok ? 'DONE' : 'FAILED'} ${res.log.split('\n')[0]}`);
+    console.log(`${job.id}: ${stopped ? 'STOPPED' : res.ok ? 'DONE' : 'FAILED'} ${String(res.log || '').split('\n')[0]}`);
     done++;
     if (!loop && done >= max) break;
   }

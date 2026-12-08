@@ -8,7 +8,7 @@
 //   player     nothing (group organizers and knockout recorders are players with a scoring job: nothing either)
 
 import { factSheet, factText, checkFacts } from './facts.js';
-import { sealToken, openToken, tokenKeyOk, IG_SCOPES } from './instagram.js';
+import { sealToken, openToken, tokenKeyOk, tokenKeyProblem, IG_SCOPES } from './instagram.js';
 
 export const ROLE = { ORG: 'ORG', ADMIN: 'ADMIN', PUBLIC: 'PUBLIC', WORKER: 'WORKER', CRON: 'CRON' };      // v26bm CRON: the schedule (SMM_CRON_SECRET), no user      // WORKER: the Reel render worker (SMM_WORKER_SECRET), no user
 
@@ -45,6 +45,8 @@ export const PERMISSIONS = {
   'posts/generate': ROLE.ORG,
   'reel/storyboard': ROLE.ORG,
   'reel/render': ROLE.ORG,
+  'reel/cancel': ROLE.ORG,              // v26bq: stop a render that is stuck, so it can be tried again
+  'worker/health': ROLE.ORG,            // v26bq: is a render worker set up and alive
   'music/list': ROLE.ORG,
   'music/uploadUrl': ROLE.ADMIN,
   'music/register': ROLE.ADMIN,
@@ -81,6 +83,7 @@ export const PERMISSIONS = {
   'cron/tick': ROLE.CRON,
   'worker/claim': ROLE.WORKER,
   'worker/finish': ROLE.WORKER,
+  'worker/progress': ROLE.WORKER,       // v26bq: the worker reports what it is doing (and that it is alive)
 };
 
 /** Campaign kinds: what the campaign is about and which existing record it links to. */
@@ -104,7 +107,11 @@ export const BUCKET = 'social-media';
 export const FORMATS = ['POST', 'CAROUSEL', 'STORY', 'REEL'];
 export const TONES = { FRIENDLY: 'warm and friendly', HYPE: 'energetic and exciting', FORMAL: 'clear and professional' };
 
-export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiPerHour = 40, signSeconds = 3600, workerSecret = '', startWorker = null, instagram = null, tokenKey = '', cronSecret = '', appUrl = '', publishSignSeconds = 6 * 3600 }) {
+export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiPerHour = 40, signSeconds = 3600, workerSecret = '', startWorker = null, instagram = null, tokenKey = '', cronSecret = '', appUrl = '', publishSignSeconds = 6 * 3600,
+  workerSetup = null, workerRun = null, log: logLine = null }) {
+  // v26bq: workerSetup = { via: 'GITHUB' | 'WEBHOOK' | '', problem }: how a queued Reel starts a worker (index.ts reads the secrets).
+  //        workerRun(sinceIso) = the latest GitHub Actions run of the render workflow since then: { status, conclusion, url } or null.
+  //        log(line): one JSON line per audit step, for the function logs (Supabase > Edge Functions > smm > Logs).
   const must = ({ data, error }) => { if (error) throw new Error(error.message || String(error)); return data; };
   const reply = (status, body) => ({ status, body });
   const ok = (o) => reply(200, Object.assign({ ok: true }, o || {}));
@@ -112,6 +119,11 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
   const forbidden = (why) => reply(403, { ok: false, error: why || 'You do not have access to the Social Media Manager.', forbidden: true });
   const invalid = (why) => reply(422, { ok: false, error: why });
   const newId = (prefix) => prefix + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+  /** v26bq: one audit line for the function logs. Never a link, a token or a secret: ids, counts, states and errors only. */
+  const audit = (scope, id, step, info) => {
+    if (!logLine) return;
+    try { logLine(JSON.stringify(Object.assign({ smm: scope, id, step, at: new Date().toISOString() }, info || {}))); } catch (_e) { /* logging never stops the work */ }
+  };
 
   /** Who is asking: Supabase Auth proves the user, players.role says what they are. Read fresh on every call, like the api function. */
   async function whoIs(token) {
@@ -372,6 +384,61 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     const issues = checkFacts(text, sh, await knownNames()).map((i) => Object.assign({ by: 'check' }, i));
     return { issues, blocked: issues.length > 0 };
   }
+  // ------------------------------------------------------------ v26bq: render jobs: audit trail, worker health, time limits
+  // QUEUED -> RUNNING (a worker claimed it) -> DONE | FAILED. A job no worker takes within QUEUE_TIMEOUT_MIN, or whose worker stops
+  // reporting for RUN_SILENT_MIN, ends as FAILED with the reason, so the page stops waiting and the Reel can be rendered again.
+  const QUEUE_TIMEOUT_MIN = 10, RUN_SILENT_MIN = 35, WORKER_ALIVE_MIN = 30;
+  const setupOf = () => workerSetup || { via: startWorker ? 'CUSTOM' : '', problem: '' };
+  const SETUP_DOC = 'The steps are in docs/SOCIAL_INSTAGRAM.md, "Reel render worker".';
+  function workerHint(via) {
+    if (via === 'GITHUB') return 'Open GitHub > Actions > "SMM Reel render" to see whether the run failed, and check the repository secrets SMM_URL (the smm function address) and SMM_WORKER_SECRET (the same value as the smm function secret).';
+    if (via === 'WEBHOOK') return 'Check the job that SMM_WORKER_WEBHOOK starts, and that it has SMM_URL and SMM_WORKER_SECRET.';
+    return 'No worker starts automatically: add the smm function secrets SMM_GITHUB_TOKEN and SMM_GITHUB_REPO (or run the "SMM Reel render" workflow by hand). ' + SETUP_DOC;
+  }
+  async function workerSeen(name) {
+    try { must(await db.from('smm_settings').upsert({ id: 'worker', value: JSON.stringify({ lastSeen: new Date().toISOString(), name: String(name || 'worker').slice(0, 80) }), updated_at: new Date().toISOString(), updated_by: 'worker' }, { onConflict: 'id' })); } catch (_e) { /* health only */ }
+  }
+  /** Is Reel rendering set up, and has a worker been in touch lately? Shown on Reel Studio and Settings. Never shows a secret. */
+  async function workerState() {
+    const w = await readSetting('worker'), setup = setupOf(), seen = w.lastSeen ? Date.parse(w.lastSeen) : 0;
+    const alive = !!seen && Date.now() - seen < WORKER_ALIVE_MIN * 60000, missing = [];
+    if (!workerSecret) missing.push('SMM_WORKER_SECRET (smm function secret)');
+    if (!setup.via) missing.push('SMM_GITHUB_TOKEN and SMM_GITHUB_REPO (smm function secrets), or SMM_WORKER_WEBHOOK');
+    const ready = !!workerSecret && ((!!setup.via && !setup.problem) || alive);
+    return { ready, secretSet: !!workerSecret, via: setup.via || '', problem: setup.problem || '', alive, lastSeen: w.lastSeen || null, lastWorker: w.name || '', missing,
+      message: ready ? '' : !workerSecret ? 'Reels cannot be rendered: the smm function has no SMM_WORKER_SECRET. ' + SETUP_DOC
+        : setup.problem ? 'The render worker start is set up wrongly: ' + setup.problem + ' ' + SETUP_DOC : 'No render worker is set up. ' + workerHint('') };
+  }
+  /** Adds a step to the job's audit trail (smm_render_jobs.events) and the function logs, with optional column changes. */
+  async function jobEvent(j, step, info, set) {
+    const ev = J(j.events, []); ev.push(Object.assign({ at: new Date().toISOString(), step }, info || {}));
+    const upd = Object.assign({ events: JSON.stringify(ev.slice(-60)) }, set || {});
+    Object.assign(j, upd);
+    must(await db.from('smm_render_jobs').update(upd).eq('id', j.id));
+    audit('render', j.id, step, Object.assign({ postId: j.post_id, status: j.status }, info || {}));
+    return j;
+  }
+  const jobFail = (j, why, info) => jobEvent(j, 'FAILED', Object.assign({ reason: String(why).slice(0, 600) }, info || {}), { status: 'FAILED', log: String(why).slice(0, 8000), stage: '', finished_at: new Date().toISOString() });
+  /** Ends a job that no worker will finish. Safe to call on every page check. */
+  async function sweepJob(j) {
+    if (!j || (j.status !== 'QUEUED' && j.status !== 'RUNNING')) return j;
+    const now = Date.now();
+    if (j.status === 'QUEUED') {
+      const age = now - Date.parse(j.created_at);
+      if (workerRun && j.started_via === 'GITHUB' && age > 60000) {
+        let r = null;
+        try { r = await workerRun(j.created_at); } catch (_e) { r = null; }
+        if (r && r.status === 'completed' && r.conclusion !== 'success') return jobFail(j, `The GitHub Actions render run ended with "${r.conclusion}" before it took this Reel. Open it to see why: ${r.url} . Usually the repository secrets SMM_URL or SMM_WORKER_SECRET are missing or wrong.`, { run: r.url, conclusion: r.conclusion });
+        if (r && r.status === 'completed') return jobFail(j, `The GitHub Actions render run finished without taking this Reel (${r.url}). Check that the repository secret SMM_URL is this project's smm function address and SMM_WORKER_SECRET matches the function secret.`, { run: r.url, conclusion: r.conclusion });
+      }
+      if (age > QUEUE_TIMEOUT_MIN * 60000) return jobFail(j, `No render worker picked this Reel up within ${QUEUE_TIMEOUT_MIN} minutes. ` + workerHint(j.started_via));
+    } else if (now - Date.parse(j.heartbeat_at || j.claimed_at || j.created_at) > RUN_SILENT_MIN * 60000) {
+      return jobFail(j, `The render worker stopped reporting for ${RUN_SILENT_MIN} minutes (it may have crashed or hit its time limit). Render the Reel again.`);
+    }
+    return j;
+  }
+  const presentJob = (j) => ({ id: j.id, status: j.status, log: j.status === 'FAILED' ? String(j.log || '').slice(0, 800) : '', duration: j.duration, createdAt: j.created_at, finishedAt: j.finished_at,
+    claimedAt: j.claimed_at || null, attempts: j.attempts, stage: j.stage || '', startedVia: j.started_via || '', worker: j.worker || '', events: J(j.events, []).slice(-20) });
   async function presentPost(p, full) {
     const sb = J(p.storyboard, null), items = J(p.items, []);
     const out = { id: p.id, campaignId: p.campaign_id, kind: p.kind, title: p.title, caption: p.caption, hashtags: cleanHashtags(p.hashtags), altText: p.alt_text,
@@ -386,7 +453,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     const paths = [p.video_path, p.video_cover_path, p.image_path].filter(Boolean), signed = paths.length && storage ? await storage.signUrls(BUCKET, paths, signSeconds) : {};
     out.imageUrl = signed[p.image_path] || ''; out.videoUrl = signed[p.video_path] || ''; out.videoCoverUrl = signed[p.video_cover_path] || '';
     out.job = null;
-    if (p.render_job_id) { const j = must(await db.from('smm_render_jobs').select('id,status,log,attempts,created_at,finished_at,duration').eq('id', p.render_job_id).maybeSingle()); if (j) out.job = { id: j.id, status: j.status, log: j.status === 'FAILED' ? String(j.log || '').slice(0, 600) : '', duration: j.duration, createdAt: j.created_at, finishedAt: j.finished_at }; }
+    if (p.render_job_id) { const j = await sweepJob(must(await db.from('smm_render_jobs').select('*').eq('id', p.render_job_id).maybeSingle())); if (j) out.job = presentJob(j); }      // v26bq: a stuck job ends here
     return out;
   }
   async function savePost(p, set, who, c) {
@@ -396,7 +463,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     next.content_hash = await contentHash(next);
     const lost = REVIEWED.indexOf(p.status) >= 0 && next.content_hash !== p.content_hash;      // v26bl: a change after submission or approval cancels it
     if (lost) next.status = 'DRAFT';
-    const cols = ['title', 'caption', 'hashtags', 'alt_text', 'items', 'cover_id', 'storyboard', 'music_id', 'image_path', 'video_path', 'video_cover_path', 'rendered_hash', 'render_job_id', 'issues', 'blocked', 'status', 'content_hash', 'updated_by', 'updated_at'];
+    const cols = ['kind', 'title', 'caption', 'hashtags', 'alt_text', 'items', 'cover_id', 'storyboard', 'music_id', 'image_path', 'video_path', 'video_cover_path', 'rendered_hash', 'render_job_id', 'issues', 'blocked', 'status', 'content_hash', 'updated_by', 'updated_at'];
     must(await db.from('smm_posts').update(Object.fromEntries(cols.map((k) => [k, next[k]]))).eq('id', p.id));
     if (lost) await invalidate(next, who, p.status === 'APPROVED' ? 'Changed after it was approved.' : 'Changed while it was waiting for approval.');
     return next;
@@ -439,6 +506,8 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     if (p.kind !== 'STORY' && !String(p.caption || '').trim()) out.push('Write a caption.');
     if (p.kind === 'POST' && items.length !== 1) out.push('Choose the photo.');
     if (p.kind === 'CAROUSEL' && (items.length < 2 || items.length > 10)) out.push('A carousel needs 2 to 10 photos or videos.');
+    // v26bq: Instagram always shows a carousel's first photo or video as its cover; it has no separate cover setting.
+    if (p.kind === 'CAROUSEL' && items.length && p.cover_id && items[0] !== p.cover_id) out.push('Instagram shows the first photo of a carousel as its cover. Open the draft, press Cover on the photo you want (it moves to the front) and save.');
     if (p.kind === 'POST' || p.kind === 'CAROUSEL') {
       const A = new Map((await campaignAssets(p.campaign_id)).map((a) => [a.id, a]));
       if (items.some((id) => !A.has(id))) out.push('A chosen photo or video is no longer in the campaign.');
@@ -604,7 +673,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
   const frozen = (p) => p.status === 'PUBLISHING' ? conflict('This post is being published to Instagram. Wait until it is done.')
     : p.status === 'PUBLISHED' ? conflict('This post is already on Instagram. Make a new draft to post something else.') : null;
   const igReady = () => !!(instagram && instagram.configured && tokenKeyOk(tokenKey));
-  const igMissing = () => (instagram ? instagram.missing : ['SMM_META_APP_ID', 'SMM_META_APP_SECRET', 'SMM_IG_REDIRECT_URI']).concat(tokenKeyOk(tokenKey) ? [] : ['SMM_TOKEN_KEY']);
+  const igMissing = () => (instagram ? instagram.missing : ['SMM_META_APP_ID', 'SMM_META_APP_SECRET', 'SMM_IG_REDIRECT_URI']).concat(tokenKeyOk(tokenKey) ? [] : [tokenKeyProblem(tokenKey) === 'short' ? 'SMM_TOKEN_KEY (it is set but too short: use at least 32 characters, e.g. the output of openssl rand -base64 32)' : 'SMM_TOKEN_KEY']);
   async function igAccount() { return must(await db.from('smm_instagram_account').select('*').eq('id', 'main').maybeSingle()); }
   async function igSave(set) { must(await db.from('smm_instagram_account').upsert(Object.assign({ id: 'main', updated_at: new Date().toISOString() }, set), { onConflict: 'id' })); }
   /** The live account with its token, or { stop } when publishing cannot use it. Marks an expired token. */
@@ -640,9 +709,35 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     const signed = paths.length ? await storage.signUrls(BUCKET, paths, publishSignSeconds) : {};
     return { assets: assets.map((a) => ({ id: a.id, kind: a.kind, url: a.source === 'UPLOAD' ? signed[a.path] || '' : a.url })), video: signed[p.video_path] || '', cover: signed[p.video_cover_path] || '', image: signed[p.image_path] || '' };
   }
+  /** v26bq: what will go to Instagram, checked before anything is sent. Every chosen photo or video must have a link Meta can fetch. */
+  async function publishPlan(p) {
+    const u = await publicUrls(p), items = J(p.items, []), problems = [], have = new Map(u.assets.map((x) => [x.id, x]));
+    if (p.kind === 'POST' || p.kind === 'CAROUSEL') {
+      const lost = items.filter((id) => !have.has(id)), unsigned = u.assets.filter((x) => !x.url).map((x) => x.id);
+      if (!items.length) problems.push('No photo is chosen.');
+      if (lost.length) problems.push(`${lost.length} of the ${items.length} chosen photos or videos are no longer in the campaign (${lost.join(', ')}). Nothing was published.`);
+      if (unsigned.length) problems.push(`No link could be made for ${unsigned.length} of the ${items.length} photos or videos (${unsigned.join(', ')}). Check the files are still in storage. Nothing was published.`);
+      if (p.kind === 'POST' && items.length > 1) problems.push('A photo post publishes one photo. Turn it into a carousel to publish several.');
+      if (p.kind === 'CAROUSEL' && (items.length < 2 || items.length > 10)) problems.push('A carousel needs 2 to 10 photos or videos.');
+    }
+    if (p.kind === 'REEL' && (!u.video || !u.cover)) problems.push('The rendered video or its cover picture is missing from storage. Render the Reel again.');
+    if (p.kind === 'STORY' && !u.image) problems.push('The story picture is missing from storage. Make it again.');
+    const summary = { kind: p.kind, totalChosen: items.length, cover: p.cover_id || '', coverPosition: items.indexOf(p.cover_id) + 1,
+      included: u.assets.filter((x) => x.url).map((x, i) => ({ n: i + 1, id: x.id, kind: x.kind, cover: x.id === p.cover_id })),
+      video: p.kind === 'REEL' ? !!u.video : undefined, image: p.kind === 'STORY' ? !!u.image : undefined };
+    return { u, problems, summary };
+  }
+  /** v26bq: adds one step to the attempt's audit trail (smm_publish_log.detail) and to the function logs. */
+  async function logStep(log, step, info) {
+    const d = J(log.detail, []); d.push(Object.assign({ at: new Date().toISOString(), step }, info || {}));
+    log.detail = JSON.stringify(d.slice(-80));
+    must(await db.from('smm_publish_log').update({ detail: log.detail }).eq('id', log.id));
+    audit('publish', log.id, step, Object.assign({ postId: log.post_id, kind: log.kind }, info || {}));
+  }
   async function logRow(id) { return must(await db.from('smm_publish_log').select('*').eq('id', id).maybeSingle()); }
   async function logSet(log, set) { Object.assign(log, set); must(await db.from('smm_publish_log').update(set).eq('id', log.id)); return log; }
   async function publishFail(log, why) {
+    await logStep(log, 'FAILED', { error: String(why).slice(0, 600) });
     await logSet(log, { status: 'FAILED', error: String(why).slice(0, 600), finished_at: new Date().toISOString() });
     must(await db.from('smm_posts').update({ status: 'FAILED', updated_at: new Date().toISOString() }).eq('id', log.post_id).eq('status', 'PUBLISHING'));
     return log;
@@ -655,35 +750,46 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     const { a, token } = live, tooOld = Date.now() - new Date(log.started_at).getTime() > PUBLISH_TIMEOUT_MIN * 60000;
     try {
       if (!log.container_id) {      // a carousel: its items first
-        const kids = J(log.children, []), st = [];
+        const kids = J(log.children, []), st = [], p = await postRow(log.post_id), want = J(p && p.items, []).length;
+        // v26bq: every photo of the carousel must be there, in order, before the carousel itself is made
+        if (!kids.length || kids.length !== want) return publishFail(log, `The carousel has ${kids.length} of its ${want} photos or videos. Nothing was published; try again.`);
         for (const k of kids) st.push((await instagram.status(token, k)).code);
-        if (st.some((c) => c === 'ERROR' || c === 'EXPIRED')) return publishFail(log, 'Instagram could not process a photo or video of the carousel. Check its format and try again.');
+        const was = (J(log.detail, []).filter((x) => x.step === 'ITEMS_STATUS').pop() || {}).codes;
+        if (JSON.stringify(was) !== JSON.stringify(st)) await logStep(log, 'ITEMS_STATUS', { codes: st });
+        if (st.some((c) => c === 'ERROR' || c === 'EXPIRED')) return publishFail(log, `Instagram could not process photo or video ${st.findIndex((c) => c === 'ERROR' || c === 'EXPIRED') + 1} of the carousel. Check its format and try again.`);
         if (!st.every((c) => c === 'FINISHED')) return tooOld ? publishFail(log, 'Instagram took too long to process the carousel.') : logSet(log, { status: 'PROCESSING' });
-        const p = await postRow(log.post_id);
-        await logSet(log, { container_id: await instagram.createContainer(token, a.ig_user_id, { media_type: 'CAROUSEL', children: kids.join(','), caption: captionOf(p) }), status: 'PROCESSING' });
+        const parent = await instagram.createContainer(token, a.ig_user_id, { media_type: 'CAROUSEL', children: kids.join(','), caption: captionOf(p) });
+        await logStep(log, 'CAROUSEL_CONTAINER', { container: parent, children: kids.length, childOrder: kids });
+        await logSet(log, { container_id: parent, status: 'PROCESSING' });
       }
       const s = await instagram.status(token, log.container_id);
+      const was = (J(log.detail, []).filter((x) => x.step === 'STATUS').pop() || {}).code;
+      if (was !== s.code) await logStep(log, 'STATUS', { container: log.container_id, code: s.code, detail: s.detail || undefined });
       if (s.code === 'ERROR' || s.code === 'EXPIRED') return publishFail(log, 'Instagram could not process it' + (s.detail ? ': ' + s.detail : '.'));
       if (s.code !== 'FINISHED') return tooOld ? publishFail(log, 'Instagram took too long to process it.') : logSet(log, { status: 'PROCESSING' });
       const mediaId = await instagram.publish(token, a.ig_user_id, log.container_id);
       let link = '';
       try { link = await instagram.permalink(token, mediaId); } catch (_e) { link = ''; }
       const at = new Date().toISOString();
+      await logStep(log, 'PUBLISHED', { mediaId, permalink: link || undefined, response: { id: mediaId } });
       await logSet(log, { status: 'PUBLISHED', ig_media_id: mediaId, permalink: link, finished_at: at, error: '' });
       must(await db.from('smm_posts').update({ status: 'PUBLISHED', ig_media_id: mediaId, permalink: link, published_at: at, updated_at: at }).eq('id', log.post_id));
       return log;
     } catch (e) {
       if (e && e.tokenProblem) await igSave({ status: 'EXPIRED', last_error: igText(e) });
-      if (e && e.network && !tooOld) return logSet(log, { status: 'PROCESSING', error: igText(e) });      // try again on the next check
+      if (e && e.network && !tooOld) { await logStep(log, 'NETWORK_RETRY', { error: igText(e) }); return logSet(log, { status: 'PROCESSING', error: igText(e) }); }      // try again on the next check
       return publishFail(log, igText(e));
     }
   }
   async function presentLogs(rows) {
     const N = await namesOf(rows.map((l) => l.by_id)), P = new Map(must(await db.from('smm_posts').select('id,title,kind,campaign_id')).map((p) => [p.id, p]));
     return rows.map((l) => ({ id: l.id, postId: l.post_id, postTitle: (P.get(l.post_id) || {}).title || '', kind: l.kind, status: l.status, permalink: l.permalink, error: l.error,
-      by: N.get(l.by_id) || '', startedAt: l.started_at, finishedAt: l.finished_at, contentHash: l.content_hash }));
+      by: N.get(l.by_id) || '', startedAt: l.started_at, finishedAt: l.finished_at, contentHash: l.content_hash, detail: J(l.detail, []) }));
   }
-  async function lastLog(postId) { return must(await db.from('smm_publish_log').select('*').eq('post_id', postId)).sort((a, b) => (String(a.started_at) < String(b.started_at) ? 1 : -1))[0] || null; }
+  // v26bq: newest first; two attempts started in the same millisecond are ordered by when they finished (still running counts as newest)
+  const tms = (v, d) => (v ? new Date(v).getTime() : d);      // timestamps come back as strings (supabase-js) or Dates: compare the time, not the text
+  const byNewestLog = (a, b) => (tms(b.started_at, 0) - tms(a.started_at, 0)) || (tms(b.finished_at, Infinity) - tms(a.finished_at, Infinity) || 0);
+  async function lastLog(postId) { return must(await db.from('smm_publish_log').select('*').eq('post_id', postId)).sort(byNewestLog)[0] || null; }
 
   /** Meta sends the admin's browser back here after Instagram sign-in (GET on the function). Returns where to send the browser next. */
   async function oauthCallback({ code, state, error }) {
@@ -1020,19 +1126,31 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       if ('hashtags' in f) { const h = cleanHashtags(f.hashtags); if (h.length > 30) return invalid('Instagram allows up to 30 hashtags.'); set.hashtags = h.join(','); }
       if ('altText' in f) { const t = String(f.altText || '').trim(); if (t.length > 300) return invalid('Keep the alt text under 300 characters.'); set.alt_text = t; }
       const assets = await campaignAssets(p.campaign_id), A = new Map(assets.map((a) => [a.id, a]));
-      if ('items' in f && (p.kind === 'POST' || p.kind === 'CAROUSEL')) {
-        const ids = [...new Set((Array.isArray(f.items) ? f.items : []).map(String))];
+      // v26bq: a photo post can become a carousel and back (a carousel with one photo), keeping what was chosen
+      let kind = p.kind;
+      if ('kind' in f && String(f.kind) !== p.kind) {
+        kind = String(f.kind);
+        if (['POST', 'CAROUSEL'].indexOf(p.kind) < 0 || ['POST', 'CAROUSEL'].indexOf(kind) < 0) return invalid('Only a photo post and a carousel can be switched.');
+        set.kind = kind;
+        if (!('items' in f)) f.items = J(p.items, []);
+      }
+      if ('items' in f && (kind === 'POST' || kind === 'CAROUSEL')) {
+        let ids = [...new Set((Array.isArray(f.items) ? f.items : []).map(String))];
         if (ids.some((id) => !A.has(id))) return invalid('Only photos and videos of this campaign can be used.');
-        if (p.kind === 'POST' && ids.length > 1) return invalid('A photo post has one photo. Use a carousel for more.');
-        if (p.kind === 'POST' && ids.some((id) => A.get(id).kind !== 'PHOTO')) return invalid('A photo post needs a photo. Use a Reel for video.');
-        if (p.kind === 'CAROUSEL' && ids.length > 10) return invalid('A carousel holds up to 10 photos or videos.');
-        set.items = JSON.stringify(ids);
+        if (kind === 'POST' && ids.length > 1) return invalid('A photo post has one photo. Use a carousel for more.');
+        if (kind === 'POST' && ids.some((id) => A.get(id).kind !== 'PHOTO')) return invalid('A photo post needs a photo. Use a Reel for video.');
+        if (kind === 'CAROUSEL' && ids.length > 10) return invalid('A carousel holds up to 10 photos or videos.');
         const cover = 'coverId' in f ? String(f.coverId || '') : p.cover_id;
+        // v26bq: Instagram shows a carousel's first item as its cover, so the chosen cover goes first; the rest keep their order
+        if (kind === 'CAROUSEL' && ids.indexOf(cover) > 0) ids = [cover].concat(ids.filter((id) => id !== cover));
+        set.items = JSON.stringify(ids);
         set.cover_id = ids.indexOf(cover) >= 0 ? cover : ids[0] || '';
       } else if ('coverId' in f) {
         const cov = String(f.coverId || '');
         if (cov && !A.has(cov)) return invalid('Choose a cover from this campaign.');
         set.cover_id = cov;
+        const ids = J(p.items, []);
+        if (kind === 'CAROUSEL' && ids.indexOf(cov) > 0) set.items = JSON.stringify([cov].concat(ids.filter((id) => id !== cov)));      // v26bq: the cover goes first
       }
       if ('story' in f && p.kind === 'STORY') {
         const chk = checkStory(f.story, assets);
@@ -1108,16 +1226,36 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       const chk = checkStoryboard(sb0, assets, await musicRows());
       if (chk.error) return invalid(chk.error);
       if (p.blocked) return invalid('Fix the fact-check findings in the storyboard text first.');
-      const busy = must(await db.from('smm_render_jobs').select('id,status').eq('post_id', p.id)).some((j) => j.status === 'QUEUED' || j.status === 'RUNNING');
-      if (busy) return reply(409, { ok: false, error: 'This Reel is already being rendered.' });
+      const open = [];
+      for (const j of must(await db.from('smm_render_jobs').select('*').eq('post_id', p.id))) if ((await sweepJob(j)).status === 'QUEUED' || j.status === 'RUNNING') open.push(j);      // v26bq: stuck jobs end first
+      if (open.length) return reply(409, { ok: false, error: 'This Reel is already being rendered. If it seems stuck, press Stop and render again.' });
+      const ws = await workerState();
+      if (!workerSecret) return reply(503, { ok: false, error: ws.message, worker: ws });      // v26bq: no worker could ever take it
       const at = new Date().toISOString(), hash = await sha256(JSON.stringify(sb0));
-      const job = { id: newId('job_'), post_id: p.id, status: 'QUEUED', spec: JSON.stringify(chk.sb), spec_hash: hash, attempts: 0, worker: '', log: '', video_path: '', cover_path: '', duration: 0, bytes: 0, created_by: who.userId, created_at: at };
+      const job = { id: newId('job_'), post_id: p.id, status: 'QUEUED', spec: JSON.stringify(chk.sb), spec_hash: hash, attempts: 0, worker: '', log: '', video_path: '', cover_path: '', duration: 0, bytes: 0, created_by: who.userId, created_at: at, events: '[]', started_via: '', stage: '' };
       must(await db.from('smm_render_jobs').insert(job));
       must(await db.from('smm_posts').update({ render_job_id: job.id, updated_by: who.userId, updated_at: at }).eq('id', p.id));
-      let started = false;
-      if (startWorker) { try { started = !!(await startWorker(job.id)); } catch (_e) { started = false; } }
-      return ok({ job: { id: job.id, status: 'QUEUED' }, started });
+      await jobEvent(job, 'QUEUED', { by: who.userId, scenes: chk.sb.scenes.length, seconds: chk.sb.total });
+      // v26bq: start a worker and record how (or why not). startWorker returns true/false or { ok, via, error }.
+      let start = { ok: false, via: ws.via, error: '' };
+      if (startWorker && ws.via !== '') {
+        try { const r = await startWorker(job.id); start = r && typeof r === 'object' ? { ok: !!r.ok, via: r.via || ws.via, error: String(r.error || '') } : { ok: !!r, via: ws.via, error: r ? '' : 'The worker start was refused.' }; }
+        catch (e) { start = { ok: false, via: ws.via, error: String((e && e.message) || e).slice(0, 300) }; }
+      } else start.error = 'No automatic worker start is set up.';
+      await jobEvent(job, start.ok ? 'WORKER_STARTED' : 'WORKER_NOT_STARTED', { via: start.via || 'NONE', error: start.error || undefined, workerSeen: ws.lastSeen || undefined }, { started_via: start.ok ? start.via || 'CUSTOM' : '' });
+      if (!start.ok && !ws.alive) await jobFail(job, 'No render worker could be started, so this Reel cannot be rendered yet. ' + (start.error ? start.error + ' ' : '') + workerHint(start.ok ? start.via : ws.problem ? ws.via : ''));
+      return ok({ job: presentJob(job), started: start.ok, worker: ws });
     },
+    'reel/cancel': async (req, who) => {      // v26bq: stop a render that is waiting or stuck, so it can be rendered again
+      const p = await postRow(req.id);
+      if (!p || p.kind !== 'REEL') return noPost();
+      const j = p.render_job_id ? must(await db.from('smm_render_jobs').select('*').eq('id', p.render_job_id).maybeSingle()) : null;
+      if (!j || (j.status !== 'QUEUED' && j.status !== 'RUNNING')) return conflict('Nothing is being rendered for this Reel.');
+      const N = await namesOf([who.userId]);
+      await jobFail(j, `Stopped by ${N.get(who.userId) || 'an organizer'} while it was ${j.status === 'QUEUED' ? 'waiting for the render worker' : 'rendering'}.`, { by: who.userId });
+      return ok({ post: await presentPost(p, true) });
+    },
+    'worker/health': async () => ok({ worker: await workerState() }),
 
     // ---- v26bk: Stories and Highlights. The browser draws the 1080x1920 picture; the server checks its size, type and words.
     'stories/suggest': async (req) => {
@@ -1393,22 +1531,30 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       } catch (_e) { /* the limit check is a courtesy: Instagram refuses on its side anyway */ }
       const appr = (await approvalsOf(p.id)).pop(), at = new Date().toISOString();
       must(await db.from('smm_posts').update({ status: 'PUBLISHING', updated_by: who.userId, updated_at: at }).eq('id', p.id));      // the database checks the approval again here
-      const log = { id: newId('pub_'), post_id: p.id, approval_id: appr.id, content_hash: p.content_hash, kind: p.kind, status: 'STARTED', children: '[]', container_id: '', ig_media_id: '', permalink: '', error: '', by_id: who.userId, started_at: at };
+      const log = { id: newId('pub_'), post_id: p.id, approval_id: appr.id, content_hash: p.content_hash, kind: p.kind, status: 'STARTED', children: '[]', container_id: '', ig_media_id: '', permalink: '', error: '', by_id: who.userId, started_at: at, detail: '[]' };
       must(await db.from('smm_publish_log').insert(log));
       try {
-        const u = await publicUrls(p), ig = a.ig_user_id;
+        const plan = await publishPlan(p), u = plan.u, ig = a.ig_user_id;
+        await logStep(log, 'PAYLOAD', plan.summary);      // v26bq: how many were chosen, which is the cover, what is sent and in which order
+        if (plan.problems.length) { await publishFail(log, plan.problems.join(' ')); return ok({ publish: (await presentLogs([await logRow(log.id)]))[0], post: await presentPost(await postRow(p.id), true) }); }
         if (p.kind === 'POST') {
           const ph = u.assets[0];
           log.container_id = await instagram.createContainer(token, ig, { image_url: ph.url, caption: captionOf(p), alt_text: p.alt_text || '' });
+          await logStep(log, 'CONTAINER', { n: 1, assetId: ph.id, container: log.container_id });
         } else if (p.kind === 'CAROUSEL') {
           const kids = [];
-          for (const x of u.assets) kids.push(await instagram.createContainer(token, ig, x.kind === 'VIDEO' ? { media_type: 'VIDEO', video_url: x.url, is_carousel_item: 'true' } : { image_url: x.url, is_carousel_item: 'true' }));
+          for (const [i, x] of u.assets.entries()) {      // in the order of the Post Studio: Instagram keeps the order of children
+            kids.push(await instagram.createContainer(token, ig, x.kind === 'VIDEO' ? { media_type: 'VIDEO', video_url: x.url, is_carousel_item: 'true' } : { image_url: x.url, is_carousel_item: 'true' }));
+            await logStep(log, 'CONTAINER', { n: i + 1, of: u.assets.length, assetId: x.id, kind: x.kind, cover: x.id === p.cover_id, container: kids[i] });
+          }
+          if (kids.length !== J(p.items, []).length) throw new Error(`Only ${kids.length} of ${J(p.items, []).length} carousel items were sent to Instagram. Nothing was published.`);
           log.children = JSON.stringify(kids);
         } else if (p.kind === 'REEL') {
           log.container_id = await instagram.createContainer(token, ig, { media_type: 'REELS', video_url: u.video, cover_url: u.cover, caption: captionOf(p), share_to_feed: 'true' });
         } else if (p.kind === 'STORY') {
           log.container_id = await instagram.createContainer(token, ig, { media_type: 'STORIES', image_url: u.image });
         }
+        if (p.kind === 'REEL' || p.kind === 'STORY') await logStep(log, 'CONTAINER', { n: 1, container: log.container_id });
         await logSet(log, { children: log.children, container_id: log.container_id, status: 'PROCESSING' });
         await advance(log);
       } catch (e) {
@@ -1428,11 +1574,12 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     'publish/history': async (req) => {
       let rows = must(await db.from('smm_publish_log').select('*'));
       if (req.postId) rows = rows.filter((l) => l.post_id === String(req.postId));
-      rows = rows.sort((a, b) => (String(a.started_at) < String(b.started_at) ? 1 : -1)).slice(0, 100);
+      rows = rows.sort(byNewestLog).slice(0, 100);
       return ok({ items: await presentLogs(rows), instagram: presentAccount(await igAccount()) });
     },
     'cron/tick': async () => {
-      const out = { advanced: 0, refreshed: false, expired: 0 };
+      const out = { advanced: 0, refreshed: false, expired: 0, rendersEnded: 0 };
+      for (const j of must(await db.from('smm_render_jobs').select('*')).filter((x) => x.status === 'QUEUED' || x.status === 'RUNNING')) { if ((await sweepJob(j)).status === 'FAILED') out.rendersEnded++; }      // v26bq
       for (const l of must(await db.from('smm_publish_log').select('*')).filter((x) => x.status === 'STARTED' || x.status === 'PROCESSING')) { await advance(l); out.advanced++; }
       const a = await igAccount();
       if (a && a.status === 'CONNECTED' && igReady() && a.token_expires_at) {
@@ -1448,14 +1595,17 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
     },
     'worker/claim': async (req) => {
       if (!storage) return noStorage();
+      await workerSeen(req.worker);      // v26bq: the worker is alive
       const now = Date.now(), jobs = must(await db.from('smm_render_jobs').select('*'))
-        .filter((j) => j.status === 'QUEUED' || (j.status === 'RUNNING' && j.claimed_at && now - new Date(j.claimed_at).getTime() > 20 * 60 * 1000))
+        .filter((j) => j.status === 'QUEUED' || (j.status === 'RUNNING' && j.claimed_at && now - new Date(j.heartbeat_at || j.claimed_at).getTime() > 20 * 60 * 1000))
         .sort((a, b) => (String(a.created_at) < String(b.created_at) ? -1 : 1));
       for (const j of jobs) {
-        if (j.attempts >= 3) { must(await db.from('smm_render_jobs').update({ status: 'FAILED', log: (j.log ? j.log + '\n' : '') + 'Gave up after 3 attempts.', finished_at: new Date().toISOString() }).eq('id', j.id)); continue; }
+        if (j.attempts >= 3) { await jobFail(j, (j.log ? j.log + '\n' : '') + 'Gave up after 3 attempts: the worker stopped each time without reporting back.'); continue; }
         const p = await postRow(j.post_id);
         if (!p) continue;
-        must(await db.from('smm_render_jobs').update({ status: 'RUNNING', attempts: j.attempts + 1, claimed_at: new Date().toISOString(), worker: String(req.worker || '').slice(0, 80) }).eq('id', j.id));
+        const claimedAt = new Date().toISOString();
+        await jobEvent(j, j.status === 'RUNNING' ? 'RECLAIMED' : 'CLAIMED', { worker: String(req.worker || '').slice(0, 80), attempt: j.attempts + 1, waitedSeconds: Math.round((now - Date.parse(j.created_at)) / 1000) },
+          { status: 'RUNNING', attempts: j.attempts + 1, claimed_at: claimedAt, heartbeat_at: claimedAt, stage: 'CLAIMED', worker: String(req.worker || '').slice(0, 80) });
         const sb = J(j.spec, {}), A = new Map((await campaignAssets(p.campaign_id)).map((a) => [a.id, a]));
         const paths = sb.scenes.map((x) => A.get(x.assetId)).filter((a) => a && a.source === 'UPLOAD').map((a) => a.path);
         const m = sb.musicId ? must(await db.from('smm_music').select('id,path').eq('id', sb.musicId).maybeSingle()) : null;
@@ -1467,7 +1617,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
         const [vu, cu] = await Promise.all([storage.signUpload(BUCKET, base + '.mp4'), storage.signUpload(BUCKET, base + '.jpg')]);
         const scenes = sb.scenes.map((x) => { const a = A.get(x.assetId); return Object.assign({}, x, { url: a ? (a.source === 'UPLOAD' ? signed[a.path] || '' : a.url) : '' }); });
         if (scenes.some((x) => !x.url)) {
-          must(await db.from('smm_render_jobs').update({ status: 'FAILED', log: 'A photo or video of the storyboard is no longer in the campaign.', finished_at: new Date().toISOString() }).eq('id', j.id));
+          await jobFail(j, `Scene ${scenes.findIndex((x) => !x.url) + 1}: its photo or video is no longer in the campaign (or no link could be made for it). Fix the storyboard and render again.`);
           continue;
         }
         return ok({ job: { id: j.id, scenes, end: { seconds: END_SECONDS, text: sb.endText || '', handle: brand.account || '@JVT.PAdel.Lovers' },
@@ -1479,14 +1629,16 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
       const j = must(await db.from('smm_render_jobs').select('*').eq('id', String(req.jobId || '')).maybeSingle());
       if (!j) return reply(404, { ok: false, error: 'Unknown job.' });
       if (j.status !== 'RUNNING') return invalid('That job is not running.');
+      await workerSeen(j.worker);
       const at = new Date().toISOString(), base = `reels/${j.post_id}/${j.id}`, log = String(req.log || '').slice(0, 8000);
       const st = req.ok === true ? await storage.stat(BUCKET, base + '.mp4') : null;
       const cov = st ? await storage.stat(BUCKET, base + '.jpg') : null;
       if (!st || !cov) {
-        must(await db.from('smm_render_jobs').update({ status: 'FAILED', log: req.ok === true ? 'The worker said it finished, but the video or cover is missing.' : log || 'Render failed.', finished_at: at }).eq('id', j.id));
+        await jobFail(j, req.ok === true ? 'The worker said it finished, but the video or cover is missing in storage (the upload may have failed).' : 'Rendering failed: ' + (log || 'the worker gave no reason.'), { stage: j.stage || undefined });
         return ok({ status: 'FAILED' });
       }
-      must(await db.from('smm_render_jobs').update({ status: 'DONE', log, video_path: base + '.mp4', cover_path: base + '.jpg', duration: Number(req.duration) || 0, bytes: st.size, finished_at: at }).eq('id', j.id));
+      await jobEvent(j, 'DONE', { seconds: Number(req.duration) || 0, bytes: st.size, note: log.split('\n')[0].slice(0, 200) },
+        { status: 'DONE', log, stage: '', video_path: base + '.mp4', cover_path: base + '.jpg', duration: Number(req.duration) || 0, bytes: st.size, finished_at: at, heartbeat_at: at });
       const p = await postRow(j.post_id);
       if (p && p.render_job_id === j.id) {
         const next = Object.assign({}, p, { video_path: base + '.mp4', video_cover_path: base + '.jpg', rendered_hash: j.spec_hash });
@@ -1496,6 +1648,15 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
         if (lost) await invalidate(next, { worker: true }, 'A new video was rendered.');
       }
       return ok({ status: 'DONE' });
+    },
+    'worker/progress': async (req) => {      // v26bq: DOWNLOADING | RENDERING | UPLOADING, and proof the worker is alive
+      const j = must(await db.from('smm_render_jobs').select('*').eq('id', String(req.jobId || '')).maybeSingle());
+      if (!j) return reply(404, { ok: false, error: 'Unknown job.' });
+      await workerSeen(j.worker);
+      if (j.status !== 'RUNNING') return ok({ running: false });      // stopped by an organizer, or timed out: the worker stops too
+      const stage = ['DOWNLOADING', 'RENDERING', 'UPLOADING'].indexOf(req.stage) >= 0 ? req.stage : 'RENDERING';
+      await jobEvent(j, stage, { note: String(req.note || '').slice(0, 200) || undefined }, { stage, heartbeat_at: new Date().toISOString() });
+      return ok({ running: true });
     },
   };
 

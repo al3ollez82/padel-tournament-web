@@ -529,7 +529,7 @@
     var cl = fetchOnce('list:picker', 'campaigns/list', { status: 'ACTIVE' }), camps = (cl.r || {}).items || [];
     var form = '<form class="card smm-card row wrap" data-form="smmNewPost" data-page="' + page + '" style="align-items:flex-end;gap:8px"><h2 style="margin:0;width:100%">' + (page === 'reel' ? 'New Reel' : 'New post') + '</h2>' +
       '<label class="field" style="flex:2;min-width:180px"><span>Campaign</span><select class="input" name="campaignId" required>' + UI.options([['', camps.length ? 'Choose a campaign' : 'Create a campaign first']].concat(camps.map(function (c) { return [c.id, c.title]; })), q.campaign || '') + '</select></label>' +
-      (page === 'reel' ? '<input type="hidden" name="kind" value="REEL">' : '<label class="field" style="flex:1;min-width:130px"><span>Type</span><select class="input" name="kind">' + UI.options([['POST', 'Photo post'], ['CAROUSEL', 'Carousel (2 to 10)']], 'POST') + '</select></label>') +
+      (page === 'reel' ? '<input type="hidden" name="kind" value="REEL">' : '<label class="field" style="flex:1;min-width:130px"><span>Type</span><select class="input" name="kind">' + UI.options([['POST', 'Photo post (1 photo)'], ['CAROUSEL', 'Carousel (2 to 10)']], 'POST') + '</select></label>') +
       '<button class="btn" type="submit">Create draft</button></form>';
     var list = d.loading || d.error ? stateBox(d) : ((d.r.items || []).length ? '<div class="stack">' + d.r.items.map(function (p) { return draftRow(p, page); }).join('') + '</div>' : UI.banner(q.archived === '1' ? 'No archived drafts.' : 'No drafts yet.'));
     var toggle = '<p class="small"><a href="' + esc(BASE + '/' + page + (q.archived === '1' ? '' : '?archived=1')) + '">' + (q.archived === '1' ? 'Show current drafts' : 'Show archived drafts') + '</a></p>';
@@ -569,17 +569,28 @@
     else if (i >= 0) e.items.splice(i, 1);
     else if (e.items.length >= 10) { UI.toast('A carousel holds up to 10.', true); return; }
     else e.items.push(a);
-    if (e.items.indexOf(e.coverId) < 0) e.coverId = e.items[0] || '';
+    e.coverId = e.items[0] || '';      // v26bq: Instagram shows the first item as the cover
     e.dirty = true; UI.render(true);
   };
   A['smm-move'] = function (el) {
     var e = sm.ed[el.dataset.id]; if (!e) return;
     var list = el.dataset.list === 'sb' ? e.sb.scenes : e.items, i = Number(el.dataset.i), j = i + Number(el.dataset.d);
     if (el.dataset.d === 'x') { list.splice(i, 1); } else if (j >= 0 && j < list.length) { var t = list[i]; list[i] = list[j]; list[j] = t; }
-    if (el.dataset.list !== 'sb' && e.items.indexOf(e.coverId) < 0) e.coverId = e.items[0] || '';
+    if (el.dataset.list !== 'sb') e.coverId = e.items[0] || '';      // v26bq: the first item is the cover
     e.dirty = true; UI.render(true);
   };
-  A['smm-cover'] = function (el) { var e = sm.ed[el.dataset.id]; if (!e) return; e.coverId = el.dataset.asset; e.dirty = true; UI.render(true); };
+  /** v26bq: Instagram has no separate carousel cover: the first photo is the cover. "Cover" moves a photo to the front; the rest keep their order. */
+  A['smm-cover'] = function (el) {
+    var e = sm.ed[el.dataset.id], a = el.dataset.asset; if (!e) return;
+    e.items = [a].concat(e.items.filter(function (x) { return x !== a; })); e.coverId = a; e.dirty = true; UI.render(true);
+  };
+  /** v26bq: a photo post publishes one photo; this turns it into a carousel so several can go out together. */
+  A['smm-to-carousel'] = function (el) {
+    var p = current(el.dataset.id), e = p && edOf(p); if (!p) return;
+    el.disabled = true;
+    var f = fieldsOf(p, e); f.kind = 'CAROUSEL';
+    S.smm('posts/update', { id: p.id, fields: f }).then(function (r) { el.disabled = false; afterSave(p.id, r, 'Now a carousel. Choose the other photos, in order.'); });
+  };
   A['smm-add-scene'] = function (el) {
     var e = sm.ed[el.dataset.id]; if (!e) return;
     if (!e.sb) e.sb = { scenes: [], musicId: '', endText: '' };
@@ -630,10 +641,15 @@
     var photos = assets.filter(function (a) { return p.kind === 'CAROUSEL' || a.kind === 'PHOTO'; });
     var chosen = e.items.map(function (aid, i) {
       var a = assetById(assets, aid);
-      return '<div class="smm-tile" style="width:120px">' + thumb(a, 108) + '<p class="small" style="margin:2px 0">' + (i + 1) + (aid === e.coverId ? ' · Cover' : '') + '</p>' +
+      return '<div class="smm-tile" style="width:120px">' + thumb(a, 108) + '<p class="small" style="margin:2px 0">' + (i + 1) + (p.kind === 'CAROUSEL' && i === 0 ? ' · Cover' : '') + (a && a.kind === 'VIDEO' ? ' · Video' : '') + '</p>' +
         (p.kind === 'CAROUSEL' ? '<div class="row" style="gap:2px"><button class="btn ghost small" data-act="smm-move" data-id="' + esc(p.id) + '" data-i="' + i + '" data-d="-1" aria-label="Move earlier">‹</button><button class="btn ghost small" data-act="smm-move" data-id="' + esc(p.id) + '" data-i="' + i + '" data-d="1" aria-label="Move later">›</button>' +
-          (aid === e.coverId ? '' : '<button class="btn ghost small" data-act="smm-cover" data-id="' + esc(p.id) + '" data-asset="' + esc(aid) + '">Cover</button>') + '</div>' : '') + '</div>';
+          (i === 0 ? '' : '<button class="btn ghost small" data-act="smm-cover" data-id="' + esc(p.id) + '" data-asset="' + esc(aid) + '" title="Move to the front: Instagram shows the first photo as the cover">Cover</button>') + '</div>' : '') + '</div>';
     }).join('');
+    // v26bq: say plainly what will be published
+    var morePhotos = assets.filter(function (a) { return a.kind === 'PHOTO'; }).length;
+    var note = p.kind === 'CAROUSEL' ? '<p class="muted small" style="margin:0">' + (e.items.length ? 'All ' + e.items.length + ' are published as one carousel, in this order. Instagram shows number 1 as the cover; press Cover to move a photo to the front.' : 'Choose 2 to 10 photos or videos. All of them are published, in the order shown here.') + '</p>' +
+        (e.items.length && e.items[0] !== e.coverId ? UI.banner('The cover must be the first photo. Press Cover on the photo you want, then save.', 'bad') : '')
+      : '<p class="muted small" style="margin:0">A photo post publishes exactly one photo.</p>' + (morePhotos > 1 ? '<div class="row wrap" style="gap:6px;align-items:center"><span class="small grow">This campaign has ' + morePhotos + ' photos. To publish several of them together, make this a carousel.</span><button class="btn ghost small" data-act="smm-to-carousel" data-id="' + esc(p.id) + '">Turn into a carousel</button></div>' : '');
     var pick = photos.length ? '<div class="smm-grid">' + photos.map(function (a) {
       var on = e.items.indexOf(a.id) >= 0;
       return '<button class="smm-tile" style="text-align:left;cursor:pointer' + (on ? ';border-color:#F5C928;border-width:3px' : '') + '" data-act="smm-pick" data-id="' + esc(p.id) + '" data-kind="' + esc(p.kind) + '" data-asset="' + esc(a.id) + '" aria-pressed="' + on + '">' + thumb(a, 140) +
@@ -641,7 +657,7 @@
     }).join('') + '</div>' : UI.banner('This campaign has no photos yet. Add them on the campaign page or in the Media Library.');
     return editorHead(p, 'post', d.r.campaign) +
       '<div class="row wrap" style="gap:12px;align-items:flex-start"><div class="stack" style="flex:2;min-width:280px">' +
-      '<div class="card smm-card stack"><h2 style="margin:0">' + (p.kind === 'CAROUSEL' ? 'Photos and videos, in order' : 'Photo') + '</h2>' + (chosen ? '<div class="row wrap" style="gap:6px">' + chosen + '</div>' : '<p class="muted">Nothing chosen yet.</p>') +
+      '<div class="card smm-card stack"><h2 style="margin:0">' + (p.kind === 'CAROUSEL' ? 'Photos and videos, in order' : 'Photo') + '</h2>' + note + (chosen ? '<div class="row wrap" style="gap:6px">' + chosen + '</div>' : '<p class="muted">Nothing chosen yet.</p>') +
       '<details' + (e.items.length ? '' : ' open') + '><summary>Choose from the campaign</summary>' + pick + '</details></div>' +
       '<div class="card smm-card stack"><h2 style="margin:0">Caption</h2>' + captionFields(p, e) + '</div>' + saveBar(p) + reviewCard(p) + '</div>' +
       '<div style="flex:1;min-width:260px">' + preview(p, e, assets) + '</div></div>';
@@ -668,7 +684,10 @@
     var musicSel = '<label class="field" style="flex:1;min-width:180px"><span>Music</span><select class="input" data-change="smm-ed" data-id="' + pid + '" data-k="sb.musicId"' + (e.sb ? '' : ' disabled') + '>' + UI.options([['', music.length ? 'No music' : 'No licensed music yet (an admin adds it in Settings)']].concat(music.map(function (m) { return [m.id, m.title + (m.artist ? ' · ' + m.artist : '') + (m.mood ? ' (' + m.mood + ')' : '')]; })), e.sb ? e.sb.musicId : '') + '</select></label>';
     var endSel = '<label class="field" style="flex:1;min-width:180px"><span>Closing line on the JVT end screen</span><input class="input" maxlength="40" value="' + esc(e.sb ? e.sb.endText || '' : '') + '" data-change="smm-ed" data-id="' + pid + '" data-k="sb.endText"' + (e.sb ? '' : ' disabled') + '></label>';
     var status = !job ? '' : job.status === 'DONE' ? (p.videoStale ? UI.banner('The storyboard changed after this video was made. Render again to update it.', 'bad') : '<p class="small" style="color:#3a9d5d">Rendered ' + esc((job.duration || 0).toFixed ? job.duration.toFixed(1) : job.duration) + ' s, 1080x1920.</p>')
-      : job.status === 'FAILED' ? UI.banner('Rendering failed: ' + (job.log || 'no details'), 'bad') : '<div class="loading" role="status">' + (job.status === 'QUEUED' ? 'Waiting for the render worker…' : 'Rendering…') + ' This page checks again every 15 seconds.</div>';
+      : job.status === 'FAILED' ? UI.banner('Rendering failed: ' + (job.log || 'no details') + ' Fix the cause, then press Render again.', 'bad') : renderWaiting(job, pid);
+    status += renderLog(job);
+    var health = fetchOnce('worker:health', 'worker/health', {}), wk = health.r && health.r.worker;      // v26bq: say up front when no worker can render
+    if (wk && !wk.ready && !running) status = UI.banner(wk.message, 'bad') + status;
     var director = '<form class="row wrap" data-form="smmDirector" data-id="' + pid + '" style="gap:6px;align-items:flex-end"><label class="field" style="flex:1;min-width:200px"><span>' + (e.sb ? 'Ask for changes in plain words (optional)' : 'Ideas for the Reel (optional)') + '</span><input class="input" name="request" maxlength="500" placeholder="e.g. start with the final point, make it calmer"></label>' +
       '<button class="btn ghost small" type="submit">' + (e.sb ? 'Revise with the Reel Director' : 'Plan with the Reel Director') + '</button></form>';
     return editorHead(p, 'reel', d.r.campaign) +
@@ -680,6 +699,31 @@
       '<div class="card smm-card stack"><h2 style="margin:0">Caption</h2>' + captionFields(p, e) + '</div>' + saveBar(p) + reviewCard(p) + '</div>' +
       '<div style="flex:1;min-width:240px">' + preview(p, e, assets) + '</div></div>';
   }
+  /* v26bq: what the render job is doing, how long it has waited, and a way out when it is stuck */
+  var STAGE_LABEL = { CLAIMED: 'the worker took it', DOWNLOADING: 'downloading the photos and videos', RENDERING: 'making the video', UPLOADING: 'saving the video' };
+  var VIA_LABEL = { GITHUB: 'GitHub Actions', WEBHOOK: 'the worker webhook', CUSTOM: 'the worker' };
+  function renderWaiting(job, pid) {
+    var mins = Math.max(0, Math.floor((Date.now() - new Date(job.createdAt).getTime()) / 60000));
+    var what = job.status === 'QUEUED' ? 'Waiting for the render worker' + (job.startedVia ? ' (started on ' + (VIA_LABEL[job.startedVia] || job.startedVia) + ', usually 1 to 3 minutes)' : '') : 'Rendering…' + (job.stage && STAGE_LABEL[job.stage] ? ' (' + STAGE_LABEL[job.stage] + ')' : '');
+    return '<div class="loading" role="status">' + esc(what) + ' · ' + mins + ' min so far. This page checks again every 15 seconds' + (job.status === 'QUEUED' ? '; if no worker takes it within 10 minutes it stops and says why.' : '.') + '</div>' +
+      '<div><button class="btn ghost small" data-act="smm-render-stop" data-id="' + pid + '">Stop</button></div>';
+  }
+  function renderLog(job) {
+    var ev = (job && job.events) || [];
+    if (!ev.length) return '';
+    return '<details><summary class="small">Render log (' + ev.length + ' steps)</summary><ul class="small" style="margin:4px 0 0 18px;padding:0">' + ev.map(function (x) {
+      var extra = x.reason || x.error || x.note || (x.worker ? 'worker ' + x.worker + (x.attempt ? ', attempt ' + x.attempt : '') : '') || (x.via ? 'via ' + (VIA_LABEL[x.via] || x.via) : '');
+      return '<li>' + esc(String(x.at || '').slice(11, 19)) + ' UTC · <b>' + esc(x.step) + '</b>' + (extra ? ' · ' + esc(extra) : '') + '</li>';
+    }).join('') + '</ul></details>';
+  }
+  A['smm-render-stop'] = function (el) {
+    var id = el.dataset.id; el.disabled = true;
+    S.smm('reel/cancel', { id: id }).then(function (r) {
+      el.disabled = false;
+      if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not stop it.', true); return; }
+      forget('p:' + id); UI.toast('Stopped. You can render it again.'); rerender();
+    });
+  };
   function fieldsOf(p, e) {
     var f = { title: e.title, caption: e.caption, hashtags: e.hashtags, altText: e.altText };
     if (p.kind === 'REEL') { if (e.sb && e.sb.scenes.length) f.storyboard = e.sb; } else { f.items = e.items; f.coverId = e.coverId; }
@@ -736,8 +780,12 @@
     withSaved(p, function () {
       return S.smm('reel/render', { id: p.id }).then(function (r) {
         el.disabled = false;
-        if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not start rendering.', true); return; }
-        delete sm.ed[p.id]; forget('p:' + p.id); UI.toast(r.started ? 'Rendering started.' : 'Queued. The render worker picks it up on its next run.'); rerender();
+        forget('worker:health');
+        if (!r || !r.ok) { UI.toast((r && r.error) || 'Could not start rendering.', true); rerender(); return; }
+        delete sm.ed[p.id]; forget('p:' + p.id);
+        if (r.job && r.job.status === 'FAILED') UI.toast('The Reel could not be sent to a render worker. The reason is shown below the button.', true);
+        else UI.toast(r.started ? 'Rendering started' + (r.job && r.job.startedVia === 'GITHUB' ? ' on GitHub Actions. It usually takes 2 to 4 minutes.' : '.') : 'Queued for the render worker.');
+        rerender();
       });
     });
   };
@@ -1049,7 +1097,8 @@
   function reviewPreview(p) {
     var media = p.kind === 'REEL' ? (p.videoUrl ? '<video src="' + esc(p.videoUrl) + '" poster="' + esc(p.videoCoverUrl || '') + '" controls playsinline style="width:100%;max-width:240px;aspect-ratio:9/16;background:#171717;border-radius:8px"></video>' : '')
       : p.kind === 'STORY' ? (p.imageUrl ? '<img src="' + esc(p.imageUrl) + '" alt="Story picture" style="width:100%;max-width:200px;aspect-ratio:9/16;object-fit:cover;border-radius:8px">' : '')
-        : '<div class="row wrap" style="gap:6px">' + (p.media || []).map(function (a, i) { return '<div class="smm-tile" style="width:120px">' + thumb(a, 108) + '<p class="small" style="margin:2px 0">' + (i + 1) + (a.id === p.coverId ? ' · Cover' : '') + (a.kind === 'VIDEO' ? ' · Video' : '') + '</p></div>'; }).join('') + '</div>';
+        : (p.kind === 'CAROUSEL' ? '<p class="small" style="margin:0">All ' + (p.media || []).length + ' are published as one carousel, in this order. Number 1 is the cover.</p>' : '') +
+          '<div class="row wrap" style="gap:6px">' + (p.media || []).map(function (a, i) { return '<div class="smm-tile" style="width:120px">' + thumb(a, 108) + '<p class="small" style="margin:2px 0">' + (i + 1) + (p.kind === 'CAROUSEL' && i === 0 ? ' · Cover' : '') + (a.kind === 'VIDEO' ? ' · Video' : '') + '</p></div>'; }).join('') + '</div>';
     var tags = (p.hashtags || []).map(function (t) { return '#' + t; }).join(' ');
     return media + (p.kind === 'STORY' ? '' : '<p class="small" style="white-space:pre-wrap;margin:0"><b>JVT.PAdel.Lovers</b> ' + esc(p.caption || '') + (tags ? '\n' + esc(tags) : '') + '</p>' +
       (p.altText ? '<p class="muted small" style="margin:0">Alt text: ' + esc(p.altText) + '</p>' : ''));
@@ -1124,6 +1173,31 @@
       rerender();
     });
   };
+  /** v26bq: the audit trail of one publish attempt: what was sent, in which order, and what Instagram answered. */
+  function publishSteps(detail) {
+    if (!detail || !detail.length) return '';
+    return '<details><summary class="small">Steps (' + detail.length + ')</summary><ul class="small" style="margin:4px 0 0 18px;padding:0">' + detail.map(function (x) {
+      var t = x.step === 'PAYLOAD' ? (x.kind === 'CAROUSEL' || x.kind === 'POST' ? x.totalChosen + ' chosen, ' + (x.included || []).length + ' sent' + (x.cover ? ', cover is number ' + x.coverPosition : '') + ': ' + (x.included || []).map(function (i) { return i.n + '. ' + i.id + (i.kind === 'VIDEO' ? ' (video)' : ''); }).join(', ') : x.kind)
+        : x.step === 'CONTAINER' ? (x.of ? 'item ' + x.n + ' of ' + x.of + (x.assetId ? ' (' + x.assetId + ')' : '') : 'container') + ' → ' + x.container
+          : x.step === 'CAROUSEL_CONTAINER' ? x.children + ' items → ' + x.container
+            : x.step === 'ITEMS_STATUS' ? (x.codes || []).join(', ') : x.step === 'STATUS' ? x.code + (x.detail ? ' (' + x.detail + ')' : '')
+              : x.step === 'PUBLISHED' ? 'media ' + x.mediaId : x.error || '';
+      return '<li>' + esc(String(x.at || '').slice(11, 19)) + ' UTC · <b>' + esc(x.step) + '</b>' + (t ? ' · ' + esc(t) : '') + '</li>';
+    }).join('') + '</ul></details>';
+  }
+  /** v26bq: Settings: is a Reel render worker set up and alive. */
+  function workerCard() {
+    var d = fetchOnce('worker:health', 'worker/health', {});
+    if (d.loading || d.error) return '<div class="card smm-card"><h2>Reel render worker</h2>' + stateBox(d) + '</div>';
+    var w = d.r.worker || {};
+    return '<div class="card smm-card stack"><h2 style="margin:0">Reel render worker</h2>' +
+      (w.ready ? '<p class="small" style="margin:0;color:#3a9d5d">Ready' + (w.via ? ': Reels start a worker on ' + esc(VIA_LABEL[w.via] || w.via) + '.' : '.') + '</p>' : UI.banner(w.message || 'Not set up.', 'bad')) +
+      '<p class="small" style="margin:0">Worker last seen: ' + (w.lastSeen ? when(w.lastSeen) + (w.lastWorker ? ' (' + esc(w.lastWorker) + ')' : '') : 'never') + '</p>' +
+      (w.missing && w.missing.length ? '<p class="small" style="margin:0">Missing: ' + esc(w.missing.join('; ')) + '</p>' : '') +
+      '<p class="muted small" style="margin:0">The worker also needs two GitHub repository secrets, SMM_URL and the worker secret, which the app cannot see (docs/SOCIAL_INSTAGRAM.md, Reel render worker). A failed GitHub run is shown on the Reel with its link.</p>' +
+      '<div><button class="btn ghost small" data-act="smm-worker-recheck">Check again</button></div></div>';
+  }
+  A['smm-worker-recheck'] = function () { forget('worker:health'); rerender(); };
   function historyPage() {
     var d = fetchOnce('ph', 'publish/history', {});
     if (d.loading || d.error) return stateBox(d);
@@ -1134,7 +1208,7 @@
       return '<div class="card smm-card stack" style="gap:4px"><div class="row wrap" style="gap:8px;align-items:center;justify-content:space-between"><b>' + esc(l.postTitle || l.postId) + '</b>' + UI.pill(x[0], x[1]) + '</div>' +
         '<p class="muted small" style="margin:0">' + esc(KIND_POST[l.kind] || l.kind) + (l.by ? ' · by ' + esc(l.by) : '') + ' · ' + when(l.startedAt) + ' · <a href="' + esc(editLink({ kind: l.kind, id: l.postId })) + '">Open</a></p>' +
         (l.permalink ? '<p class="small" style="margin:0"><a href="' + esc(l.permalink) + '" target="_blank" rel="noopener">View on Instagram</a></p>' : '') +
-        (l.error ? '<p class="small" style="margin:0;color:#D92532">' + esc(l.error) + '</p>' : '') + '</div>';
+        (l.error ? '<p class="small" style="margin:0;color:#D92532">' + esc(l.error) + '</p>' : '') + publishSteps(l.detail) + '</div>';
     }).join('') + '</div>' : UI.banner('Nothing has been published yet. Approved content is published from the Approval Centre or its studio page.');
     return '<h2 style="margin:0">Publishing History</h2>' + head + list;
   }
@@ -1150,7 +1224,7 @@
     if (!sm.me) return '<div class="stack smm">' + head('Social Media Manager') + '<div class="loading" role="status">Loading…</div></div>';
     if (!page) return '<div class="stack smm">' + head('Social Media Manager') + subNav('') + UI.empty('Page not found', 'That Social Media Manager page does not exist.', '<a class="btn" href="' + BASE + '">Dashboard</a>') + '</div>';
     var p = PAGES.filter(function (x) { return x[0] === page; })[0];
-    var body = page === 'settings' ? instagramCard() + brandCard() + logoCard() + musicCard() + approvalRuleCard() + accessCard() : page === 'post' || page === 'reel' ? studioPage(page) : page === 'stories' ? storiesPage() : page === 'approvals' ? approvalsPage() : page === 'history' ? historyPage() : page === 'dashboard' ? dashboardPage() : page === 'campaigns' ? campaignsPage(UI.route.parts[3] || '') : page === 'media' ? mediaPage() : placeholder(p);
+    var body = page === 'settings' ? instagramCard() + workerCard() + brandCard() + logoCard() + musicCard() + approvalRuleCard() + accessCard() : page === 'post' || page === 'reel' ? studioPage(page) : page === 'stories' ? storiesPage() : page === 'approvals' ? approvalsPage() : page === 'history' ? historyPage() : page === 'dashboard' ? dashboardPage() : page === 'campaigns' ? campaignsPage(UI.route.parts[3] || '') : page === 'media' ? mediaPage() : placeholder(p);
     return '<div class="stack smm">' + head(p[1], page === 'dashboard' ? 'Create Instagram posts, Reels and stories from JVT tournaments, leagues and events. Every item needs approval before it is published.' : '') + subNav(page) + body + '</div>';
   };
 })();
