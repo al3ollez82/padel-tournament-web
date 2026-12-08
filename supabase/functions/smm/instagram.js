@@ -132,18 +132,33 @@ export function makeInstagram({ appId = '', appSecret = '', redirectUri = '', co
   };
 }
 
-// ---- token encryption: AES-GCM with a 32-byte key from SMM_TOKEN_KEY (base64 or 64 hex characters)
-function keyBytes(k) {
-  const s = String(k || '').trim();
+// ---- token encryption: AES-GCM with a 32-byte key from SMM_TOKEN_KEY.
+// Accepted (v26bo): 64 hex characters, base64 or base64url of exactly 32 bytes (openssl rand -base64 32), or since 26bo
+// any other secret of at least 32 characters, turned into 32 bytes with SHA-256. Surrounding quotes and spaces are ignored.
+const KEY_MIN = 32;
+const cleanKey = (k) => String(k || '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+function keyBytes(s) {
   if (/^[0-9a-fA-F]{64}$/.test(s)) return new Uint8Array(s.match(/../g).map((h) => parseInt(h, 16)));
-  try { const b = Uint8Array.from(atob(s), (c) => c.charCodeAt(0)); return b.length === 32 ? b : null; } catch (_e) { return null; }
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(s)) return null;
+  try {
+    const t = s.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+    const b = Uint8Array.from(atob(t + '='.repeat((4 - (t.length % 4)) % 4)), (c) => c.charCodeAt(0));
+    return b.length === 32 ? b : null;
+  } catch (_e) { return null; }
 }
-export const tokenKeyOk = (k) => !!keyBytes(k);
+/** '' when the key can be used, else why not ('missing' or 'short'). */
+export function tokenKeyProblem(k) {
+  const s = cleanKey(k);
+  if (!s) return 'missing';
+  return keyBytes(s) || s.length >= KEY_MIN ? '' : 'short';
+}
+export const tokenKeyOk = (k) => !tokenKeyProblem(k);
 const b64 = (u) => btoa(String.fromCharCode(...u));
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 async function aesKey(k) {
-  const raw = keyBytes(k);
-  if (!raw) throw new Error('SMM_TOKEN_KEY must be 32 bytes (base64) or 64 hex characters.');
+  const s = cleanKey(k);
+  if (tokenKeyProblem(s)) throw new Error('SMM_TOKEN_KEY must be at least 32 characters (for example: openssl rand -base64 32).');
+  const raw = keyBytes(s) || new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
   return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 export async function sealToken(token, k) {

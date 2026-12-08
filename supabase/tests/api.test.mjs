@@ -1898,7 +1898,7 @@ console.log('store.js in Supabase mode');
     });
 
     // ---- v26bm/v26bo: Instagram through Facebook Login for Business (Meta's official API, faked here: no test ever reaches Meta)
-    const { makeInstagram, openToken } = await import('../functions/smm/instagram.js');
+    const { makeInstagram, openToken, sealToken, tokenKeyOk, tokenKeyProblem } = await import('../functions/smm/instagram.js');
     const igCalls = [], ig = { statuses: {}, n: 0, quotaUsed: 3, failCreate: '', token: 'LONG-TOKEN-1', granular: true, pages: [] };
     const igFetch = async (url, init) => {
       const u = new URL(url), params = Object.fromEntries(init.method === 'POST' ? new URLSearchParams(init.body) : u.searchParams);
@@ -2028,6 +2028,19 @@ console.log('store.js in Supabase mode');
       await assert.rejects(plain.exchangeCode('bad-code'), (e) => !String(e.message).includes('app-secret') && !String(e.message).includes('bad-code'));
       const r = await plain.refresh('LONG-TOKEN-1'); assert.equal(r.token, 'LONG-TOKEN-2'); assert.ok(r.expiresIn > 59 * 86400 && r.expiresIn <= 60 * 86400, 'the expiry Meta reports');
       ig.pages = [];
+    });
+    await test('v26bp smm: SMM_TOKEN_KEY: base64, base64url, hex or any 32+ character secret works; a short one is named as too short', async () => {
+      const b64 = Buffer.alloc(32, 9).toString('base64'), url = b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      for (const k of [b64, url, Buffer.alloc(32, 3).toString('hex'), 'my-own-long-random-secret-string-for-jvt-2026', '"' + b64 + '"', ' ' + b64 + '\n', 'aGVsbG8gd29ybGQgdGhpcyBpcyBhIGxvbmdlciBrZXk']) {
+        assert.ok(tokenKeyOk(k), JSON.stringify(k));
+        assert.equal(await openToken(await sealToken('TOKEN-X', k), k), 'TOKEN-X', JSON.stringify(k));
+      }
+      assert.equal(await openToken(await sealToken('T', b64), '"' + b64 + '"'), 'T', 'quotes do not change the key');
+      assert.equal(tokenKeyProblem(''), 'missing'); assert.equal(tokenKeyProblem('short-secret'), 'short');
+      const smmShort = makeSmmApi({ db, auth, engine: E, storage: fakeStorage, ai: fakeAi, workerSecret: 'w-secret-123', instagram: igClient, tokenKey: 'short-secret', cronSecret: 'cron-secret-1', appUrl: 'https://jvt.test/' });
+      const st = (await smmShort.handle({ action: 'ig/status', token: so.token })).body.instagram;
+      assert.equal(st.configured, false); assert.match(st.missing.join(' '), /SMM_TOKEN_KEY \(it is set but too short/);
+      await assert.rejects(sealToken('T', 'short-secret'), /at least 32 characters/);
     });
     await test('v26bm smm: disconnect is admin only; players get 403; the new tables are closed', async () => {
       assert.equal((await smm8.handle({ action: 'ig/disconnect', token: so.token })).status, 403);

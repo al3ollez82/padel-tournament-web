@@ -8,7 +8,7 @@
 //   player     nothing (group organizers and knockout recorders are players with a scoring job: nothing either)
 
 import { factSheet, factText, checkFacts } from './facts.js';
-import { sealToken, openToken, tokenKeyOk, IG_SCOPES } from './instagram.js';
+import { sealToken, openToken, tokenKeyOk, tokenKeyProblem, IG_SCOPES } from './instagram.js';
 
 export const ROLE = { ORG: 'ORG', ADMIN: 'ADMIN', PUBLIC: 'PUBLIC', WORKER: 'WORKER', CRON: 'CRON' };      // v26bm CRON: the schedule (SMM_CRON_SECRET), no user      // WORKER: the Reel render worker (SMM_WORKER_SECRET), no user
 
@@ -604,7 +604,7 @@ export function makeSmmApi({ db, auth, engine: E, storage = null, ai = null, aiP
   const frozen = (p) => p.status === 'PUBLISHING' ? conflict('This post is being published to Instagram. Wait until it is done.')
     : p.status === 'PUBLISHED' ? conflict('This post is already on Instagram. Make a new draft to post something else.') : null;
   const igReady = () => !!(instagram && instagram.configured && tokenKeyOk(tokenKey));
-  const igMissing = () => (instagram ? instagram.missing : ['SMM_META_APP_ID', 'SMM_META_APP_SECRET', 'SMM_IG_REDIRECT_URI']).concat(tokenKeyOk(tokenKey) ? [] : ['SMM_TOKEN_KEY']);
+  const igMissing = () => (instagram ? instagram.missing : ['SMM_META_APP_ID', 'SMM_META_APP_SECRET', 'SMM_IG_REDIRECT_URI']).concat(tokenKeyOk(tokenKey) ? [] : [tokenKeyProblem(tokenKey) === 'short' ? 'SMM_TOKEN_KEY (it is set but too short: use at least 32 characters, e.g. the output of openssl rand -base64 32)' : 'SMM_TOKEN_KEY']);
   async function igAccount() { return must(await db.from('smm_instagram_account').select('*').eq('id', 'main').maybeSingle()); }
   async function igSave(set) { must(await db.from('smm_instagram_account').upsert(Object.assign({ id: 'main', updated_at: new Date().toISOString() }, set), { onConflict: 'id' })); }
   /** The live account with its token, or { stop } when publishing cannot use it. Marks an expired token. */

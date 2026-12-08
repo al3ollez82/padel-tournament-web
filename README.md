@@ -807,6 +807,16 @@ Security fix, nothing changes for normal data.
 
 Deploy: upload the inner folder to Netlify. No SQL or edge-function change.
 
+## Update 26bp — SMM_TOKEN_KEY accepts any long random secret
+
+Settings kept saying "Add these secrets to the smm function: SMM_TOKEN_KEY" when the secret was set but was not exactly 32 bytes in base64 or 64 hex characters (for example a 40-character random string). Now:
+- `SMM_TOKEN_KEY` works as 64 hex characters, base64 or base64url of 32 bytes (unchanged, so a key already in use keeps working), **or any secret of at least 32 characters** (turned into the 32-byte key with SHA-256). Quotes and spaces around it are ignored.
+- When it is set but shorter than 32 characters, Settings says so ("it is set but too short") instead of calling it missing.
+- `docs/SOCIAL_INSTAGRAM.md`: how to choose the key without OpenSSL, and that the function needs redeploying after changing secrets.
+- Test in `supabase/tests/api.test.mjs`. Nothing else changed.
+
+Deploy: `supabase functions deploy smm --no-verify-jwt`. No SQL, no Netlify change.
+
 ## Update 26bo — Instagram connection through Facebook Login for Business
 
 JVT's Meta app only offers Facebook Login for Business (no "Instagram Login" with its own app ID and secret), so the Social Media Manager's Instagram connection now signs in with Facebook. Publishing, approvals, the encrypted token, the schedule and every other part of the app are unchanged.

@@ -40,7 +40,7 @@ Which value goes where:
 | `SMM_META_APP_SECRET` | App secret from App settings > Basic |
 | `SMM_META_CONFIG_ID` | Configuration ID from Facebook Login for Business > Configurations |
 | `SMM_IG_USER_ID` (optional) | the Instagram account id to publish to, only needed when the sign-in reaches more than one account |
-| `SMM_TOKEN_KEY` | 32 random bytes, base64 (keep it; changing it means connecting again) |
+| `SMM_TOKEN_KEY` | any random secret of at least 32 characters; `openssl rand -base64 32` is a good one (keep it; changing it means connecting again) |
 | `SMM_CRON_SECRET` | any long random string, also used in the schedule below |
 | `APP_URL` | the site address (already set if WhatsApp is configured) |
 
@@ -51,6 +51,10 @@ supabase secrets set SMM_TOKEN_KEY=$(openssl rand -base64 32)
 supabase secrets set SMM_CRON_SECRET=$(openssl rand -hex 24)
 supabase secrets set APP_URL=https://<your-site>.netlify.app
 ```
+Without OpenSSL, any password generator works for `SMM_TOKEN_KEY` (32 or more characters, no quotes). Secrets are read when
+the function starts, so after changing one run `supabase functions deploy smm --no-verify-jwt` again (or wait a few minutes).
+If Settings says a secret is missing, check its exact name and that it was saved in the same Supabase project.
+
 Optional: `SMM_IG_REDIRECT_URI` (only if the redirect URI is not the default function address), `SMM_IG_API_VERSION`
 (Graph API version, default `v27.0`). 26bm's `SMM_IG_APP_ID` / `SMM_IG_APP_SECRET` are still read when the new names are
 not set, but they must then hold the App ID and App secret from App settings > Basic. Without `SMM_META_CONFIG_ID` the
