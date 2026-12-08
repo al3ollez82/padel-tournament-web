@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -1644,7 +1644,7 @@ console.log('store.js in Supabase mode');
       car = (await smm5.handle({ action: 'posts/create', token: so2.token, campaignId: cmpT.id, kind: 'CAROUSEL' })).body.post;
       const ids = photos.map((x) => x.id).concat(videos.map((x) => x.id));
       const cu = await smm5.handle({ action: 'posts/update', token: so2.token, id: car.id, fields: { items: ids, coverId: ids[1] } });
-      assert.equal(cu.status, 200); assert.deepEqual(cu.body.post.items, ids); assert.equal(cu.body.post.coverId, ids[1]);
+      assert.equal(cu.status, 200); assert.deepEqual(cu.body.post.items, [ids[1], ids[0]].concat(ids.slice(2)), 'v26bq: the cover goes first (Instagram shows the first item as the cover), the rest keep their order'); assert.equal(cu.body.post.coverId, ids[1]);
       assert.equal((await smm5.handle({ action: 'posts/update', token: so.token, id: car.id, fields: { items: Array(11).fill(ids[0]).map((x, i) => i ? ids[i % ids.length] + '' : x) } })).status, 200, 'duplicates are removed before counting');
       const l = await smm5.handle({ action: 'posts/list', token: so.token, campaignId: cmpT.id, kinds: ['POST', 'CAROUSEL'] }); assert.equal(l.body.items.length, 2); assert.equal(l.body.items[0].campaignTitle, cmpT.title);
     });
@@ -1991,6 +1991,120 @@ console.log('store.js in Supabase mode');
       const s = await smm8.handle({ action: 'publish/status', token: so.token, id: car.id }); assert.equal(s.body.publish.status, 'PUBLISHED', JSON.stringify(s.body.publish));
       const parent = igCalls.filter((x) => x.params.media_type === 'CAROUSEL').pop();
       assert.equal(parent.params.children.split(',').length, 2); assert.match(parent.params.caption, /SMM Winter Cup is coming!\n\n#JVTPadel/);
+    });
+    // ---- v26bq: carousel publishing sends every chosen photo in order (cover first), checks the payload and keeps an audit trail
+    const auditLines = [];
+    const smm9 = makeSmmApi({ db, auth, engine: E, storage: fakeStorage, ai: fakeAi, workerSecret: 'w-secret-123', instagram: igClient, tokenKey: KEY, cronSecret: 'cron-secret-1', appUrl: 'https://jvt.test/', log: (l) => auditLines.push(JSON.parse(l)) });
+    const fourPhotos = [];
+    await test('v26bq smm: a photo post becomes a carousel; the chosen cover moves to the front and the rest keep their order', async () => {
+      for (const [i, c] of ['c', 'd', 'e', 'f'].entries()) {
+        const r = await upload(so.token, 'image/jpeg', 400000 + i, { campaignId: cmpT.id, sha256: sha(c), dhash: '0f0f0f0f0f0f0f0' + i, width: 1080, height: 1080, title: 'Court ' + (i + 1) });
+        assert.equal(r.status, 200, JSON.stringify(r.body)); fourPhotos.push(r.body.asset.id);
+      }
+      const p = (await smm9.handle({ action: 'posts/create', token: so.token, campaignId: cmpT.id, kind: 'POST' })).body.post;
+      assert.equal((await smm9.handle({ action: 'posts/update', token: so.token, id: p.id, fields: { items: fourPhotos } })).status, 422, 'a photo post holds one photo');
+      assert.equal((await smm9.handle({ action: 'posts/update', token: so.token, id: p.id, fields: { kind: 'REEL' } })).status, 422, 'only post and carousel switch');
+      const sw = await smm9.handle({ action: 'posts/update', token: so.token, id: p.id, fields: { kind: 'CAROUSEL', items: fourPhotos, coverId: fourPhotos[2], caption: 'The SMM Winter Cup is coming!' } });
+      assert.equal(sw.status, 200, JSON.stringify(sw.body)); assert.equal(sw.body.post.kind, 'CAROUSEL');
+      assert.deepEqual(sw.body.post.items, [fourPhotos[2], fourPhotos[0], fourPhotos[1], fourPhotos[3]]); assert.equal(sw.body.post.coverId, fourPhotos[2]);
+      const c2 = await smm9.handle({ action: 'posts/update', token: so.token, id: p.id, fields: { coverId: fourPhotos[3] } });
+      assert.deepEqual(c2.body.post.items, [fourPhotos[3], fourPhotos[2], fourPhotos[0], fourPhotos[1]], 'a cover chosen on its own moves to the front too');
+      assert.equal((await smm9.handle({ action: 'posts/update', token: so.token, id: p.id, fields: { kind: 'POST' } })).status, 422, 'four photos cannot become a photo post');
+      await db0.query(`update smm_posts set items = $2, content_hash = '' where id = $1`, [p.id, JSON.stringify(fourPhotos)]);
+      const g = (await smm9.handle({ action: 'posts/get', token: so.token, id: p.id })).body.post;
+      assert.ok(g.ready.some((x) => /first photo of a carousel as its cover/.test(x)), 'an older draft whose cover is not first must be fixed before approval');
+      const fixed = await smm9.handle({ action: 'posts/update', token: so.token, id: p.id, fields: { items: fourPhotos, coverId: fourPhotos[0] } });
+      assert.deepEqual(fixed.body.post.items, fourPhotos); assert.deepEqual(fixed.body.post.ready, []);
+      fourPhotos.postId = p.id;
+    });
+    await test('v26bq smm: publishing a 4-photo carousel sends all 4, in order, cover first, and logs the payload and Instagram\'s answers', async () => {
+      const id = fourPhotos.postId;
+      await smm9.handle({ action: 'posts/update', token: so.token, id, fields: { coverId: fourPhotos[2] } });      // cover = 3rd photo: it moves to the front
+      const order = [fourPhotos[2], fourPhotos[0], fourPhotos[1], fourPhotos[3]];
+      await approve(id);
+      const paths = new Map((await rows(`select id, path from smm_assets where id = any($1)`, [order])).map((x) => [x.id, x.path]));
+      const before = igCalls.length;
+      const r = await smm9.handle({ action: 'publish/now', token: so.token, id }); assert.equal(r.status, 200, JSON.stringify(r.body));
+      const kids = igCalls.slice(before).filter((x) => x.path === '/v27.0/17841/media' && x.params.is_carousel_item === 'true');
+      assert.equal(kids.length, 4, 'all four photos are sent, not just the cover');
+      assert.deepEqual(kids.map((x) => new URL(x.params.image_url).pathname.replace('/sign/social-media/', '')), order.map((a) => paths.get(a)), 'in the Post Studio order, cover first');
+      let s = r.body;
+      for (let i = 0; i < 3 && s.publish.status !== 'PUBLISHED'; i++) s = (await smm9.handle({ action: 'publish/status', token: so.token, id })).body;
+      assert.equal(s.publish.status, 'PUBLISHED', JSON.stringify(s.publish));
+      const parent = igCalls.slice(before).filter((x) => x.params.media_type === 'CAROUSEL').pop();
+      const log = (await rows(`select * from smm_publish_log where post_id = $1`, [id]))[0];
+      assert.equal(parent.params.children, JSON.parse(log.children).join(','), 'the carousel lists its children in the same order');
+      const d = JSON.parse(log.detail), pay = d.find((x) => x.step === 'PAYLOAD');
+      assert.equal(pay.totalChosen, 4); assert.equal(pay.cover, fourPhotos[2]); assert.equal(pay.coverPosition, 1);
+      assert.deepEqual(pay.included.map((x) => x.id), order); assert.equal(pay.included[0].cover, true);
+      assert.deepEqual(d.filter((x) => x.step === 'CONTAINER').map((x) => x.assetId), order);
+      assert.ok(d.some((x) => x.step === 'CAROUSEL_CONTAINER' && x.children === 4) && d.some((x) => x.step === 'PUBLISHED' && x.mediaId));
+      assert.ok(!log.detail.includes('store.test') && !log.detail.includes('TOKEN'), 'no links or tokens in the audit trail');
+      assert.ok(auditLines.some((x) => x.smm === 'publish' && x.step === 'PAYLOAD' && x.totalChosen === 4), 'and in the function logs');
+      const h = await smm9.handle({ action: 'publish/history', token: so.token, postId: id }); assert.ok(h.body.items[0].detail.length >= 6, 'the history shows the steps');
+    });
+    await test('v26bq smm: a carousel whose photo is missing from storage is not published at all', async () => {
+      const p = (await smm9.handle({ action: 'posts/create', token: so.token, campaignId: cmpT.id, kind: 'CAROUSEL' })).body.post;
+      await smm9.handle({ action: 'posts/update', token: so.token, id: p.id, fields: { items: [fourPhotos[0], fourPhotos[1]], caption: 'The SMM Winter Cup is coming!' } });
+      await approve(p.id);
+      const gone = 'social-media/' + (await rows(`select path from smm_assets where id = $1`, [fourPhotos[1]]))[0].path, keep = objects.get(gone);
+      objects.delete(gone);
+      const before = igCalls.length;
+      const r = await smm9.handle({ action: 'publish/now', token: so.token, id: p.id }); assert.equal(r.status, 200);
+      assert.equal(r.body.publish.status, 'FAILED'); assert.match(r.body.publish.error, /No link could be made for 1 of the 2/); assert.equal(r.body.post.status, 'FAILED');
+      assert.equal(igCalls.slice(before).filter((x) => x.path === '/v27.0/17841/media').length, 0, 'nothing reached Instagram');
+      objects.set(gone, keep);
+    });
+
+    // ---- v26bq: Reel renders: no worker means a clear error at once; stuck jobs end; stop and retry; worker health and audit trail
+    await test('v26bq smm: Reel render: missing worker secret or no worker start fails with the settings to add; health says what is missing', async () => {
+      const sb = (await smm5.handle({ action: 'posts/get', token: so.token, id: reel.id })).body.post.storyboard;
+      const r2 = (await smm9.handle({ action: 'posts/create', token: so.token, campaignId: cmpT.id, kind: 'REEL' })).body.post;
+      assert.equal((await smm9.handle({ action: 'posts/update', token: so.token, id: r2.id, fields: { storyboard: sb } })).status, 200);
+      fourPhotos.reelId = r2.id;
+      await db0.query(`delete from smm_settings where id = 'worker'`);
+      const noSecret = makeSmmApi({ db, auth, engine: E, storage: fakeStorage, workerSecret: '' });
+      const a = await noSecret.handle({ action: 'reel/render', token: so.token, id: r2.id }); assert.equal(a.status, 503); assert.match(a.body.error, /SMM_WORKER_SECRET/);
+      const none = makeSmmApi({ db, auth, engine: E, storage: fakeStorage, workerSecret: 'w-secret-123' });
+      const hz = await none.handle({ action: 'worker/health', token: so.token }); assert.equal(hz.body.worker.ready, false); assert.ok(hz.body.worker.missing.some((m) => /SMM_GITHUB_TOKEN/.test(m)));
+      const b = await none.handle({ action: 'reel/render', token: so.token, id: r2.id }); assert.equal(b.status, 200);
+      assert.equal(b.body.job.status, 'FAILED', 'no endless waiting'); assert.equal(b.body.started, false); assert.match(b.body.job.log, /SMM_GITHUB_TOKEN and SMM_GITHUB_REPO/);
+      const gh = makeSmmApi({ db, auth, engine: E, storage: fakeStorage, workerSecret: 'w-secret-123', workerSetup: { via: 'GITHUB', problem: '' }, startWorker: async () => ({ ok: false, via: 'GITHUB', error: 'GitHub refused to start the workflow (HTTP 401: Bad credentials).' }) });
+      const c = await gh.handle({ action: 'reel/render', token: so.token, id: r2.id }); assert.equal(c.body.job.status, 'FAILED'); assert.match(c.body.job.log, /HTTP 401/);
+      assert.deepEqual(c.body.job.events.map((x) => x.step), ['QUEUED', 'WORKER_NOT_STARTED', 'FAILED']);
+      for (const action of ['worker/health', 'reel/cancel']) assert.equal((await smm9.handle({ action, token: sp.token, id: r2.id })).status, 403, action);
+      assert.equal((await smm9.handle({ action: 'worker/progress', jobId: c.body.job.id })).status, 401, 'progress needs the worker secret');
+    });
+    await test('v26bq smm: Reel render: a failed GitHub run, a job nobody takes and a silent worker all end as FAILED with the reason; stop and retry work', async () => {
+      const id = fourPhotos.reelId, starts = [];
+      let run = null;
+      const gh = makeSmmApi({ db, auth, engine: E, storage: fakeStorage, workerSecret: 'w-secret-123', cronSecret: 'cron-secret-1', workerSetup: { via: 'GITHUB', problem: '' },
+        startWorker: async (jobId) => { starts.push(jobId); return { ok: true, via: 'GITHUB' }; }, workerRun: async () => run, log: (l) => auditLines.push(JSON.parse(l)) });
+      assert.equal((await gh.handle({ action: 'worker/health', token: so.token })).body.worker.ready, true);
+      let q = await gh.handle({ action: 'reel/render', token: so.token, id }); assert.equal(q.body.job.status, 'QUEUED'); assert.equal(q.body.job.startedVia, 'GITHUB');
+      await db0.query(`update smm_render_jobs set created_at = now() - interval '2 minutes' where id = $1`, [q.body.job.id]);
+      run = { status: 'completed', conclusion: 'failure', url: 'https://github.com/o/r/actions/runs/1' };
+      let g = (await gh.handle({ action: 'posts/get', token: so.token, id })).body.post.job; assert.equal(g.status, 'FAILED'); assert.match(g.log, /ended with "failure".*actions\/runs\/1/);
+      run = null;
+      q = await gh.handle({ action: 'reel/render', token: so.token, id }); assert.equal(q.body.job.status, 'QUEUED', 'retry after a failure');
+      assert.equal((await gh.handle({ action: 'reel/render', token: so.token, id })).status, 409, 'one at a time');
+      const st = await gh.handle({ action: 'reel/cancel', token: so.token, id }); assert.equal(st.body.post.job.status, 'FAILED'); assert.match(st.body.post.job.log, /Stopped by/);
+      q = await gh.handle({ action: 'reel/render', token: so.token, id });
+      await db0.query(`update smm_render_jobs set created_at = now() - interval '11 minutes' where id = $1`, [q.body.job.id]);
+      g = (await gh.handle({ action: 'posts/get', token: so.token, id })).body.post.job; assert.equal(g.status, 'FAILED'); assert.match(g.log, /within 10 minutes.*GitHub > Actions/);
+      q = await gh.handle({ action: 'reel/render', token: so.token, id });
+      const c = await gh.handle({ action: 'worker/claim', workerSecret: 'w-secret-123', worker: 'gh-runner' }); assert.equal(c.body.job.id, q.body.job.id);
+      const pr = await gh.handle({ action: 'worker/progress', workerSecret: 'w-secret-123', jobId: q.body.job.id, stage: 'RENDERING' }); assert.equal(pr.body.running, true);
+      g = (await gh.handle({ action: 'posts/get', token: so.token, id })).body.post.job; assert.equal(g.status, 'RUNNING'); assert.equal(g.stage, 'RENDERING'); assert.equal(g.worker, 'gh-runner');
+      const h = (await gh.handle({ action: 'worker/health', token: so.token })).body.worker; assert.equal(h.alive, true); assert.equal(h.lastWorker, 'gh-runner');
+      await db0.query(`update smm_render_jobs set heartbeat_at = now() - interval '40 minutes' where id = $1`, [q.body.job.id]);
+      const t = await gh.handle({ action: 'cron/tick', cronSecret: 'cron-secret-1' }); assert.equal(t.body.rendersEnded, 1);
+      g = (await gh.handle({ action: 'posts/get', token: so.token, id })).body.post.job; assert.equal(g.status, 'FAILED'); assert.match(g.log, /stopped reporting/);
+      assert.deepEqual(g.events.map((x) => x.step), ['QUEUED', 'WORKER_STARTED', 'CLAIMED', 'RENDERING', 'FAILED']);
+      assert.equal((await gh.handle({ action: 'worker/progress', workerSecret: 'w-secret-123', jobId: q.body.job.id, stage: 'UPLOADING' })).body.running, false, 'the worker is told to stop');
+      assert.equal((await gh.handle({ action: 'worker/finish', workerSecret: 'w-secret-123', jobId: q.body.job.id, ok: true })).status, 422, 'a late finish is refused');
+      assert.equal(starts.length, 4);
+      assert.ok(['QUEUED', 'WORKER_STARTED', 'CLAIMED', 'FAILED'].every((s) => auditLines.some((x) => x.smm === 'render' && x.step === s)), 'render steps are in the function logs');
     });
     await test('v26bm smm: a failed publish is logged and can be retried; the schedule finishes it; quota and expiry are respected', async () => {
       await approve(reel.id);

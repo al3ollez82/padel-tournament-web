@@ -86,7 +86,7 @@ test('carousel editor: pick, reorder and cover; caption fields; escaped preview;
   UI.changes['smm-ed']({ dataset: { id: 'pst_1', k: 'caption' }, value: 'New words' });
   UI.acts['smm-save']({ dataset: { id: 'pst_1' } });
   const f = last(calls, 'posts/update');
-  assert.deepStrictEqual(f, { id: 'pst_1', fields: { title: 'Cup carousel', caption: 'New words', hashtags: 'JVTPadel', altText: '', items: ['ast_2', 'ast_1', 'ast_v'], coverId: 'ast_v' } });
+  assert.deepStrictEqual(f, { id: 'pst_1', fields: { title: 'Cup carousel', caption: 'New words', hashtags: 'JVTPadel', altText: '', items: ['ast_v', 'ast_2', 'ast_1'], coverId: 'ast_v' } }, 'v26bq: Cover moves the photo to the front (Instagram shows the first item as the cover)');
 });
 
 test('photo post: picking a second photo replaces the first', () => {

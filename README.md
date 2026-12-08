@@ -1053,3 +1053,26 @@ New look for the whole app, chosen from four design concepts. Rankings, draws, s
 - New test `tests/v26ax.test.js`.
 
 Deploy: run `supabase/40_theme_black_gold.sql` (adds the Black & Gold theme to the themes table), then upload the inner folder to Netlify. No edge-function logic change (the engine's theme list gained one key, so redeploy the function with `supabase functions deploy api` to accept it).
+
+## Update 26bq — carousels publish every photo; Reel renders never wait forever
+
+**Carousel publishing.** Investigation: the server already sent every carousel item, but (1) a **Photo post** (the default
+type) holds exactly one photo, and the studio labelled that photo "Cover", so a 4-photo upload went out as one photo; and
+(2) the carousel **Cover** choice was ignored, because Instagram always uses a carousel's first item as its cover. Now:
+- Carousel: **Cover** moves the photo to the front; the rest keep their order; the studio and the Approval Centre say
+  "All N are published as one carousel, in this order". Older drafts whose cover is not first must be fixed before approval.
+- Photo post: says it publishes one photo and offers **Turn into a carousel** (`posts/update` with `kind`).
+- Before sending, the server checks every chosen photo is still there and has a link; otherwise nothing is published.
+- Audit trail per attempt in `smm_publish_log.detail` (payload: total chosen, cover, items sent in order; each container;
+  status changes; media id or error), shown under **Steps** in Publishing History and logged as JSON in the function logs.
+
+**Reel renders.** The page waited forever when no worker ran (GitHub secrets not set, start refused, run failed).
+Now the start result is recorded; with no way to start a worker the render fails at once with the settings to add; a run that
+failed on GitHub is reported with its link; a job nobody takes in 10 minutes, or whose worker goes silent for 35 minutes,
+ends as Failed; **Stop** and **Render again** work; the worker reports progress (`worker/progress`); Settings has a
+**Reel render worker** card. Setup steps (including a PowerShell line for the secret): `docs/SOCIAL_INSTAGRAM.md`.
+
+Also fixed: publish attempts started in the same second could be listed in the wrong order.
+Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Deploy: run it, then
+`supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
+
