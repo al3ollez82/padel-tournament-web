@@ -1077,6 +1077,28 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26bu — Events structure (phase 5 of the AI Events plan)
+
+Step 5 of the importer, **Groups, teams and matches** (`#/coach/events/import/<id>?step=structure`), shows how the app will
+store the event (`supabase/functions/api/events/structure.js`). It only arranges what the document states and never adds
+a group, team, match, time or court.
+- **Kind:** fixed pairs become a **Group Stage** tournament with teams; partners that change from match to match (or an
+  Americano / Mexicano document) become an **Americano** with players in groups; no groups or matches = a social event
+  with no tournament. Matches on several dates stay one multi-date group stage (decision 6).
+- **Teams** named in the document, plus the pairs that play together in its matches (the same pair is one team).
+  **Groups** keep the document's order and list their teams or players in **seed order** when the document ranks them.
+  **Squads** keep their captain and members. **Matches** keep number, round, group, sides, date (the event date when the
+  match has none), start and end time, court, format and notes.
+- **Courts:** a court name is linked to an active app court by its name or court number ("C1" = "Court 1"). Anything
+  else must be picked by the admin (or left without a court); the choice is fingerprint-checked and audited.
+- **Problems** are listed as "To fix" (an unknown court, a team member without an account, no event name or date) or
+  "Check these" (a match without a time or court, a group with nobody in it, an Americano without scoring).
+- The plan converts to rows of the real tables (tournaments, teams, groups, matches, `event_match_meta`, `event_squads`,
+  `event_players`); a test writes them through `events_commit` and reads them back with the engine. Creating the event
+  from the screen comes with approval in 26bv and 26bw.
+
+Deploy: `supabase functions deploy api`, then upload the site. No new SQL.
+
 ## Update 26bt — Events player matching (phase 4 of the AI Events plan)
 
 After the AI analysis, every name the document uses (the player list, team and squad members, captains, match sides)

@@ -23,10 +23,14 @@
 //   events/import/resolve { importId, draftHash, refId, playerId | unassign | reset }   one name: use an account, leave it unassigned, undo    its author, admin
 //   events/import/rematch { importId, draftHash, isTest }   match again (test event: test players only); the admin's decisions stay            its author, admin
 //   events/import/search  { importId, q }   approved, active accounts to pick from (name, username, level only)                               its author, admin
+// 26bu-1 (phase 5), the event structure (events/structure.js):
+//   events/import/structure { importId }    groups, rankings, teams, squads, matches, times and courts as the app will store them, with problems  its author, admin
+//   events/import/court { importId, draftHash, name, courtId }   which app court a court name in the document means ('' = no court)        its author, admin
 
 import * as M from './model.js';
 import * as I from './importer.js';
 import * as P from './matching.js';
+import * as T from './structure.js';
 
 const AUDIT_LIMIT = 200;
 
@@ -323,6 +327,24 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     const row = await saveDraft(imp, draft, 'IMPORT_REMATCHED', { isTest, counts: P.summary(draft.people).counts }, who);
     return row ? ok({ import: importOut(row, 'draft') }) : stale();
   };
+  async function courtsList() { return must(await db.from('courts').select('id,name,isActive')); }
+  R['events/import/structure'] = async (req, who, access, imp) => {
+    if (!imp.draft || !Array.isArray(imp.draft.people)) return fail('Open the import again first.');
+    const courts = await courtsList();
+    return ok({ plan: T.buildPlan(imp.draft, courts, imp.draft.courtMap), courts: courts.filter((c) => c.isActive !== false).map((c) => ({ id: c.id, name: c.name })), draftHash: imp.draft_hash, status: imp.status, courtHow: T.COURT_HOW, kinds: T.KINDS });
+  };
+  R['events/import/court'] = async (req, who, access, imp) => {
+    const why = ready(imp, req); if (why === 'STALE') return stale(); if (why) return fail(why);
+    const draft = JSON.parse(JSON.stringify(imp.draft)), courts = await courtsList();
+    const name = String(req.name || '').slice(0, 80), k = I.norm(name).trim(), cid = String(req.courtId || '');
+    const plan = T.buildPlan(draft, courts, draft.courtMap);
+    if (!plan.courts.some((c) => c.key === k)) return fail('That court is not named in this import.');
+    if (cid && !courts.some((c) => c.id === cid && c.isActive !== false)) return fail('Choose one of the active courts.');
+    draft.courtMap = Object.assign({}, draft.courtMap || {}, { [k]: cid });
+    const row = await saveDraft(imp, draft, 'IMPORT_COURT_SET', { name, courtId: cid }, who);
+    if (!row) return stale();
+    return ok({ plan: T.buildPlan(row.draft, courts, row.draft.courtMap), draftHash: row.draft_hash });
+  };
   R['events/import/search'] = async (req, who, access, imp) => ok({ accounts: P.search(await accounts(), String(req.q || '').slice(0, 60), !!(imp.draft && imp.draft.isTest)) });
   R['events/import/discard'] = async (req, who, access, imp) => {
     if (imp.status !== 'READY') return fail('Only an import that is ready can be discarded.');
@@ -339,6 +361,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     'events/delete': 'ADMIN_EVENT', 'events/staff/set': 'ADMIN_EVENT', 'events/mine': 'ANY',
     'events/analyze': 'MODULE', 'events/import/list': 'MODULE', 'events/import/get': 'IMPORT', 'events/import/discard': 'IMPORT',
     'events/import/resolve': 'IMPORT', 'events/import/rematch': 'IMPORT', 'events/import/search': 'IMPORT',
+    'events/import/structure': 'IMPORT', 'events/import/court': 'IMPORT',
   };
 
   async function handle(req) {

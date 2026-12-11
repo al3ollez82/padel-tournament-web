@@ -4,6 +4,7 @@
  *   #/coach/events/new                  Create Event: the AI importer (26bs, upload or paste a document) and the manual form
  *   #/coach/events/import/<id>          v26bs: one AI import, the extracted event, what is missing, what was dropped as not in the document
  *   #/coach/events/import/<id>?step=players   v26bt: match the names with player accounts (Matched / Possible Match / Not Found / Duplicate Reference)
+ *   #/coach/events/import/<id>?step=structure v26bu: groups, rankings, teams, squads, matches, times and courts as the app will store them
  *   #/coach/events/<id>?tab=...         the event dashboard (tabs follow the event's format)
  *   #/coach/events/access               admins: which organizers may use Events
  * Every call goes to the Supabase server (supabase/functions/api/events), which checks the role again. Nothing is decided here.
@@ -136,7 +137,7 @@
 
   // ------------------------------------------------------------ v26bs: the AI importer (steps 1 to 3)
   var STEPS = ['Upload or paste', 'AI analysis', 'Review event information', 'Match players', 'Groups, teams and matches', 'Validate and approve', 'Create and enrol', 'Publish and notify'];
-  var LIVE_STEPS = 4;      // the steps this update can do; the others arrive with their phase
+  var LIVE_STEPS = 5;      // the steps this update can do; the others arrive with their phase
   function stepper(at) {
     return '<ol class="ev-steps" aria-label="Import steps">' + STEPS.map(function (x, i) {
       var n = i + 1, cls = n < at ? 'done' : n === at ? 'now' : n > LIVE_STEPS ? 'later' : '';
@@ -227,6 +228,7 @@
       }))) : '') +
       (courts.length ? section('Courts named', courts.length, list(courts, function (k) { return esc(k.name); })) : '');
     if (UI.route.query.step === 'players') return '<div class="stack">' + back + head + stepper(4) + playersStep(x, r) + '</div>';
+    if (UI.route.query.step === 'structure') return '<div class="stack">' + back + head + stepper(5) + structureStep(x) + '</div>';
     var ms = x.matching || {}, mc = ms.counts || {};
     var actions = x.status === 'READY' ? '<section class="card row wrap"><a class="btn" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=players') + '">Next: match players' + (ms.total ? ' (' + esc(ms.total) + ')' : '') + '</a><button class="btn ghost danger" data-act="ev-imp-discard" data-id="' + esc(x.id) + '">Discard import</button>' +
       '<span class="muted small">' + (ms.total ? esc(mc.MATCHED || 0) + ' matched, ' + esc(ms.needsYou || 0) + ' to confirm, ' + esc(mc.NOT_FOUND || 0) + ' not found. ' : '') + 'Groups, teams, matches and approval arrive in the next updates. This import is kept until then.</span></section>' : '';
@@ -267,11 +269,65 @@
         (ev.pick && ev.pick.importId === x.id && ev.pick.refId === p.id ? '<tr><td colspan="4">' + pickerHtml(x, p) + '</td></tr>' : '');
     });
     var tableHtml = rows.length ? '<section class="card">' + table(['Name in the document', 'Status', 'Account', ''], rows) + '</section>' : UI.empty('Nothing here', 'No name has this status.');
-    var nav = '<section class="card row wrap"><a class="btn ghost" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id)) + '">← Event information</a><button class="btn" disabled title="Arrives in the next update">Next: groups, teams and matches</button>' +
+    var nav = '<section class="card row wrap"><a class="btn ghost" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id)) + '">← Event information</a><a class="btn" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=structure') + '">Next: groups, teams and matches</a>' +
       '<span class="muted small">No account is ever created here. Names that stay unassigned are kept on the event\'s unresolved list.</span></section>';
     return '<section class="card stack-s"><h3>Match players</h3><p class="muted small">Each name in the document is compared with approved, active player accounts: exact full name, then username, then the same name in another order or without accents, then small spelling differences.</p>' + test + '</section>' +
       banner + tabs + tableHtml + nav;
   }
+  // ------------------------------------------------------------ v26bu: step 5, the event structure
+  function loadStructure(id, force) {
+    ev.str = ev.str || {};
+    if ((ev.str[id] && !force) || ev.loading['s' + id]) return ev.str[id];
+    ev.loading['s' + id] = true;
+    call('events/import/structure', { importId: id }).then(function (r) { ev.loading['s' + id] = false; ev.str[id] = r && r.ok ? r : { error: (r && r.error) || 'Could not build the structure.' }; rerender(); });
+    return ev.str[id];
+  }
+  function structureStep(x) {
+    var r = loadStructure(x.id);
+    if (!r) return loading();
+    if (r.error) return errorBox(r.error);
+    var pl = r.plan, ro = r.status !== 'READY', t = pl.tournament, c = pl.counts, how = r.courtHow || {};
+    var nav = '<section class="card row wrap"><a class="btn ghost" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=players') + '">← Match players</a><button class="btn" disabled title="Arrives in the next update">Next: validate and approve</button>' +
+      '<span class="muted small">Only what the document states is arranged here; nothing is added. Nothing is saved until you approve and create the event.</span></section>';
+    var top = '<section class="card stack-s"><h3>Event structure</h3><p class="muted small">How the app will store this event. An event with matches is backed by a normal tournament that stays hidden from players until the event is published.</p>' +
+      UI.kv('Kind', esc(pl.kindLabel)) + (t ? UI.kv('Tournament', esc(t.type === 'AMERICANO' ? 'Americano' : 'Group Stage') + ' · ' + esc(t.date ? day(t.date) : 'no date') + (t.multiDate ? ' · matches on several dates' : '') + (t.location ? ' · ' + esc(t.location) : '')) + UI.kv('Entries', esc(t.capacity) + ' ' + (t.enrollmentType === 'TEAM' ? 'teams' : 'players')) : UI.kv('Tournament', 'None: the document lists no groups or matches')) +
+      '<div class="row wrap ev-counts">' + [['Groups', c.groups], ['Teams', c.teams], ['Squads', c.squads], ['Matches', c.matches], ['Courts', c.courts], ['Players', c.players]].map(function (k) { return '<div><b>' + esc(k[1]) + '</b><span class="muted small">' + esc(k[0]) + '</span></div>'; }).join('') + '</div></section>';
+    var errs = pl.issues.filter(function (i) { return i.level === 'error'; }), warns = pl.issues.filter(function (i) { return i.level !== 'error'; });
+    var issues = (errs.length ? '<section class="card stack-s"><h3>To fix <span class="badge">' + esc(errs.length) + '</span></h3>' + list(errs, function (i) { return '<b class="ev-bad">' + esc(i.item) + '</b> ' + esc(i.message); }) + '</section>' : '<div class="banner ok">Nothing blocks this structure.</div>') +
+      (warns.length ? '<section class="card stack-s"><h3>Check these <span class="badge">' + esc(warns.length) + '</span></h3>' + list(warns, function (i) { return '<b>' + esc(i.item) + '</b> <span class="muted">' + esc(i.message) + '</span>'; }) + '</section>' : '');
+    var courts = pl.courts.length ? '<section class="card stack-s"><h3>Courts</h3>' + table(['In the document', 'App court', ''], pl.courts.map(function (k) {
+      var sel = '<select class="input" data-change="ev-court" data-id="' + esc(x.id) + '" data-name="' + esc(k.name) + '"' + (ro ? ' disabled' : '') + ' aria-label="App court for ' + esc(k.name) + '"><option value="">' + (k.how === 'NONE' ? 'No court' : 'Choose a court') + '</option>' +
+        r.courts.map(function (o) { return '<option value="' + esc(o.id) + '"' + (o.id === k.courtId ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('') + '</select>';
+      return '<tr>' + td(k.name) + '<td>' + sel + '</td><td class="muted small">' + esc(how[k.how] || k.how) + '</td></tr>';
+    })) + '</section>' : '';
+    var refs = {}; ((x.draft && x.draft.people) || []).forEach(function (p) { refs[p.id] = p; });
+    var personHtml = function (refId) { var p = refs[refId]; if (!p) return '<i class="muted">?</i>'; return p.playerId && (p.status === 'MATCHED' || p.status === 'DUPLICATE') ? esc(p.name) : '<span class="ev-bad" title="No account yet">' + esc(p.name) + '</span>'; };
+    var teamByKey = {}; pl.teams.forEach(function (tm) { teamByKey[tm.key] = tm; });
+    var teamHtml = function (tm) { return tm ? (tm.name ? '<b>' + esc(tm.name) + '</b> ' : '') + tm.refIds.map(personHtml).join(' & ') : ''; };
+    var sideHtml = function (sd) { return sd.team ? teamHtml(teamByKey[sd.team.key] || sd.team) : sd.refs.map(personHtml).join(' & '); };
+    var groups = pl.groups.length ? section('Groups and rankings', pl.groups.length, '<div class="grid ev-grid">' + pl.groups.map(function (g) {
+      return '<div class="card flat stack-s"><h4>' + esc(g.name) + '</h4>' + (g.entries.length ? '<ol class="ev-list">' + g.entries.map(function (e) { return '<li>' + (e.teamKey ? teamHtml(teamByKey[e.teamKey]) : personHtml(e.refId)) + (e.ranking ? ' <span class="badge">#' + esc(e.ranking) + '</span>' : '') + '</li>'; }).join('') + '</ol>' : '<p class="muted small">Nobody in this group.</p>') + '</div>';
+    }).join('') + '</div>', true) : '';
+    var teams = pl.teams.length ? section('Teams', pl.teams.length, table(['Team', 'Players', 'Group', 'From'], pl.teams.map(function (tm) { return '<tr>' + td(tm.name || '—') + '<td>' + tm.refIds.map(personHtml).join(' & ') + '</td>' + td(tm.group) + td(tm.source === 'document' ? 'named in the document' : 'a pair in the matches') + '</tr>'; }))) : '';
+    var squads = pl.squads.length ? section('Squads', pl.squads.length, table(['Squad', 'Captain', 'Players'], pl.squads.map(function (q) { return '<tr>' + td(q.name) + '<td>' + (q.captainRef ? personHtml(q.captainRef) : '') + '</td><td>' + q.refIds.map(personHtml).join(', ') + '</td></tr>'; }))) : '';
+    var cname = {}; r.courts.forEach(function (o) { cname[o.id] = o.name; });
+    var matches = pl.matches.length ? section('Matches', pl.matches.length, table(['#', 'Group / round', 'Side 1', 'Side 2', 'Date', 'Time', 'Court'], pl.matches.map(function (m) {
+      return '<tr>' + td(m.number) + td([m.group, m.round ? 'Round ' + m.round : ''].filter(Boolean).join(' · ')) + '<td>' + sideHtml(m.home) + '</td><td>' + sideHtml(m.away) + '</td>' + td(m.date ? day(m.date) : '') +
+        td(m.time ? E.timeLabel(m.time) + (m.endTime ? '–' + E.timeLabel(m.endTime) : '') : '') + '<td>' + (m.courtId ? esc(cname[m.courtId] || m.court) : m.court ? '<span class="ev-bad">' + esc(m.court) + '</span>' : '') + '</td></tr>';
+    })), true) : '';
+    return top + issues + courts + groups + teams + squads + matches + '<p class="muted small">Names in <span class="ev-bad">red</span> have no account yet; match them in step 4.</p>' + nav;
+  }
+  C['ev-court'] = function (el) {
+    var id = el.dataset.id, cur = ev.imp[id] && ev.imp[id].import, st = ev.str && ev.str[id];
+    if (!cur || !st) return;
+    el.disabled = true;
+    call('events/import/court', { importId: id, draftHash: st.draftHash, name: el.dataset.name, courtId: el.value }).then(function (r) {
+      el.disabled = false;
+      if (!r || !r.ok) { if (r && r.conflict) { loadImport(id, true); loadStructure(id, true); } return showErrors(r || {}); }
+      st.plan = r.plan; st.draftHash = r.draftHash; cur.draftHash = r.draftHash; UI.toast('Court saved.'); rerender();
+    });
+  };
+
   function pickerHtml(x, p) {
     var k = ev.pick, res = k.results;
     return '<div class="stack-s ev-picker"><form class="row" data-form="evPickSearch" data-id="' + esc(x.id) + '"><input class="input grow" type="search" name="q" value="' + esc(k.q || '') + '" placeholder="Search accounts by name or username" aria-label="Search accounts for ' + esc(p.name) + '" autofocus><button class="btn ghost" type="submit">Search</button><button class="btn ghost" type="button" data-act="ev-pick-close">Cancel</button></form>' +
@@ -422,7 +478,7 @@
     });
   };
   // v26bt: matching
-  function keepImport(id, imp) { var old = ev.imp[id] && ev.imp[id].import; ev.imp[id] = Object.assign({}, ev.imp[id], { ok: true, import: Object.assign({}, old || {}, imp, { text: old ? old.text : imp.text }) }); ev.imports = null; }
+  function keepImport(id, imp) { if (ev.str) delete ev.str[id]; var old = ev.imp[id] && ev.imp[id].import; ev.imp[id] = Object.assign({}, ev.imp[id], { ok: true, import: Object.assign({}, old || {}, imp, { text: old ? old.text : imp.text }) }); ev.imports = null; }
   function afterChange(id, r) {
     if (!r || !r.ok) { if (r && r.conflict) loadImport(id, true); showErrors(r || {}); return false; }
     keepImport(id, r.import); rerender(); return true;
