@@ -6,6 +6,7 @@
  *   #/coach/events/import/<id>?step=players   v26bt: match the names with player accounts (Matched / Possible Match / Not Found / Duplicate Reference)
  *   #/coach/events/import/<id>?step=structure v26bu: groups, rankings, teams, squads, matches, times and courts as the app will store them
  *   #/coach/events/import/<id>?step=validate  v26bv: overview, validation report, corrections by hand, warnings ticked, approval of the preview
+ *   #/coach/events/import/<id>?step=create    v26bw: create the event from the approved preview and enrol the matched players
  *   #/coach/events/<id>?tab=...         the event dashboard (tabs follow the event's format)
  *   #/coach/events/access               admins: which organizers may use Events
  * Every call goes to the Supabase server (supabase/functions/api/events), which checks the role again. Nothing is decided here.
@@ -138,7 +139,7 @@
 
   // ------------------------------------------------------------ v26bs: the AI importer (steps 1 to 3)
   var STEPS = ['Upload or paste', 'AI analysis', 'Review event information', 'Match players', 'Groups, teams and matches', 'Validate and approve', 'Create and enrol', 'Publish and notify'];
-  var LIVE_STEPS = 6;      // the steps this update can do; the others arrive with their phase
+  var LIVE_STEPS = 7;      // the steps this update can do; the others arrive with their phase
   function stepper(at) {
     return '<ol class="ev-steps" aria-label="Import steps">' + STEPS.map(function (x, i) {
       var n = i + 1, cls = n < at ? 'done' : n === at ? 'now' : n > LIVE_STEPS ? 'later' : '';
@@ -208,7 +209,7 @@
     var missing = rep.missing || [], dropped = rep.dropped || [], warnings = rep.warnings || [], c = rep.counts || {};
     var summary = '<section class="card row wrap ev-counts">' + [['Event details', c.fields], ['Players', c.players], ['Groups', c.groups], ['Teams', c.teams], ['Squads', c.squads], ['Matches', c.matches], ['Courts', c.courts]].map(function (k) {
       return '<div><b>' + esc(k[1] || 0) + '</b><span class="muted small">' + esc(k[0]) + '</span></div>'; }).join('') + '</section>';
-    var banners = (missing.length ? '<div class="banner warn"><b>' + esc(missing.length) + ' thing' + (missing.length === 1 ? ' is' : 's are') + ' missing or unclear.</b> Nothing was guessed; see the list below.</div>' : '<div class="banner ok">The document states everything an event needs.</div>') +
+    var banners = (x.status === 'APPLIED' && x.eventId ? '<div class="banner ok">This import created an event. <a href="' + esc(BASE + '/' + encodeURIComponent(x.eventId)) + '">Open the event</a></div>' : '') + (missing.length ? '<div class="banner warn"><b>' + esc(missing.length) + ' thing' + (missing.length === 1 ? ' is' : 's are') + ' missing or unclear.</b> Nothing was guessed; see the list below.</div>' : '<div class="banner ok">The document states everything an event needs.</div>') +
       (dropped.length ? '<div class="banner bad"><b>' + esc(dropped.length) + ' item' + (dropped.length === 1 ? ' was' : 's were') + ' dropped</b> because the document does not say ' + (dropped.length === 1 ? 'it' : 'them') + '.</div>' : '');
     var rows = FIELD_ORDER.filter(function (k) { return k in evt || errs[k] || NEEDED.indexOf(k) >= 0; }).map(function (k) {
       var has = k in evt, st = errs[k] ? UI.pill('Error', 'bad') : has ? UI.pill('OK', 'ok') : UI.pill('Missing', 'warn');
@@ -231,9 +232,10 @@
     if (UI.route.query.step === 'players') return '<div class="stack">' + back + head + stepper(4) + playersStep(x, r) + '</div>';
     if (UI.route.query.step === 'structure') return '<div class="stack">' + back + head + stepper(5) + structureStep(x) + '</div>';
     if (UI.route.query.step === 'validate') return '<div class="stack">' + back + head + stepper(6) + validateStep(x) + '</div>';
+    if (UI.route.query.step === 'create') return '<div class="stack">' + back + head + stepper(7) + createStep(x) + '</div>';
     var ms = x.matching || {}, mc = ms.counts || {};
     var actions = x.status === 'READY' ? '<section class="card row wrap"><a class="btn" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=players') + '">Next: match players' + (ms.total ? ' (' + esc(ms.total) + ')' : '') + '</a><button class="btn ghost danger" data-act="ev-imp-discard" data-id="' + esc(x.id) + '">Discard import</button>' +
-      '<span class="muted small">' + (ms.total ? esc(mc.MATCHED || 0) + ' matched, ' + esc(ms.needsYou || 0) + ' to confirm, ' + esc(mc.NOT_FOUND || 0) + ' not found. ' : '') + 'Groups, teams, matches and approval arrive in the next updates. This import is kept until then.</span></section>' : '';
+      '<span class="muted small">' + (ms.total ? esc(mc.MATCHED || 0) + ' matched, ' + esc(ms.needsYou || 0) + ' to confirm, ' + esc(mc.NOT_FOUND || 0) + ' not found. ' : '') + 'Nothing is created until you approve the preview and create the event (steps 6 and 7).</span></section>' : '';
     return '<div class="stack">' + back + head + stepper(3) + summary + banners + info + miss + drop + warn + parts + docSection(x) + actions + '</div>';
   }
 
@@ -426,7 +428,7 @@
     var approve;
     if (ro) approve = '<div class="banner">This import is ' + esc(String(r.status).toLowerCase()) + '.</div>';
     else if (ap && ap.current) approve = '<section class="card stack-s"><div class="banner ok">Approved by ' + esc(ap.byName || 'you') + ' on ' + esc(when(ap.at)) + (ap.warnings && ap.warnings.length ? ', with ' + esc(ap.warnings.length) + ' warning' + (ap.warnings.length === 1 ? '' : 's') + ' checked' : '') + '.</div>' +
-      '<div class="row wrap"><button class="btn" disabled title="Arrives in the next update">Next: create the event and enrol players</button><span class="muted small">Any change to the import from now on cancels this approval.</span></div></section>';
+      '<div class="row wrap"><a class="btn" href="' + esc(base + '?step=create') + '">Next: create the event and enrol players</a><span class="muted small">Any change to the import from now on cancels this approval.</span></div></section>';
     else approve = '<section class="card stack-s"><h3>Approve the preview</h3>' + (ap && !ap.current ? '<div class="banner warn">Approved earlier by ' + esc(ap.byName || 'someone') + ', but the import has changed since. Check it and approve again.</div>' : '') +
       '<p class="muted small">Approving confirms that this preview is what the event should be. ' + (isAdmin() ? '' : 'An admin still publishes the event. ') + 'Creating the event and enrolling the matched players is the next step.</p>' +
       '<div class="row wrap"><button class="btn" data-act="ev-approve" data-id="' + esc(x.id) + '"' + (v.counts.error || unticked ? ' disabled' : '') + '>Approve this preview</button><span class="muted small">' +
@@ -463,6 +465,39 @@
     call('events/import/approve', { importId: id, draftHash: st.draftHash, acks: Object.keys(acks).filter(function (k) { return acks[k] === true; }) }).then(function (r) {
       el.disabled = false;
       if (afterValidation(id, r)) UI.toast('Preview approved.');
+    });
+  };
+
+  // ------------------------------------------------------------ v26bw: step 7, create the event and enrol the matched players
+  function createStep(x) {
+    var base = BASE + '/import/' + encodeURIComponent(x.id);
+    if (x.status === 'APPLIED' && x.eventId) return '<div class="banner ok">This import created the event.</div><section class="card row wrap"><a class="btn" href="' + esc(BASE + '/' + encodeURIComponent(x.eventId)) + '">Open the event</a></section>';
+    if (x.status !== 'READY') return '<div class="banner">This import is ' + esc(String(x.status).toLowerCase()) + '.</div>';
+    var r = loadValidation(x.id);
+    if (!r) return loading();
+    if (r.error) return errorBox(r.error);
+    var ap = r.approval, o = r.validation.overview, pl = r.plan, t = pl.tournament;
+    if (!ap || !ap.current) return '<div class="banner warn">' + (ap ? 'The import changed after it was approved.' : 'The preview is not approved yet.') + ' Approve it in step 6 first.</div><section class="card row wrap"><a class="btn" href="' + esc(base + '?step=validate') + '">← Validate and approve</a></section>';
+    var open = pl.players.filter(function (p) { return p.status !== 'ENROLLED'; });
+    var items = ['A <b>Draft</b> event, "' + esc(o.name) + '" on ' + esc(o.eventDate ? day(o.eventDate) : 'no date') + '. Players do not see it until an admin publishes it.'];
+    if (t) items.push('A hidden ' + esc(t.type === 'AMERICANO' ? 'Americano' : 'Group Stage') + ' tournament with ' + esc(o.groups) + ' group' + (o.groups === 1 ? '' : 's') + (pl.kind === 'FIXED' ? ', ' + esc(o.teams) + ' team' + (o.teams === 1 ? '' : 's') : '') + ' and ' + esc(o.matches) + ' match' + (o.matches === 1 ? '' : 'es') + ', with their dates, times and courts.');
+    if (pl.squads.length) items.push(esc(pl.squads.length) + ' squad' + (pl.squads.length === 1 ? '' : 's') + '.');
+    items.push('<b>' + esc(o.enrolled) + '</b> matched player' + (o.enrolled === 1 ? '' : 's') + ' enrolled' + (t ? ' in the event and its tournament' : '') + ', with their group' + (pl.kind === 'FIXED' ? ', team' : '') + ' and ranking. Nobody has to register again.');
+    if (open.length) items.push(esc(open.length) + ' name' + (open.length === 1 ? '' : 's') + ' kept on the unresolved list, not enrolled: ' + esc(open.map(function (p) { return p.name; }).join(', ')) + '.');
+    return '<section class="card stack-s"><h3>Create the event</h3><p class="muted small">Approved by ' + esc(ap.byName || 'you') + ' on ' + esc(when(ap.at)) + '. This creates, in one step:</p>' + list(items, function (h) { return h; }) +
+      '<div class="row wrap"><button class="btn" data-act="ev-create" data-id="' + esc(x.id) + '">Create the event and enrol ' + esc(o.enrolled) + ' player' + (o.enrolled === 1 ? '' : 's') + '</button><span class="muted small">' + (isAdmin() ? 'You publish it from the event page when it is ready.' : 'Then send it to an admin for approval from the event page.') + '</span></div></section>' +
+      '<section class="card row wrap"><a class="btn ghost" href="' + esc(base + '?step=validate') + '">← Validate and approve</a></section>';
+  }
+  A['ev-create'] = function (el) {
+    var id = el.dataset.id, cur = ev.imp[id] && ev.imp[id].import; if (!cur) return;
+    if (!window.confirm('Create the event and enrol the matched players now?')) return;
+    el.disabled = true;
+    call('events/import/create', { importId: id, draftHash: cur.draftHash }).then(function (r) {
+      el.disabled = false;
+      if (!r || !r.ok) { if (r && (r.needsApproval || r.conflict)) { loadImport(id, true); loadValidation(id, true); } return showErrors(r || {}); }
+      dropCache(); delete ev.imp[id]; if (ev.val) delete ev.val[id]; ev.imports = null;
+      UI.toast(r.duplicate ? 'This import had already created the event.' : 'Event created. ' + r.totals.enrolled + ' player' + (r.totals.enrolled === 1 ? '' : 's') + ' enrolled.');
+      UI.go(BASE + '/' + encodeURIComponent(r.eventId));
     });
   };
 

@@ -1289,6 +1289,90 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
     assert.equal(r.approval.role, 'admin');
   });
 }
+// ---------- v26bw: create the event from the approved preview and enrol the matched players (one transaction)
+{
+  const ids = Object.fromEntries((await rows(`select username, id from players where username in ('sara.ali','mjose','qamar.s','qamar.h')`)).map((r) => [r.username, r.id]));
+  const mk = (title, matches, players, teams) => ({
+    fields: [{ field: 'name', value: title, quote: title }, { field: 'eventDate', value: '2027-02-06', quote: 'Saturday 6 February 2027' }, { field: 'venue', value: 'JVT Padel Club', quote: 'JVT Padel Club' }, { field: 'startTime', value: '18:00', quote: '6pm' }, { field: 'format', value: 'TOURNAMENT', quote: title }, { field: 'category', value: 'OPEN', quote: title }, { field: 'matchMinutes', value: '30', quote: '30 minutes' }],
+    courts: [], groups: [{ name: 'Group A', quote: 'Group A' }], squads: [], missing: [], players, teams, matches });
+  const P = (name, ranking) => ({ name, group: 'Group A', team: '', ranking: ranking || '', level: '', quote: ranking === '1' ? 'Falcons: Sara Ali & Maria José (seed 1)' : ranking === '2' ? 'Eagles: Qamar Saleh & Qamar Hassan (seed 2)' : '' });
+  const M1 = (number, s1, s2, start) => ({ number, round: '', group: 'Group A', side1: s1, side2: s2, court: 'C1', date: '', start, end: '', format: '', notes: '', quote: 'Match ' + number });
+  let reply;
+  const apiW = makeApi({ db, auth, storage, mailer, engine: E, eventsAi: { model: 'fake', async extract() { return { data: JSON.parse(JSON.stringify(reply)), model: 'fake' }; } } });
+  const sv = (b) => apiW.handle(b);
+  const approveAll = async (token, impId) => {
+    const v = await sv({ action: 'events/import/validate', token, importId: impId }); assert.equal(v.ok, true, v.error);
+    assert.equal(v.validation.counts.error, 0, JSON.stringify(v.validation.issues.filter((i) => i.level === 'error')));
+    const a = await sv({ action: 'events/import/approve', token, importId: impId, draftHash: v.draftHash, acks: v.validation.issues.filter((i) => i.level === 'warning').map((i) => i.key) }); assert.equal(a.ok, true, a.error);
+    return a;
+  };
+  let impF, evF;
+  await test('v26bw create: refused without a current approval; the approved preview becomes a Draft event with its hidden tournament, teams, matches and enrolments', async () => {
+    reply = mk('Pairs Cup III', [M1('1', ['Sara Ali', 'Maria José'], ['Qamar Saleh', 'Qamar Hassan'], '18:00'), M1('2', ['Ghosty McNoname', 'Sara Ali'], ['Qamar Saleh', 'Qamar Hassan'], '18:30')],
+      [P('Sara Ali', '1'), P('Maria José', '1'), P('Qamar Saleh', '2'), P('Qamar Hassan', '2'), P('Ghosty McNoname')],
+      [{ name: 'Falcons', group: 'Group A', players: ['Sara Ali', 'Maria José'], quote: '' }, { name: 'Eagles', group: 'Group A', players: ['Qamar Saleh', 'Qamar Hassan'], quote: '' }]);
+    reply.matches.pop();      // the not-found name stays in the player list only
+    impF = (await sv({ action: 'events/analyze', token: org.token, source: 'PASTE', text: '# Pairs Cup III\nSaturday 6 February 2027 at JVT Padel Club, 6pm, 30 minutes.\nGroup A: Falcons: Sara Ali & Maria José (seed 1), Eagles: Qamar Saleh & Qamar Hassan (seed 2), Ghosty McNoname\nMatch 1 Falcons vs Eagles, C1, 18:00' })).import;
+    assert.equal(impF.draft.people.find((p) => p.name === 'Ghosty McNoname').status, 'NOT_FOUND');
+    assert.equal((await sv({ action: 'events/import/create', token: org.token, importId: impF.id, draftHash: impF.draftHash })).needsApproval, true);
+    const a = await approveAll(org.token, impF.id);
+    assert.equal((await sv({ action: 'events/import/create', token: player.token, importId: impF.id, draftHash: a.draftHash })).forbidden, true);
+    assert.equal((await sv({ action: 'events/import/create', token: org.token, importId: impF.id, draftHash: 'old' })).conflict, true);
+    const c = await sv({ action: 'events/import/create', token: org.token, importId: impF.id, draftHash: a.draftHash }); assert.equal(c.ok, true, c.error);
+    assert.deepEqual([c.totals.enrolled, c.totals.unresolved, c.totals.teams, c.totals.matches, c.totals.groups], [4, 1, 2, 1, 1]);
+    evF = c.eventId;
+    const e = (await rows(`select status, name, format, category, venue, match_minutes, tournament_id, source_import_id, organizer_id, court_ids, created_by from events where id = $1`, [evF]))[0];
+    assert.deepEqual([e.status, e.name, e.format, e.category, e.venue, e.match_minutes, e.source_import_id, e.court_ids], ['DRAFT', 'Pairs Cup III', 'TOURNAMENT', 'OPEN', 'JVT Padel Club', 30, impF.id, ['c1']]);
+    assert.equal(e.organizer_id, e.created_by);
+    const t = (await rows(`select type, "isDraft", "eventId", "fixedPairs", date from tournaments where id = $1`, [e.tournament_id]))[0];
+    assert.deepEqual(t, { type: 'GROUP_STAGE', isDraft: true, eventId: evF, fixedPairs: true, date: '2027-02-06' });
+    const ep = await rows(`select player_id, source_name, status, group_name, team_id, ranking, match_kind from event_players where event_id = $1 order by source_name`, [evF]);
+    assert.equal(ep.length, 5);
+    const sara = ep.find((p) => p.source_name === 'Sara Ali');
+    assert.deepEqual([sara.player_id, sara.status, sara.group_name, sara.ranking, sara.match_kind], [ids['sara.ali'], 'ENROLLED', 'Group A', '1', 'MATCHED']);
+    assert.ok(sara.team_id && (await rows(`select "playerIds" from teams where id = $1`, [sara.team_id]))[0].playerIds.includes(ids.mjose), 'enrolled with her partner');
+    const ghost = ep.find((p) => p.source_name === 'Ghosty McNoname'); assert.deepEqual([ghost.player_id, ghost.status], [null, 'UNRESOLVED']);
+    assert.equal((await rows(`select status from event_imports where id = $1`, [impF.id]))[0].status, 'APPLIED');
+    const log = (await rows(`select action from event_audit where event_id = $1 order by seq`, [evF])).map((r) => r.action);
+    assert.ok(log.includes('EVENT_CREATED') && log.includes('PLAYERS_ENROLLED'), log.join());
+  });
+  await test('v26bw create: once per import; the event shows on the dashboard; players see nothing until it is published', async () => {
+    const again = await sv({ action: 'events/import/create', token: org.token, importId: impF.id, draftHash: 'anything' });
+    assert.deepEqual([again.ok, again.duplicate, again.eventId], [true, true, evF]);
+    assert.equal((await rows(`select count(*)::int c from events where source_import_id = $1`, [impF.id]))[0].c, 1);
+    const g = await sv({ action: 'events/get', token: org.token, id: evF }); assert.equal(g.ok, true, g.error);
+    assert.equal(g.players.filter((p) => p.status === 'ENROLLED').length, 4); assert.equal(g.tournament.isDraft, true);
+    const tid = g.tournament.id;
+    const snapO = (await call({ action: 'snapshot', token: org.token })).state;
+    assert.equal(snapO.teams.filter((x) => x.tournamentId === tid).length, 2);
+    assert.equal(snapO.matches.filter((x) => x.tournamentId === tid && x.courtId === 'c1' && x.time === '18:00').length, 1);
+    const sara = await call({ action: 'login', username: 'sara.ali', password: 'padel123' });
+    if (sara.ok) assert.equal((await call({ action: 'snapshot', token: sara.token })).state.tournaments.some((x) => x.id === tid), false, 'a draft is hidden even from its players');
+    assert.equal((await sv({ action: 'events/mine', token: player.token })).events.some((x) => x.id === evF), false);
+  });
+  await test('v26bw create: an Americano enrols each player as a one-player entry; a change after approval or an account blocked since is refused', async () => {
+    reply = mk('Americano Night', [M1('1', ['Sara Ali', 'Maria José'], ['Qamar Saleh', 'Qamar Hassan'], '19:00'), M1('2', ['Sara Ali', 'Qamar Saleh'], ['Maria José', 'Qamar Hassan'], '19:30')],
+      [P('Sara Ali'), P('Maria José'), P('Qamar Saleh'), P('Qamar Hassan')], []);
+    reply.fields.push({ field: 'scoringRules', value: '16 points per match', quote: '16 points per match' });
+    const imp = (await sv({ action: 'events/analyze', token: adminTok, source: 'PASTE', text: '# Americano Night\nSaturday 6 February 2027 at JVT Padel Club, 6pm, 30 minutes, 16 points per match.\nGroup A: Sara Ali, Maria José, Qamar Saleh, Qamar Hassan\nMatch 1 Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 19:00\nMatch 2 Sara Ali & Qamar Saleh vs Maria José & Qamar Hassan, C1, 19:30' })).import;
+    let a = await approveAll(adminTok, imp.id);
+    const ed = await sv({ action: 'events/import/edit', token: adminTok, importId: imp.id, draftHash: a.draftHash, event: { venue: 'JVT Club' } }); assert.equal(ed.ok, true, ed.error);
+    assert.equal((await sv({ action: 'events/import/create', token: adminTok, importId: imp.id, draftHash: ed.draftHash })).needsApproval, true, 'the approval is out of date');
+    a = await approveAll(adminTok, imp.id);
+    await db.from('players').update({ blocked: true }).eq('id', ids['qamar.h']);
+    const blocked = await sv({ action: 'events/import/create', token: adminTok, importId: imp.id, draftHash: a.draftHash });
+    await db.from('players').update({ blocked: false }).eq('id', ids['qamar.h']);
+    assert.match(blocked.error || '', /no longer active/);
+    const c = await sv({ action: 'events/import/create', token: adminTok, importId: imp.id, draftHash: a.draftHash }); assert.equal(c.ok, true, c.error);
+    const tid = c.tournamentId;
+    assert.equal((await rows(`select type from tournaments where id = $1`, [tid]))[0].type, 'AMERICANO');
+    const teams = await rows(`select "playerIds" from teams where "tournamentId" = $1`, [tid]);
+    assert.equal(teams.length, 4); assert.ok(teams.every((x) => x.playerIds.length === 1));
+    assert.equal((await rows(`select count(*)::int c from matches where "tournamentId" = $1 and cardinality("homePlayerIds") = 2`, [tid]))[0].c, 2);
+    const g = (await call({ action: 'snapshot', token: adminTok })).state.groups.find((x) => x.tournamentId === tid);
+    assert.equal(g.playerIds.length, 4);
+  });
+}
 await test('unknown action', async () => { assert.equal((await call({ action: 'dropEverything' })).ok, false); });
 console.log(`\n${passed} server tests passed`);
 
