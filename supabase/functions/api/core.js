@@ -7,12 +7,13 @@
 // from the players table. Row-level security protects direct access; this code is the only thing that bypasses it.
 
 import { detectEvents, dueReminders, queueEvents } from './notifications/events.js';
+import { makeEvents } from './events/service.js';
 
 const PAGE = 1000;
 // Columns written back per table (everything the engine knows about). Password data is never part of this.
 const COLS = {
   players: ['id', 'username', 'firstName', 'lastName', 'gender', 'level', 'phone', 'address', 'joinedOn', 'role', 'preferredSide', 'photoUrl', 'ranking', 'email', 'preferredTheme', 'is_jvt_resident', 'allow_players_create_match', 'blocked', 'is_test_player', 'is_approved', 'approval_status', 'approved_by', 'approved_at'],
-  tournaments: ['id', 'name', 'level', 'date', 'location', 'fixedPairs', 'capacity', 'isActive', 'fees', 'stage', 'type', 'scoringMode', 'scoringTarget', 'drawOption', 'imageUrl', 'status', 'closedAt', 'whatsappGroupLink', 'category', 'leagueId', 'waitingList', 'isTestTournament', 'drawMethod', 'partnerPicks', 'partnerRequests', 'theme', 'platePartnerMode', 'platePicks', 'rankingType', 'enrollmentType', 'knockoutSize', 'bracketConfirmed', 'bracketMap', 'koRecorders', 'koFormats', 'qualSeeding', 'poolConfig', 'rankOverrides'],
+  tournaments: ['id', 'name', 'level', 'date', 'location', 'fixedPairs', 'capacity', 'isActive', 'fees', 'stage', 'type', 'scoringMode', 'scoringTarget', 'drawOption', 'imageUrl', 'status', 'closedAt', 'whatsappGroupLink', 'category', 'leagueId', 'waitingList', 'isTestTournament', 'drawMethod', 'partnerPicks', 'partnerRequests', 'theme', 'platePartnerMode', 'platePicks', 'rankingType', 'enrollmentType', 'knockoutSize', 'bracketConfirmed', 'bracketMap', 'koRecorders', 'koFormats', 'qualSeeding', 'poolConfig', 'rankOverrides', 'eventId', 'isDraft'],
   leagues: ['id', 'code', 'name', 'gender', 'startDate', 'weeks', 'totalGames', 'weekday', 'startTime', 'endTime', 'courtIds', 'status', 'season', 'createdAt', 'movedWeek', 'movementWeek', 'imageUrl', 'rankingType', 'closedAt', 'podium'],
   leagueDivisions: ['id', 'leagueId', 'name', 'number', 'startTime', 'endTime', 'size', 'courtIds', 'promote', 'demote'],
   leagueMembers: ['id', 'leagueId', 'divisionId', 'playerId', 'kind', 'joinedOn', 'seed'],
@@ -683,6 +684,9 @@ export function makeApi({ db, auth, storage, mailer, ai, aiMinGapMs = 8000, engi
     return fail('Unknown action.');
   }
 
+  // v26br: the Events module (events/service.js). Its routes check roles and the admin's per-organizer switch themselves.
+  const events = makeEvents({ db, E, whoIs, saveImage, act, now });
+
   async function handle(req) {
     try {
       var byTid = /^requests\/by-tournament\/(.+)$/.exec(String(req.action || ''));      // /api/requests/by-tournament/:id
@@ -801,7 +805,7 @@ export function makeApi({ db, auth, storage, mailer, ai, aiMinGapMs = 8000, engi
         case 'whatsapp/tick': return await whatsapp(req, 'tick');
         case 'whatsapp/prefs': return await whatsapp(req, 'prefs');
         case 'whatsapp/prefs/set': return await whatsapp(req, 'prefs/set');
-        default: return fail('Unknown action.');
+        default: return String(req.action || '').indexOf('events/') === 0 ? await events.handle(req) : fail('Unknown action.');
       }
     } catch (e) {
       return fail(String((e && e.message) || e));

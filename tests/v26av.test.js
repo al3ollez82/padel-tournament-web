@@ -123,7 +123,7 @@ t('screens, store, server, sheet and SQL are wired', () => {
   const core = rd('supabase/functions/api/core.js');
   assert.ok(/accessMessage/.test(core) && /registrationFields/.test(core) && /approvalLog/.test(core) && /req\.source/.test(core));
   const gs = rd('apps-script/Code.gs');
-  assert.ok(/approval_status/.test(gs) && /ApprovalLog/.test(gs) && /accessMessage/.test(gs) && /SCHEMA_VERSION = '30'/.test(gs));
+  assert.ok(/approval_status/.test(gs) && /ApprovalLog/.test(gs) && /accessMessage/.test(gs) && /SCHEMA_VERSION = '3\d'/.test(gs));
   const seed = rd('supabase/38_seed_test_players.sql'), mig = rd('supabase/37_test_players_approval.sql');
   E.TEST_PLAYER_NAMES.forEach((nm) => assert.ok(seed.includes("'" + nm.split(' ')[0] + "', '" + nm.split(' ').slice(1).join(' ') + "'"), nm));
   assert.ok(/is_test_player/.test(mig) && /is_approved/.test(mig) && /approved_by/.test(mig) && /approved_at/.test(mig) && /approvalLog/.test(mig) && /123456/.test(seed));

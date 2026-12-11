@@ -19,6 +19,7 @@ Source of truth: `supabase/01_schema.sql` plus incremental migrations `02`..`38`
 | `"approvalLog"` | Audit log of registration approvals (v26av) |
 | `leagues`, `"leagueDivisions"`, `"leagueMembers"`, `"leagueWeeks"`, `"leagueEntries"`, `"leagueMatches"`, `"leagueRankings"` | League module |
 | `settings`, `themes`, `group_rankings` | Key/value settings, themes, stored group rankings (Americano) |
+| `events`, `event_players`, `event_squads`, `event_match_meta`, `event_imports`, `event_staff`, `event_access`, `event_updates`, `event_audit` | Events module (v26br, migration 51, service role only). An event with matches points to one tournament (`events.tournament_id`; `tournaments.eventId` back). `tournaments.isDraft` hides an unpublished event's tournament from players (read policies use `tournament_is_draft`). `events_commit(jsonb)` writes a whole event in one transaction (idempotent per commit key / import); `events_delete`; `event_audit` is append-only |
 | `notification_queue`, `notification_audit`, `notification_prefs`, `notification_settings` | WhatsApp queue + history, append-only audit, per-player opt-out, admin switches (v26bf, migration 42, service role only; see WHATSAPP.md) |
 
 ## Relationships (logical, mostly text ids, not all FK-enforced)

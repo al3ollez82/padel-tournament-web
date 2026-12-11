@@ -34,6 +34,9 @@ Action-level guards in `runAction`: unknown action; blocked/unapproved user; rol
 ## `ai/plan`
 Organizer-only, 8 s minimum gap per user, calls Anthropic Messages API (secrets `ANTHROPIC_API_KEY`, `AI_MODEL`, default `claude-sonnet-5-5`). The model only returns a JSON plan; the engine validates names/courts, previews on a cloned state, and only `applyAiSchedule` / `applyAiDraw` (organizer approval) change data, re-validating on the server. Errors surface Anthropic's message (e.g. 400 can mean no API credit).
 
+## `events/*` (v26br)
+Events module (`supabase/functions/api/events/service.js`, ROUTES lists who may call each route). Admins and organizers whose access an admin has not switched off (`event_access`): `events/meta`, `events/list` (`scope` all/upcoming/active/completed/history, `q`), `events/create` (`fields`, `key` against double submission). Managers of the event (admin, its organizer, creator or staff): `events/get`, `events/update` (`id`, `version`, `fields`), `events/status` (`change` submit/return/publish/start/complete/cancel; publish, return and cancel are admin only), `events/audit`. Admin only: `events/delete` (Draft or Cancelled), `events/staff/set`, `events/access/list`, `events/access/set`. Any signed-in player: `events/mine` (published events they are enrolled in). Replies `{ok:false, error, forbidden|notFound|conflict|errors}` on refusal.
+
 ## `whatsapp/*` (v26bf)
 WhatsApp notifications through UltraMsg (secrets `ULTRAMSG_INSTANCE_ID`, `ULTRAMSG_TOKEN`, `WHATSAPP_CRON_SECRET`). Every successful `act` queues messages for what changed (see `docs/WHATSAPP.md`). Admin only: `status`, `settings`, `test`, `logs`, `failed`, `audit`, `retry`, `process`; `tick` also accepts the cron `secret`; any signed-in user: `prefs`, `prefs/set`.
 

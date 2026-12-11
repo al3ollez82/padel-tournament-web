@@ -29,7 +29,7 @@ var ADMIN_PASSWORD = 'change-me-now';   // CHANGE THIS before sharing the site
 // paste the sheet's ID (the long text between /d/ and /edit in its address).
 var SPREADSHEET_ID = '';
 var TOKEN_DAYS = 7;
-var SCHEMA_VERSION = '30';
+var SCHEMA_VERSION = '31';
 var IMAGE_FOLDER = 'JVT Padel Community Images';   // Google Drive folder that receives uploaded pictures
 var MAX_IMAGE_BYTES = 2000000;
 
@@ -44,7 +44,7 @@ var TABLES = {
   Tournaments: [['id', 's'], ['name', 's'], ['level', 's'], ['date', 's'], ['location', 's'], ['fixedPairs', 'b'],
     ['capacity', 'n'], ['isActive', 'b'], ['fees', 'n'], ['stage', 's'],
     ['type', 's'], ['scoringMode', 's'], ['scoringTarget', 'n'], ['drawOption', 's'], ['imageUrl', 's'], ['status', 's'], ['closedAt', 's'], ['whatsappGroupLink', 's'],
-    ['category', 's'], ['leagueId', 's'], ['waitingList', 'b'], ['isTestTournament', 'b'], ['drawMethod', 's'], ['partnerPicks', 'l'], ['partnerRequests', 'l'], ['platePartnerMode', 's'], ['platePicks', 'l'], ['rankingType', 's'], ['enrollmentType', 's'], ['theme', 's'], ['knockoutSize', 's'], ['bracketConfirmed', 's'], ['bracketMap', 's'], ['koRecorders', 's'], ['koFormats', 's'], ['qualSeeding', 's'], ['poolConfig', 's'], ['rankOverrides', 's']],   // v11: category = MEN | LADIES | MIX (Tournament Type); leagueId links a tournament to a league
+    ['category', 's'], ['leagueId', 's'], ['waitingList', 'b'], ['isTestTournament', 'b'], ['drawMethod', 's'], ['partnerPicks', 'l'], ['partnerRequests', 'l'], ['platePartnerMode', 's'], ['platePicks', 'l'], ['rankingType', 's'], ['enrollmentType', 's'], ['theme', 's'], ['knockoutSize', 's'], ['bracketConfirmed', 's'], ['bracketMap', 's'], ['koRecorders', 's'], ['koFormats', 's'], ['qualSeeding', 's'], ['poolConfig', 's'], ['rankOverrides', 's'], ['eventId', 's'], ['isDraft', 'b']],   // v11: category = MEN | LADIES | MIX (Tournament Type); leagueId links a tournament to a league
   // v11/v12: leagues. League A / League B / Ladies Beginners, each with divisions of 8, weekly league days, a confirmation list
   // per day, Americano matches and a ranking stored per week and division. weekday: 0 = Sunday ... 6 = Saturday.
   Leagues: [['id', 's'], ['name', 's'], ['season', 's'], ['status', 's'], ['createdAt', 's'],

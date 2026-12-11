@@ -30,6 +30,7 @@
     wa: '<path d="M3.5 20.5l1.3-4.1A8.5 8.5 0 1 1 8 19.6z"/><path d="M9 8.5c0 3.2 2.3 6 5.6 6.6l1.1-1.3-2-1-.8.8a4.4 4.4 0 0 1-2.4-2.4l.8-.8-1-2L9 8.5z"/>',
     insta: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="0.8"/>',      // v26bg: Social Media Manager
     dot: '<circle cx="12" cy="12" r="2.2"/>',
+    events: '<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><circle cx="12" cy="15" r="2.6"/>',      // v26br: Events module
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0M17 4a3.5 3.5 0 0 1 0 7M22 20a6 6 0 0 0-4-5.6"/>'
   };
   function badge(n) { return n ? '<span class="badge">' + n + '</span>' : ''; }
@@ -50,7 +51,7 @@
     ];
     var main = all.filter(function (x) { return nav[x[5]] !== false; });
     var more = org ?
-      [['#/live', 'Live', 'clock', c0 === 'live'], ['#/rankings', 'Rankings', 'league', c0 === 'rankings'], ['#/coach/alerts', 'Organizer alerts', 'bell', cur[1] === 'alerts', badge(orgAlerts)], ['#/alerts', 'My alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/coach/registrations', 'Registrations', 'user', cur[1] === 'registrations', badge(E.registrationStats(s).pending)], ['#/coach/players', 'Players', 'user', cur[1] === 'players'], ['#/coach/organizers', 'Organizers', 'user', cur[1] === 'organizers'], ['#/games', 'My games', 'list', c0 === 'games']].concat(S.role() === 'admin' ? [['#/coach/whatsapp', 'WhatsApp', 'wa', cur[1] === 'whatsapp']] : []) :
+      [['#/live', 'Live', 'clock', c0 === 'live'], ['#/rankings', 'Rankings', 'league', c0 === 'rankings'], ['#/coach/alerts', 'Organizer alerts', 'bell', cur[1] === 'alerts', badge(orgAlerts)], ['#/alerts', 'My alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/coach/registrations', 'Registrations', 'user', cur[1] === 'registrations', badge(E.registrationStats(s).pending)], ['#/coach/players', 'Players', 'user', cur[1] === 'players'], ['#/coach/events', 'Events', 'events', cur[1] === 'events'], ['#/coach/organizers', 'Organizers', 'user', cur[1] === 'organizers'], ['#/games', 'My games', 'list', c0 === 'games']].concat(S.role() === 'admin' ? [['#/coach/whatsapp', 'WhatsApp', 'wa', cur[1] === 'whatsapp']] : []) :
       [['#/alerts', 'Alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/requests', 'Partner requests', 'user', c0 === 'requests', badge(E.requestTabs(s, id).reduce(function (n, x) { return n + x.pending; }, 0))], ['#/games', 'My games', 'list', c0 === 'games'], ['#/players', 'Players', 'user', c0 === 'players']];
     more = more.filter(function (x) { return x[2] === 'bell' ? nav.alerts : (x[1] === 'Players' ? nav.players !== false || org : (x[1] === 'My games' ? nav.games : true)); });
     var social = org && UI.socialMenuItems ? UI.socialMenuItems(org) : [];      // v26bg: admins and organizers only (js/social.js)
@@ -66,12 +67,13 @@
     if (org) {
       var pend = E.registrationStats(s).pending;
       return [['#/coach', 'Dashboard', 'court', c0 === 'coach' && (!cur[1] || ['t', 'new', 'edit', 'gallery'].indexOf(cur[1]) >= 0), ''],
-        ['#/tournaments', 'Events', 'cup', events, ''],
+        ['#/tournaments', 'Tournaments', 'cup', events, ''],
+        ['#/coach/events', 'Events', 'events', c0 === 'coach' && cur[1] === 'events', ''],      // v26br: the Events module; the Tournaments tab keeps its old place
         ['#/results', 'Results', 'board', c0 === 'results' || c0 === 'live', UI.resultsDueCount ? (UI.resultsDueCount() || '') + '' : ''],
         ['#/coach/players', 'Players', 'racket', c0 === 'coach' && ['players', 'registrations'].indexOf(cur[1]) >= 0, pend ? String(pend) : '']];
     }
     return [['#/home', 'Home', 'court', c0 === 'home', ''],
-      nav.tournaments ? ['#/tournaments', 'Events', 'cup', events, ''] : null,
+      nav.tournaments ? ['#/tournaments', 'Tournaments', 'cup', events, ''] : null,      // v26br: 'Events' is now the Events module (organizers)
       acc.resident ? ['#/live', 'Live', 'ball', c0 === 'live', ''] : null,
       acc.resident ? ['#/rankings', 'Rankings', 'podium', c0 === 'rankings', ''] : (nav.games ? ['#/games', 'My games', 'list', c0 === 'games', ''] : null)].filter(Boolean);
   }
