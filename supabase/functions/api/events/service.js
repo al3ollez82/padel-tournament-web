@@ -26,11 +26,18 @@
 // 26bu-1 (phase 5), the event structure (events/structure.js):
 //   events/import/structure { importId }    groups, rankings, teams, squads, matches, times and courts as the app will store them, with problems  its author, admin
 //   events/import/court { importId, draftHash, name, courtId }   which app court a court name in the document means ('' = no court)        its author, admin
+// 26bv-1 (phase 6), validation and approval (events/validate.js):
+//   events/import/validate { importId }      the full preview and the validation report (errors block; warnings must be ticked)     its author, admin
+//   events/import/edit { importId, draftHash, event: { fields } | match: { index, date, start, end, court, group, number | remove | restore } }
+//                                            a correction by hand; the document text is never changed; audited with before and after   its author, admin
+//   events/import/approve { importId, draftHash, acks }   approves the preview as it is now (no errors, every warning ticked); any later
+//                                            change to the draft makes the approval out of date. Creating the event is phase 7.             its author, admin
 
 import * as M from './model.js';
 import * as I from './importer.js';
 import * as P from './matching.js';
 import * as T from './structure.js';
+import * as V from './validate.js';
 
 const AUDIT_LIMIT = 200;
 
@@ -250,6 +257,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     id: r.id, eventId: r.event_id || '', kind: r.kind, source: r.source, fileName: r.file_name, status: r.status, error: r.error || '', model: r.model,
     createdBy: r.created_by, createdAt: r.created_at,
     name: (r.draft && r.draft.event && r.draft.event.name) || '', counts: (r.report && r.report.counts) || {},
+    approved: !!(r.report && r.report.approval && r.draft_hash && r.report.approval.draftHash === r.draft_hash),
   }, withText ? { chars: String(r.source_text || '').length, text: withText === 'draft' ? undefined : r.source_text, draft: r.draft, report: r.report, draftHash: r.draft_hash, matching: P.summary((r.draft && r.draft.people) || []) } : {});
   // 26bt: the accounts a name can be matched with (approved, not blocked; eligible() also picks test or real players)
   async function accounts() { return must(await db.from('players').select('id,firstName,lastName,username,level,gender,role,is_approved,approval_status,blocked,is_test_player')); }
@@ -292,7 +300,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   };
 
   R['events/import/list'] = async (req, who) => {
-    let q = db.from('event_imports').select('id,event_id,kind,source,file_name,status,error,model,created_by,created_at,draft,report').order('created_at', { ascending: false }).limit(30);
+    let q = db.from('event_imports').select('id,event_id,kind,source,file_name,status,error,model,created_by,created_at,draft,report,draft_hash').order('created_at', { ascending: false }).limit(30);
     if (who.role !== 'admin') q = q.eq('created_by', who.userId);
     const rows = must(await q);
     const people = await playersByIds(rows.map((r) => r.created_by));
@@ -345,6 +353,57 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     if (!row) return stale();
     return ok({ plan: T.buildPlan(row.draft, courts, row.draft.courtMap), draftHash: row.draft_hash });
   };
+  // ---- 26bv: the validation report, corrections by hand, and the approval of the preview
+  async function validateOut(imp, extra) {
+    const courts = await courtsList();
+    const plan = T.buildPlan(imp.draft, courts, imp.draft.courtMap);
+    const validation = V.validate(imp.draft, plan, { today: M.dubaiToday(now()), accounts: await accounts(), report: imp.report });
+    const a = imp.report && imp.report.approval;
+    const approval = a ? Object.assign({}, a, { byName: nameOf((await playersByIds([a.by])).get(a.by)), current: a.draftHash === imp.draft_hash }) : null;
+    return ok(Object.assign({ plan, validation, approval, draftHash: imp.draft_hash, status: imp.status, event: imp.draft.event || {}, edited: imp.draft.edited || {},
+      courts: courts.filter((c) => c.isActive !== false).map((c) => ({ id: c.id, name: c.name })), checks: V.CHECK_LABEL, fieldLabels: M.FIELD_LABEL, editFields: V.EDIT_FIELDS }, extra || {}));
+  }
+  R['events/import/validate'] = async (req, who, access, imp) => {
+    if (!imp.draft || !Array.isArray(imp.draft.people)) return fail('Open the import again first.');
+    return validateOut(imp);
+  };
+  R['events/import/edit'] = async (req, who, access, imp) => {
+    const why = ready(imp, req); if (why === 'STALE') return stale(); if (why) return fail(why);
+    const draft = JSON.parse(JSON.stringify(imp.draft));
+    let detail;
+    if (req.event && typeof req.event === 'object') {
+      const r = V.editEvent(draft, req.event);
+      if (r.errors.length) return invalid(r.errors);
+      if (!Object.keys(r.changes).length) return fail('Nothing changed.');
+      draft.event = r.event;
+      draft.edited = Object.assign({}, draft.edited || {}, Object.fromEntries(Object.keys(r.changes).map((k) => [k, true])));
+      detail = { target: 'event', changes: r.changes };
+    } else if (req.match && typeof req.match === 'object') {
+      const courts = await courtsList(), plan = T.buildPlan(draft, courts, draft.courtMap);
+      const names = plan.courts.map((c) => c.name).concat(courts.filter((c) => c.isActive !== false).map((c) => c.name));
+      const r = V.editMatch(draft, plan, req.match.index, req.match, names);
+      if (r.error) return fail(r.error);
+      draft.matches[Number(req.match.index)] = r.match;
+      const m = r.match;
+      detail = { target: 'match', index: Number(req.match.index), label: 'Match ' + (m.number || Number(req.match.index) + 1), changes: r.changes };
+    } else return fail('Nothing to change.');
+    const row = await saveDraft(imp, draft, 'IMPORT_EDITED', detail, who);
+    return row ? validateOut(row) : stale();
+  };
+  R['events/import/approve'] = async (req, who, access, imp) => {
+    const why = ready(imp, req); if (why === 'STALE') return stale(); if (why) return fail(why);
+    const courts = await courtsList();
+    const v = V.validate(imp.draft, T.buildPlan(imp.draft, courts, imp.draft.courtMap), { today: M.dubaiToday(now()), accounts: await accounts(), report: imp.report });
+    const err = V.approvalError(v, req.acks);
+    if (err) return fail(err, { counts: v.counts });
+    const warnings = v.issues.filter((x) => x.level === 'warning').map((x) => x.key);
+    const approval = { draftHash: imp.draft_hash, by: who.userId, role: who.role, at: now().toISOString(), warnings, counts: v.counts,
+      totals: { players: v.overview.players, enrolled: v.overview.enrolled, unresolved: v.overview.unresolved, groups: v.overview.groups, teams: v.overview.teams, matches: v.overview.matches, courts: v.overview.courts } };
+    const done = must(await db.from('event_imports').update({ report: Object.assign({}, imp.report || {}, { approval }), updated_at: approval.at }).eq('id', imp.id).eq('draft_hash', imp.draft_hash).eq('status', 'READY').select('id'));
+    if (!done || !done.length) return stale();
+    await audit(who, imp.event_id || '', 'IMPORT_APPROVED', { importId: imp.id, draftHash: imp.draft_hash, warningsChecked: warnings.length, totals: approval.totals }, imp.id);
+    return validateOut(must(await db.from('event_imports').select('*').eq('id', imp.id).maybeSingle()));
+  };
   R['events/import/search'] = async (req, who, access, imp) => ok({ accounts: P.search(await accounts(), String(req.q || '').slice(0, 60), !!(imp.draft && imp.draft.isTest)) });
   R['events/import/discard'] = async (req, who, access, imp) => {
     if (imp.status !== 'READY') return fail('Only an import that is ready can be discarded.');
@@ -362,6 +421,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     'events/analyze': 'MODULE', 'events/import/list': 'MODULE', 'events/import/get': 'IMPORT', 'events/import/discard': 'IMPORT',
     'events/import/resolve': 'IMPORT', 'events/import/rematch': 'IMPORT', 'events/import/search': 'IMPORT',
     'events/import/structure': 'IMPORT', 'events/import/court': 'IMPORT',
+    'events/import/validate': 'IMPORT', 'events/import/edit': 'IMPORT', 'events/import/approve': 'IMPORT',
   };
 
   async function handle(req) {

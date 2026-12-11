@@ -1077,6 +1077,31 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26bv — Events validation and approval (phase 6 of the AI Events plan)
+
+Step 6 of the importer, **Validate and approve** (`#/coach/events/import/<id>?step=validate`), shows the complete preview
+and a validation report (`supabase/functions/api/events/validate.js`). Nothing is created yet: that is step 7 (26bw).
+- **Event overview:** name, date and location, category and format, players (enrolled / unresolved), groups, teams,
+  matches and courts. Then the **match schedule** (Match, Group, Team 1, Team 2, Court, Date, Time) and the groups with
+  their rankings.
+- **Checks**, grouped as Players, Groups, Rankings, Matches, Courts, Player clashes / dates and times, Totals and Event
+  information: names still to decide (Possible Match), names not found, repeats, a man's account in a Ladies event; a
+  player in two groups or playing in another group's match; missing or repeated rankings; the same match listed twice, a
+  player twice in one match, a repeated match number; two matches on one court at once; a player in two matches at once;
+  an end before the start, dates outside the event, a past date; totals the document states that differ from what was
+  found; missing name, date, location, start time, format or category.
+- Clashes use the event's **match length** (set it in the corrections); when it is not known, 60 minutes is assumed and
+  the clash is a warning, not an error (an identical start time is always an error).
+- **Levels:** "To fix" blocks approval; "Check" must be ticked as checked by the person approving; "Note" is shown only.
+- **Corrections by hand:** the event information (same rules as the event form) and each match (number, group, date,
+  start, end, court; remove or put back). The document text is never changed; every correction is audited with its
+  before and after (`IMPORT_EDITED`).
+- **Approve this preview** (the import's author or an admin): allowed only with nothing to fix and every warning ticked.
+  The approval is tied to the draft's fingerprint, so any later change makes it out of date and it must be approved again
+  (`IMPORT_APPROVED`, kept in `event_imports.report.approval`). An organizer's event still needs an admin to publish it.
+
+Deploy: `supabase functions deploy api`, then upload the site. No new SQL.
+
 ## Update 26bu — Events structure (phase 5 of the AI Events plan)
 
 Step 5 of the importer, **Groups, teams and matches** (`#/coach/events/import/<id>?step=structure`), shows how the app will
@@ -1095,7 +1120,7 @@ a group, team, match, time or court.
   "Check these" (a match without a time or court, a group with nobody in it, an Americano without scoring).
 - The plan converts to rows of the real tables (tournaments, teams, groups, matches, `event_match_meta`, `event_squads`,
   `event_players`); a test writes them through `events_commit` and reads them back with the engine. Creating the event
-  from the screen comes with approval in 26bv and 26bw.
+  from the screen comes in 26bw, after approval (26bv).
 
 Deploy: `supabase functions deploy api`, then upload the site. No new SQL.
 
