@@ -3,6 +3,7 @@
  *   #/coach/events                      All / Upcoming / Active / Completed / History, search, Create Event
  *   #/coach/events/new                  Create Event: the AI importer (26bs, upload or paste a document) and the manual form
  *   #/coach/events/import/<id>          v26bs: one AI import, the extracted event, what is missing, what was dropped as not in the document
+ *   #/coach/events/import/<id>?step=players   v26bt: match the names with player accounts (Matched / Possible Match / Not Found / Duplicate Reference)
  *   #/coach/events/<id>?tab=...         the event dashboard (tabs follow the event's format)
  *   #/coach/events/access               admins: which organizers may use Events
  * Every call goes to the Supabase server (supabase/functions/api/events), which checks the role again. Nothing is decided here.
@@ -135,7 +136,7 @@
 
   // ------------------------------------------------------------ v26bs: the AI importer (steps 1 to 3)
   var STEPS = ['Upload or paste', 'AI analysis', 'Review event information', 'Match players', 'Groups, teams and matches', 'Validate and approve', 'Create and enrol', 'Publish and notify'];
-  var LIVE_STEPS = 3;      // the steps this update can do; the others arrive with their phase
+  var LIVE_STEPS = 4;      // the steps this update can do; the others arrive with their phase
   function stepper(at) {
     return '<ol class="ev-steps" aria-label="Import steps">' + STEPS.map(function (x, i) {
       var n = i + 1, cls = n < at ? 'done' : n === at ? 'now' : n > LIVE_STEPS ? 'later' : '';
@@ -217,7 +218,7 @@
     var warn = warnings.length ? '<section class="card stack-s"><h3>Check these</h3>' + list(warnings, function (m) { return (m.item ? '<b>' + esc(m.item) + '</b> ' : '') + '<span class="muted">' + esc(m.message) + '</span>'; }) + '</section>' : '';
     var groups = d.groups || [], players = d.players || [], teams = d.teams || [], squads = d.squads || [], matches = d.matches || [], courts = d.courts || [];
     var parts = '' +
-      (players.length ? section('Players in the document', players.length, '<p class="muted small">Names exactly as written. Matching them with player accounts is the next step (next update).</p>' + table(['Name', 'Group', 'Team', 'Ranking', 'Level'], players.map(function (p) { return '<tr>' + td(p.name) + td(p.group) + td(p.team) + td(p.ranking) + td(p.level) + '</tr>'; })), true) : '') +
+      (players.length ? section('Players in the document', players.length, '<p class="muted small">Names exactly as written. The next step matches them with player accounts.</p>' + table(['Name', 'Group', 'Team', 'Ranking', 'Level'], players.map(function (p) { return '<tr>' + td(p.name) + td(p.group) + td(p.team) + td(p.ranking) + td(p.level) + '</tr>'; }))) : '') +
       (groups.length ? section('Groups', groups.length, list(groups, function (g) { var n = players.filter(function (p) { return p.group === g.name; }).length; return '<b>' + esc(g.name) + '</b> <span class="muted small">' + esc(n) + ' player' + (n === 1 ? '' : 's') + '</span>'; })) : '') +
       (teams.length ? section('Teams', teams.length, table(['Team', 'Group', 'Players'], teams.map(function (t) { return '<tr>' + td(t.name) + td(t.group) + td(t.players.join(' & ')) + '</tr>'; }))) : '') +
       (squads.length ? section('Squads', squads.length, table(['Squad', 'Captain', 'Players'], squads.map(function (q) { return '<tr>' + td(q.name) + td(q.captain) + td(q.players.join(', ')) + '</tr>'; }))) : '') +
@@ -225,9 +226,58 @@
         return '<tr>' + td(m.number) + td([m.round, m.group].filter(Boolean).join(' · ')) + td(m.side1.join(' & ')) + td(m.side2.join(' & ')) + td(m.court) + td(m.date ? day(m.date) : '') + td(m.start ? E.timeLabel(m.start) + (m.end ? '–' + E.timeLabel(m.end) : '') : '') + '</tr>';
       }))) : '') +
       (courts.length ? section('Courts named', courts.length, list(courts, function (k) { return esc(k.name); })) : '');
-    var actions = x.status === 'READY' ? '<section class="card row wrap"><button class="btn" disabled title="Arrives in the next update">Next: match players</button><button class="btn ghost danger" data-act="ev-imp-discard" data-id="' + esc(x.id) + '">Discard import</button>' +
-      '<span class="muted small">Matching players with their accounts, then groups, teams, matches and approval, arrive in the next updates. This import is kept until then.</span></section>' : '';
+    if (UI.route.query.step === 'players') return '<div class="stack">' + back + head + stepper(4) + playersStep(x, r) + '</div>';
+    var ms = x.matching || {}, mc = ms.counts || {};
+    var actions = x.status === 'READY' ? '<section class="card row wrap"><a class="btn" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=players') + '">Next: match players' + (ms.total ? ' (' + esc(ms.total) + ')' : '') + '</a><button class="btn ghost danger" data-act="ev-imp-discard" data-id="' + esc(x.id) + '">Discard import</button>' +
+      '<span class="muted small">' + (ms.total ? esc(mc.MATCHED || 0) + ' matched, ' + esc(ms.needsYou || 0) + ' to confirm, ' + esc(mc.NOT_FOUND || 0) + ' not found. ' : '') + 'Groups, teams, matches and approval arrive in the next updates. This import is kept until then.</span></section>' : '';
     return '<div class="stack">' + back + head + stepper(3) + summary + banners + info + miss + drop + warn + parts + docSection(x) + actions + '</div>';
+  }
+
+  // ------------------------------------------------------------ v26bt: step 4, match the names with player accounts
+  var REF_CLS = { MATCHED: 'ok', POSSIBLE: 'warn', NOT_FOUND: 'bad', DUPLICATE: '' };
+  var REF_FILTERS = [['all', 'All'], ['POSSIBLE', 'Needs you'], ['MATCHED', 'Matched'], ['NOT_FOUND', 'Not found'], ['DUPLICATE', 'Duplicates']];
+  function who(c) { return c ? '<b>' + esc(c.name) + '</b> <span class="muted small">' + esc([c.username ? '@' + c.username : '', c.level ? 'Level ' + c.level : '', c.role && c.role !== 'player' ? c.role : ''].filter(Boolean).join(' · ')) + '</span>' : ''; }
+  function playersStep(x, r) {
+    var people = (x.draft && x.draft.people) || [], ms = x.matching || { counts: {} }, mc = ms.counts || {}, ro = x.status !== 'READY';
+    var hows = r.howLabels || {}, labels = r.statusLabels || { MATCHED: 'Matched', POSSIBLE: 'Possible Match', NOT_FOUND: 'Not Found', DUPLICATE: 'Duplicate Reference' };
+    var f = REF_FILTERS.some(function (k) { return k[0] === UI.route.query.f; }) ? UI.route.query.f : 'all';
+    var href = BASE + '/import/' + encodeURIComponent(x.id) + '?step=players';
+    var byId = {}; people.forEach(function (p) { byId[p.id] = p; });
+    var tabs = '<div class="st-tabs" role="tablist" aria-label="Filter names">' + REF_FILTERS.map(function (k) {
+      var n = k[0] === 'all' ? people.length : (mc[k[0]] || 0);
+      return '<a role="tab" href="' + esc(href + (k[0] === 'all' ? '' : '&f=' + k[0])) + '" aria-selected="' + (k[0] === f) + '">' + esc(k[1]) + ' <span class="badge">' + esc(n) + '</span></a>';
+    }).join('') + '</div>';
+    var banner = !people.length ? '<div class="banner">The document names no players.</div>'
+      : ms.needsYou ? '<div class="banner warn"><b>' + esc(ms.needsYou) + ' name' + (ms.needsYou === 1 ? ' needs' : 's need') + ' you.</b> Confirm the right account, pick another, or leave the name unassigned.</div>'
+      : '<div class="banner ok"><b>Every name is dealt with.</b>' + (mc.NOT_FOUND ? ' ' + esc(mc.NOT_FOUND) + ' stay unassigned: they keep their name from the document and are not enrolled.' : '') + '</div>';
+    var test = '<label class="row small"><span class="switch"><input type="checkbox" data-change="ev-imp-test" data-id="' + esc(x.id) + '"' + (x.draft && x.draft.isTest ? ' checked' : '') + (ro ? ' disabled' : '') + '><i></i></span><span>Test event: match test players only (changing this matches every name again)</span></label>';
+    var rows = people.filter(function (p) { return f === 'all' || p.status === f; }).map(function (p) {
+      var cur = (p.candidates || []).filter(function (c) { return c.id === p.playerId; })[0];
+      var acct = p.status === 'DUPLICATE' ? who(cur) + '<br><span class="muted small">Same account as “' + esc((byId[p.duplicateOf] || {}).name || '') + '”. Enrolled once.</span>'
+        : p.status === 'MATCHED' ? who(cur) + '<br><span class="muted small">' + esc(p.decided === 'ADMIN' ? (p.kind === 'MANUAL' ? 'Picked by you' : 'Confirmed by you') : 'Found by ' + (hows[p.how] || p.how)) + '</span>'
+        : p.status === 'POSSIBLE' ? '<div class="stack-s">' + (p.candidates || []).map(function (c) {
+            return '<div class="row wrap">' + (ro ? '' : '<button class="btn small" data-act="ev-ref" data-id="' + esc(x.id) + '" data-ref="' + esc(p.id) + '" data-player="' + esc(c.id) + '">Use</button>') + '<span>' + who(c) + ' <span class="muted small">(' + esc(hows[c.how] || c.how) + ')</span></span></div>';
+          }).join('') + '</div>'
+        : '<i class="muted">' + esc(p.decided === 'ADMIN' ? 'Left unassigned by you' : 'No account found') + '</i>';
+      var ops = ro ? '' : '<div class="ev-ops">' + '<button class="btn ghost small" data-act="ev-pick-open" data-ref="' + esc(p.id) + '">' + (p.playerId ? 'Change' : 'Pick account') + '</button>' +
+        (p.status !== 'NOT_FOUND' ? '<button class="btn ghost small" data-act="ev-ref" data-id="' + esc(x.id) + '" data-ref="' + esc(p.id) + '" data-op="unassign">Leave unassigned</button>' : '') +
+        (p.decided === 'ADMIN' ? '<button class="btn ghost small" data-act="ev-ref" data-id="' + esc(x.id) + '" data-ref="' + esc(p.id) + '" data-op="reset">Undo</button>' : '') + '</div>';
+      var extra = (p.spellings || []).filter(function (n) { return n !== p.name; });
+      return '<tr><td><b>' + esc(p.name) + '</b>' + (extra.length ? '<br><span class="muted small">Also written: ' + esc(extra.join(', ')) + '</span>' : '') + '<br><span class="muted small">' + esc((p.where || []).join(' · ')) + '</span></td><td>' + UI.pill(labels[p.status] || p.status, REF_CLS[p.status] || '') + '</td><td>' + acct + '</td><td>' + ops + '</td></tr>' +
+        (ev.pick && ev.pick.importId === x.id && ev.pick.refId === p.id ? '<tr><td colspan="4">' + pickerHtml(x, p) + '</td></tr>' : '');
+    });
+    var tableHtml = rows.length ? '<section class="card">' + table(['Name in the document', 'Status', 'Account', ''], rows) + '</section>' : UI.empty('Nothing here', 'No name has this status.');
+    var nav = '<section class="card row wrap"><a class="btn ghost" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id)) + '">← Event information</a><button class="btn" disabled title="Arrives in the next update">Next: groups, teams and matches</button>' +
+      '<span class="muted small">No account is ever created here. Names that stay unassigned are kept on the event\'s unresolved list.</span></section>';
+    return '<section class="card stack-s"><h3>Match players</h3><p class="muted small">Each name in the document is compared with approved, active player accounts: exact full name, then username, then the same name in another order or without accents, then small spelling differences.</p>' + test + '</section>' +
+      banner + tabs + tableHtml + nav;
+  }
+  function pickerHtml(x, p) {
+    var k = ev.pick, res = k.results;
+    return '<div class="stack-s ev-picker"><form class="row" data-form="evPickSearch" data-id="' + esc(x.id) + '"><input class="input grow" type="search" name="q" value="' + esc(k.q || '') + '" placeholder="Search accounts by name or username" aria-label="Search accounts for ' + esc(p.name) + '" autofocus><button class="btn ghost" type="submit">Search</button><button class="btn ghost" type="button" data-act="ev-pick-close">Cancel</button></form>' +
+      (k.busy ? loading() : !res ? '' : !res.length ? '<p class="muted small">No approved, active account matches.</p>' : res.map(function (c) {
+        return '<div class="row wrap"><button class="btn small" data-act="ev-ref" data-id="' + esc(x.id) + '" data-ref="' + esc(p.id) + '" data-player="' + esc(c.id) + '">Use</button><span>' + who(c) + '</span></div>';
+      }).join('')) + '</div>';
   }
   function docSection(x) { return x.text ? '<details class="card ev-section"><summary><b>The document</b></summary><pre class="ev-doc">' + esc(x.text) + '</pre></details>' : ''; }
 
@@ -316,7 +366,7 @@
     if (p) return eventPage(decodeURIComponent(p));
     return listPage();
   };
-  UI.eventsReset = function () { ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {} }; };
+  UI.eventsReset = function () { ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {}, pick: null }; };
 
   // ------------------------------------------------------------ handlers
   F.evSearch = function (form, d) { UI.go(BASE + '?' + (d.s && d.s !== 'all' ? 's=' + encodeURIComponent(d.s) + '&' : '') + 'q=' + encodeURIComponent(d.q || '')); };
@@ -370,6 +420,33 @@
       UI.toast(r.reused ? 'This document was analysed a moment ago. Showing that result.' : 'Analysis ready. Check what the AI found.');
       UI.go(BASE + '/import/' + encodeURIComponent(r.import.id));
     });
+  };
+  // v26bt: matching
+  function keepImport(id, imp) { var old = ev.imp[id] && ev.imp[id].import; ev.imp[id] = Object.assign({}, ev.imp[id], { ok: true, import: Object.assign({}, old || {}, imp, { text: old ? old.text : imp.text }) }); ev.imports = null; }
+  function afterChange(id, r) {
+    if (!r || !r.ok) { if (r && r.conflict) loadImport(id, true); showErrors(r || {}); return false; }
+    keepImport(id, r.import); rerender(); return true;
+  }
+  A['ev-ref'] = function (el) {
+    var id = el.dataset.id, cur = ev.imp[id] && ev.imp[id].import;
+    if (!cur) return;
+    var args = { importId: id, draftHash: cur.draftHash, refId: el.dataset.ref };
+    if (el.dataset.op === 'unassign') args.unassign = true; else if (el.dataset.op === 'reset') args.reset = true; else args.playerId = el.dataset.player;
+    el.disabled = true;
+    call('events/import/resolve', args).then(function (r) { el.disabled = false; if (afterChange(id, r)) { ev.pick = null; rerender(); } });
+  };
+  A['ev-pick-open'] = function (el) { ev.pick = { importId: (UI.route.parts[3] ? decodeURIComponent(UI.route.parts[3]) : ''), refId: el.dataset.ref, q: '', results: null }; rerender(); };
+  A['ev-pick-close'] = function () { ev.pick = null; rerender(); };
+  F.evPickSearch = function (form, d) {
+    var k = ev.pick; if (!k) return;
+    k.q = d.q || ''; k.busy = true; rerender();
+    return call('events/import/search', { importId: form.dataset.id, q: k.q }).then(function (r) { k.busy = false; if (!r || !r.ok) { k.results = []; showErrors(r || {}); } else k.results = r.accounts; rerender(); });
+  };
+  C['ev-imp-test'] = function (el) {
+    var id = el.dataset.id, cur = ev.imp[id] && ev.imp[id].import, on = el.checked;
+    if (!cur) return;
+    if (!window.confirm(on ? 'Match every name with test players only? Your choices so far are cleared.' : 'Match every name with real players? Your choices so far are cleared.')) { el.checked = !on; return; }
+    call('events/import/rematch', { importId: id, draftHash: cur.draftHash, isTest: on }).then(function (r) { if (!afterChange(id, r)) el.checked = !on; else UI.toast('Names matched again.'); });
   };
   A['ev-imp-discard'] = function (el) {
     if (!window.confirm('Discard this import? No event was created from it.')) return;

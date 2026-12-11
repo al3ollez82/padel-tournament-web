@@ -19,9 +19,14 @@
 //   events/import/list             the recent imports (an organizer sees their own)                            admin, organizer with access
 //   events/import/get { importId } one import: document, extracted draft, report                               its author, admin
 //   events/import/discard { importId }                                                                         its author, admin
+// 26bt-1 (phase 4), player matching (events/matching.js; code only, the AI never sees the player list):
+//   events/import/resolve { importId, draftHash, refId, playerId | unassign | reset }   one name: use an account, leave it unassigned, undo    its author, admin
+//   events/import/rematch { importId, draftHash, isTest }   match again (test event: test players only); the admin's decisions stay            its author, admin
+//   events/import/search  { importId, q }   approved, active accounts to pick from (name, username, level only)                               its author, admin
 
 import * as M from './model.js';
 import * as I from './importer.js';
+import * as P from './matching.js';
 
 const AUDIT_LIMIT = 200;
 
@@ -241,7 +246,17 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     id: r.id, eventId: r.event_id || '', kind: r.kind, source: r.source, fileName: r.file_name, status: r.status, error: r.error || '', model: r.model,
     createdBy: r.created_by, createdAt: r.created_at,
     name: (r.draft && r.draft.event && r.draft.event.name) || '', counts: (r.report && r.report.counts) || {},
-  }, withText ? { chars: String(r.source_text || '').length, text: r.source_text, draft: r.draft, report: r.report, draftHash: r.draft_hash } : {});
+  }, withText ? { chars: String(r.source_text || '').length, text: withText === 'draft' ? undefined : r.source_text, draft: r.draft, report: r.report, draftHash: r.draft_hash, matching: P.summary((r.draft && r.draft.people) || []) } : {});
+  // 26bt: the accounts a name can be matched with (approved, not blocked; eligible() also picks test or real players)
+  async function accounts() { return must(await db.from('players').select('id,firstName,lastName,username,level,gender,role,is_approved,approval_status,blocked,is_test_player')); }
+  async function saveDraft(imp, draft, action, detail, who) {
+    const hash = await I.sha256(I.stableJson(draft));
+    const done = must(await db.from('event_imports').update({ draft, draft_hash: hash, updated_at: now().toISOString() }).eq('id', imp.id).eq('draft_hash', imp.draft_hash).select('id'));
+    if (!done || !done.length) return null;
+    if (action) await audit(who, imp.event_id || '', action, Object.assign({ importId: imp.id }, detail || {}), imp.id);
+    return must(await db.from('event_imports').select('*').eq('id', imp.id).maybeSingle());
+  }
+  const stale = () => fail('This import changed a moment ago (another tab or person). It has been reloaded; make your choice again.', { conflict: true });
 
   R['events/analyze'] = async (req, who) => {
     if (req.eventId) return fail('Updating an existing event from a new document arrives in a later update.');
@@ -264,9 +279,11 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
       return fail(why + ' Try again in a moment.');
     }
     const { draft, report } = I.analyse(res && res.data, src.text);
+    draft.isTest = false;
+    draft.people = P.matchDraft(draft, await accounts(), { isTest: false });
     const row = Object.assign(base, { status: 'READY', model: (res && res.model) || ai.model || '', extraction: (res && res.data) || {}, draft, report, draft_hash: await I.sha256(I.stableJson(draft)) });
     must(await db.from('event_imports').insert(row));
-    await audit(who, '', 'IMPORT_ANALYZED', { importId: id, source: src.source, fileName: src.fileName, chars: src.text.length, counts: report.counts, dropped: report.dropped.length, missing: report.missing.length }, id);
+    await audit(who, '', 'IMPORT_ANALYZED', { importId: id, source: src.source, fileName: src.fileName, chars: src.text.length, counts: report.counts, dropped: report.dropped.length, missing: report.missing.length, matching: P.summary(draft.people).counts }, id);
     return ok({ import: importOut(must(await db.from('event_imports').select('*').eq('id', id).maybeSingle()), true) });
   };
 
@@ -277,7 +294,36 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     const people = await playersByIds(rows.map((r) => r.created_by));
     return ok({ imports: rows.map((r) => Object.assign(importOut(r), { createdByName: nameOf(people.get(r.created_by)) })) });
   };
-  R['events/import/get'] = async (req, who, access, imp) => ok({ import: importOut(imp, true), fieldLabels: M.FIELD_LABEL });
+  R['events/import/get'] = async (req, who, access, imp) => {
+    if (imp.status === 'READY' && imp.draft && !Array.isArray(imp.draft.people)) {      // an import from 26bs: match its names now
+      const draft = Object.assign({}, imp.draft, { isTest: false });
+      draft.people = P.matchDraft(draft, await accounts(), { isTest: false });
+      imp = (await saveDraft(imp, draft, '', null, who)) || imp;
+    }
+    return ok({ import: importOut(imp, true), fieldLabels: M.FIELD_LABEL, statusLabels: P.STATUS_LABEL, howLabels: P.LEVEL_LABEL });
+  };
+  const ready = (imp, req) => (imp.status !== 'READY' ? 'This import is ' + imp.status.toLowerCase() + '; it cannot be changed.' : !Array.isArray(imp.draft && imp.draft.people) ? 'Open the import again first.' : String(req.draftHash || '') !== imp.draft_hash ? 'STALE' : '');
+  R['events/import/resolve'] = async (req, who, access, imp) => {
+    const why = ready(imp, req); if (why === 'STALE') return stale(); if (why) return fail(why);
+    const draft = JSON.parse(JSON.stringify(imp.draft)), before = draft.people.find((x) => x.id === String(req.refId || ''));
+    const from = before ? { status: before.status, playerId: before.playerId } : null;
+    const choice = req.reset ? { reset: true } : req.unassign ? { unassign: true } : { playerId: String(req.playerId || '') };
+    const r = P.resolve(draft.people, String(req.refId || ''), choice, await accounts(), !!draft.isTest);
+    if (r.error) return fail(r.error);
+    draft.people = r.people;
+    const after = draft.people.find((x) => x.id === String(req.refId));
+    const row = await saveDraft(imp, draft, 'IMPORT_RESOLVED', { refId: after.id, name: after.name, from, to: { status: after.status, playerId: after.playerId, kind: after.kind || '' } }, who);
+    return row ? ok({ import: importOut(row, 'draft') }) : stale();
+  };
+  R['events/import/rematch'] = async (req, who, access, imp) => {
+    const why = ready(imp, req); if (why === 'STALE') return stale(); if (why) return fail(why);
+    const draft = JSON.parse(JSON.stringify(imp.draft)), isTest = req.isTest === undefined ? !!draft.isTest : req.isTest === true || req.isTest === 'true';
+    draft.people = P.matchDraft(draft, await accounts(), { isTest, previous: isTest === !!draft.isTest ? draft.people : [] });
+    draft.isTest = isTest;
+    const row = await saveDraft(imp, draft, 'IMPORT_REMATCHED', { isTest, counts: P.summary(draft.people).counts }, who);
+    return row ? ok({ import: importOut(row, 'draft') }) : stale();
+  };
+  R['events/import/search'] = async (req, who, access, imp) => ok({ accounts: P.search(await accounts(), String(req.q || '').slice(0, 60), !!(imp.draft && imp.draft.isTest)) });
   R['events/import/discard'] = async (req, who, access, imp) => {
     if (imp.status !== 'READY') return fail('Only an import that is ready can be discarded.');
     must(await db.from('event_imports').update({ status: 'DISCARDED', updated_at: now().toISOString() }).eq('id', imp.id).eq('status', 'READY'));
@@ -292,6 +338,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     'events/get': 'MANAGER', 'events/update': 'MANAGER', 'events/status': 'MANAGER', 'events/audit': 'MANAGER',
     'events/delete': 'ADMIN_EVENT', 'events/staff/set': 'ADMIN_EVENT', 'events/mine': 'ANY',
     'events/analyze': 'MODULE', 'events/import/list': 'MODULE', 'events/import/get': 'IMPORT', 'events/import/discard': 'IMPORT',
+    'events/import/resolve': 'IMPORT', 'events/import/rematch': 'IMPORT', 'events/import/search': 'IMPORT',
   };
 
   async function handle(req) {
