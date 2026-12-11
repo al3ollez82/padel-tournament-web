@@ -1448,3 +1448,10 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 /* v26bx: My Events (players) */
 .ev-mine td { background: color-mix(in srgb, var(--accent, #c9a227) 12%, transparent); }
 .ev-match { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; }
+/* v26by: Events AI Assistant (monitoring, questions) and the change review of a revised document */
+.ev-change { padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.ev-change:first-of-type { border-top: 0; }
+.ev-change.decided { opacity: .85; }
+.ev-change .ev-dec { margin-left: auto; gap: 6px; }
+.ev-answer { padding: 10px 14px; border-left: 3px solid var(--accent, #c9a227); }
+.ev-dec .btn.danger[aria-pressed="true"] { background: var(--bad); border-color: var(--bad); color: #fff; }
