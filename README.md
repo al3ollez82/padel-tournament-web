@@ -1077,6 +1077,26 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26bw — Events: create and enrol (phase 7 of the AI Events plan)
+
+Step 7 of the importer, **Create and enrol** (`#/coach/events/import/<id>?step=create`), turns the approved preview into
+the real event with `events/import/create`, in one database transaction (`events_commit`, once per import: a second
+click opens the same event).
+- It creates a **Draft** event with the document's information, the courts it uses and the person creating it as the
+  organizer; for an event with groups or matches, its **hidden draft tournament** (Group Stage or Americano) with the
+  groups, teams, matches, dates, times and courts; the squads; and one `event_players` row per name in the document.
+- **Enrolment:** every matched player is enrolled in the event with their group, team and ranking, and in its
+  tournament the engine's way (fixed pairs as their team; an Americano as one-player entries), so nobody has to register
+  again. Names without an account stay on the event's **unresolved** list and are not enrolled. The same account is
+  enrolled once (the database also refuses a second row).
+- It is refused unless the preview's approval is current, nothing blocks it, no new warning appeared, and every matched
+  account is still approved and active. The import becomes Applied; the audit log records `EVENT_CREATED` and
+  `PLAYERS_ENROLLED`.
+- Players see nothing yet: the event stays a Draft (an organizer sends it for approval) and only an admin publishes it.
+  Their "My Events" view arrives in 26bx.
+
+Deploy: `supabase functions deploy api`, then upload the site. No new SQL.
+
 ## Update 26bv — Events validation and approval (phase 6 of the AI Events plan)
 
 Step 6 of the importer, **Validate and approve** (`#/coach/events/import/<id>?step=validate`), shows the complete preview

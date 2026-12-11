@@ -196,9 +196,9 @@ export function buildPlan(draft, courts, courtMap) {
 /**
  * The plan as rows of the real tables, for events_commit. ids = { eventId, tournamentId, newId(prefix) }.
  * Only what has an account goes in: a team with a member who has no account is left out (buildPlan reports it as an error,
- * so phase 6 blocks creation until it is solved).
+ * so phase 6 blocks creation until it is solved). ids.today = YYYY-MM-DD for the teams' enrolledOn (26bw).
  */
-export function toCommit(plan, { tournamentId, newId }) {
+export function toCommit(plan, { tournamentId, newId, today = '' }) {
   const out = { tournament: null, teams: [], groups: [], matches: [], matchMeta: [], squads: [], players: [] };
   const teamId = new Map(), squadId = new Map();
   if (plan.tournament) {
@@ -209,7 +209,17 @@ export function toCommit(plan, { tournamentId, newId }) {
     for (const tm of plan.teams) {
       if (tm.playerIds.filter(Boolean).length !== tm.playerIds.length || !tm.playerIds.length) continue;
       const id = newId('tm'); teamId.set(tm.key, id);
-      out.teams.push({ id, playerIds: tm.playerIds });
+      out.teams.push({ id, playerIds: tm.playerIds, enrolledOn: today });
+    }
+    // 26bw: an Americano enrols players one by one, as one-player entries (the engine's own enrolment), so every matched player
+    // in its groups or matches is enrolled in the tournament and sees it as theirs
+    if (plan.kind === 'ROTATING') {
+      const pidOf = (refId) => (plan.players.find((p) => p.refId === refId) || {}).playerId || '';
+      const ids = [];
+      const addP = (pid) => { if (pid && !ids.includes(pid)) ids.push(pid); };
+      plan.groups.forEach((g) => g.entries.forEach((e) => addP(e.playerId)));
+      plan.matches.forEach((m) => m.home.refs.concat(m.away.refs).forEach((r) => addP(pidOf(r))));
+      ids.forEach((pid) => out.teams.push({ id: newId('tm'), playerIds: [pid], enrolledOn: today }));
     }
     const groups = plan.groups.length || !plan.matches.length ? plan.groups : [{ key: 'gr0', name: 'Matches', entries: [] }];
     const groupId = new Map();

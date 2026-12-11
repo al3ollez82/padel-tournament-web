@@ -32,6 +32,10 @@
 //                                            a correction by hand; the document text is never changed; audited with before and after   its author, admin
 //   events/import/approve { importId, draftHash, acks }   approves the preview as it is now (no errors, every warning ticked); any later
 //                                            change to the draft makes the approval out of date. Creating the event is phase 7.             its author, admin
+// 26bw-1 (phase 7), create and enrol:
+//   events/import/create { importId, draftHash }   the approved preview becomes the event (Draft), its hidden draft tournament, groups,
+//                                            teams, matches, courts and the event's players, in one transaction (events_commit, once per
+//                                            import). Matched players are enrolled; the rest stay on the unresolved list.              its author, admin
 
 import * as M from './model.js';
 import * as I from './importer.js';
@@ -404,6 +408,42 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     await audit(who, imp.event_id || '', 'IMPORT_APPROVED', { importId: imp.id, draftHash: imp.draft_hash, warningsChecked: warnings.length, totals: approval.totals }, imp.id);
     return validateOut(must(await db.from('event_imports').select('*').eq('id', imp.id).maybeSingle()));
   };
+  // ---- 26bw: create the event from the approved preview and enrol the matched players
+  R['events/import/create'] = async (req, who, access, imp) => {
+    if (imp.status === 'APPLIED' && imp.event_id) return ok({ eventId: imp.event_id, duplicate: true });
+    const why = ready(imp, req); if (why === 'STALE') return stale(); if (why) return fail(why);
+    const a = imp.report && imp.report.approval;
+    if (!a || a.draftHash !== imp.draft_hash) return fail('Approve the preview first (step 6). Any change after approval needs a new approval.', { needsApproval: true });
+    const courts = await courtsList(), all = await accounts();
+    const plan = T.buildPlan(imp.draft, courts, imp.draft.courtMap);
+    const v = V.validate(imp.draft, plan, { today: M.dubaiToday(now()), accounts: all, report: imp.report });
+    if (v.counts.error) return fail('Something changed since the approval: ' + v.issues.find((x) => x.level === 'error').message + ' Check step 6 again.', { needsApproval: true });
+    const fresh = v.issues.filter((x) => x.level === 'warning' && !(a.warnings || []).includes(x.key));
+    if (fresh.length) return fail('A new warning appeared since the approval (' + fresh[0].item + ': ' + fresh[0].message + ') Check step 6 and approve again.', { needsApproval: true });
+    // the accounts must still be approved and active (and test or real, as the event is) at the moment of enrolment
+    const ok8 = new Set(P.eligible(all, !!imp.draft.isTest).map((p) => p.id));
+    const gone = plan.players.filter((p) => p.playerId && !ok8.has(p.playerId));
+    if (gone.length) return fail((gone.length === 1 ? 'The account matched with ' : 'The accounts matched with ') + gone.map((p) => p.name).join(', ') + (gone.length === 1 ? ' is' : ' are') + ' no longer active. Match ' + (gone.length === 1 ? 'the name' : 'the names') + ' again in step 4.', { needsApproval: true });
+    const { row, errors } = M.cleanEventFields(imp.draft.event || {}, { partial: true });
+    if (!row.name) errors.push({ field: 'name', message: 'The event needs a name.' });
+    if (errors.length) return invalid(errors);
+    const eid = rid('ev'), tid = plan.tournament ? rid('t') : '';
+    const rows = T.toCommit(plan, { tournamentId: tid, newId: rid, today: M.dubaiToday(now()) });
+    const courtIds = [...new Set(plan.courts.map((c) => c.courtId).filter(Boolean))];
+    const event = Object.assign({ id: eid }, row, { organizer_id: who.userId, court_ids: courtIds, is_test: !!imp.draft.isTest });
+    const enrolled = rows.players.filter((p) => p.status === 'ENROLLED').length, unresolved = rows.players.length - enrolled;
+    const totals = { players: rows.players.length, enrolled, unresolved, groups: rows.groups.length, teams: rows.teams.length, matches: rows.matches.length, squads: rows.squads.length, courts: courtIds.length };
+    let res;
+    try {
+      res = await rpc('events_commit', { p: Object.assign({ commitKey: 'import:' + imp.id, importId: imp.id, draftHash: imp.draft_hash, actorId: who.userId, actorRole: who.role, event }, rows, {
+        audit: [{ action: 'EVENT_CREATED', detail: { via: 'import', importId: imp.id, name: row.name, tournamentId: tid, kind: plan.kind, approvedBy: a.by, approvedAt: a.at } },
+          { action: 'PLAYERS_ENROLLED', detail: { importId: imp.id, enrolled, unresolved, names: rows.players.filter((p) => p.status !== 'ENROLLED').map((p) => p.source_name).slice(0, 50) } }] }) });
+    } catch (e) {
+      if (e.user) return fail('The event was not created: ' + e.message + '.', { conflict: /changed/.test(e.message) });
+      throw e;
+    }
+    return ok({ eventId: res.eventId, duplicate: !!res.duplicate, totals, tournamentId: tid });
+  };
   R['events/import/search'] = async (req, who, access, imp) => ok({ accounts: P.search(await accounts(), String(req.q || '').slice(0, 60), !!(imp.draft && imp.draft.isTest)) });
   R['events/import/discard'] = async (req, who, access, imp) => {
     if (imp.status !== 'READY') return fail('Only an import that is ready can be discarded.');
@@ -421,7 +461,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     'events/analyze': 'MODULE', 'events/import/list': 'MODULE', 'events/import/get': 'IMPORT', 'events/import/discard': 'IMPORT',
     'events/import/resolve': 'IMPORT', 'events/import/rematch': 'IMPORT', 'events/import/search': 'IMPORT',
     'events/import/structure': 'IMPORT', 'events/import/court': 'IMPORT',
-    'events/import/validate': 'IMPORT', 'events/import/edit': 'IMPORT', 'events/import/approve': 'IMPORT',
+    'events/import/validate': 'IMPORT', 'events/import/edit': 'IMPORT', 'events/import/approve': 'IMPORT', 'events/import/create': 'IMPORT',
   };
 
   async function handle(req) {
