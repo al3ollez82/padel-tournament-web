@@ -1077,6 +1077,37 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26by — Events: monitoring, AI Assistant and revised documents (phase 9 of the AI Events plan)
+
+The event dashboard has a new **AI Assistant** tab (admins and the event's managers).
+- **Monitoring:** the app's own checks on the event as it stands, grouped by kind: missing player assignments (names
+  with no account, players in no group or team), group problems (empty groups, someone in two groups, a listed group the
+  tournament lacks), court clashes and player clashes (overlapping matches), missing results (a match past its end with
+  no score), incomplete matches (no date, time, court or players), ranking gaps and duplicates, matches **running late**
+  (not started 15 minutes after their time, with the later matches on that court), and a published event whose
+  tournament is still hidden. Nothing is changed. Times are Dubai time; a match without a length counts as 60 minutes.
+- **Ask the AI Assistant:** a question about the event ("Which matches are on Court 2 after 8 PM?") is answered from a
+  fact sheet built from the event's own records (players, groups, partners, matches, times, courts, results, standings
+  and the monitoring checks; names only, no contact details). The AI is told to answer only from those facts, to say so
+  when they do not hold the answer, and that it cannot change anything. Every question and answer is kept in the
+  event's history. 60 questions per person per hour.
+- **Update from a revised document:** upload or paste the revised instructions. The AI reads them like a new document
+  (an import of kind UPDATE), then players are matched (step 4) and courts picked (step 5) as before. **Step 6, Accept
+  or reject each change**, lists every difference against the event as it is now: event information (only fields the
+  revised document states), new or removed players, accounts found for unresolved names, new or removed groups, group
+  and ranking changes, partnerships (pairs) added or removed, new or removed matches, and changed match times, courts,
+  players and groups. Every change must be accepted or rejected; **Apply** writes only the accepted ones, all in one
+  database transaction (`events_apply`), after checking that the result holds together (for example, a new match whose
+  new pair was rejected is refused, with the reason). Nothing is overwritten silently.
+- **Safety:** a match that has been played or is being played is never changed or removed (its changes are shown as
+  locked, and the database refuses them too); a removed player is marked Removed, never deleted; a document that turns
+  fixed pairs into changing partners (or adds matches to a social event) is refused, create a new event for it. The
+  event's version must be the one the report was made from. On a published or active event only an admin applies
+  changes. The history keeps the accepted and the rejected changes with their old and new values.
+
+Deploy: run `supabase/52_events_apply.sql` in Supabase (after `51_events.sql`), then `supabase functions deploy api`,
+then upload the site. The AI Assistant uses the same `ANTHROPIC_API_KEY` secret as the importer (Update 26bs).
+
 ## Update 26bx — My Events for players (phase 8 of the AI Events plan)
 
 Players now see the events they are enrolled in, once an admin has published them (decision 2: "My Events" on Home).

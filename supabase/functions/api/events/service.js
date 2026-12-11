@@ -38,23 +38,34 @@
 //   events/import/create { importId, draftHash }   the approved preview becomes the event (Draft), its hidden draft tournament, groups,
 //                                            teams, matches, courts and the event's players, in one transaction (events_commit, once per
 //                                            import). Matched players are enrolled; the rest stay on the unresolved list.              its author, admin
+// 26by-1 (phase 9), watching the event and revised documents (events/monitor.js, events/changes.js):
+//   events/monitor { id }          the event's problems now (missing assignments, group problems, court and player clashes, missing
+//                                  results, incomplete matches, rankings, matches running late) and the recent AI questions     manager
+//   events/ask { id, question }    the AI Assistant: answers from the event's own records only; never changes anything; audited  manager
+//   events/analyze { eventId, text, ... }  a revised document for an existing event: an import of kind UPDATE                    manager of that event
+//   events/import/changes { importId }     every difference between the revised document and the event, each to accept or reject  its author, admin
+//   events/import/apply { importId, draftHash, version, accept[], reject[] }   writes only the accepted changes, in one transaction
+//                                  (events_apply); a played match is never changed; a published event needs an admin          its author, admin
 
 import * as M from './model.js';
 import * as I from './importer.js';
 import * as P from './matching.js';
 import * as T from './structure.js';
 import * as V from './validate.js';
+import * as Mon from './monitor.js';
+import * as C from './changes.js';
 
 const AUDIT_LIMIT = 200;
+const ASK_MAX = 500;
 
-export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = null, aiPerHour = 40, now = () => new Date(), readState = null }) {
+export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = null, aiPerHour = 40, askPerHour = 60, now = () => new Date(), readState = null }) {
   const ok = (o) => Object.assign({ ok: true }, o || {});
   const fail = (error, extra) => Object.assign({ ok: false, error }, extra || {});
   const must = ({ data, error }) => { if (error) throw new Error(error.message || String(error)); return data; };
   const rid = (p) => p + '_' + globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 16);
   const rpc = async (fn, args) => {
     const { data, error } = await db.rpc(fn, args);
-    if (error) { const m = String(error.message || error); throw Object.assign(new Error(m.replace(/^.*?events_(commit|delete): /, '')), { user: /events_(commit|delete): /.test(m) }); }
+    if (error) { const m = String(error.message || error); throw Object.assign(new Error(m.replace(/^.*?events_(commit|delete|apply): /, '')), { user: /events_(commit|delete|apply): /.test(m) }); }
     return data;
   };
 
@@ -339,32 +350,39 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   }
   const stale = () => fail('This import changed a moment ago (another tab or person). It has been reloaded; make your choice again.', { conflict: true });
 
-  R['events/analyze'] = async (req, who) => {
-    if (req.eventId) return fail('Updating an existing event from a new document arrives in a later update.');
+  R['events/analyze'] = async (req, who, access) => {
+    // 26by: a revised document for an existing event (the caller must manage it; a completed or cancelled event is not changed)
+    let target = null;
+    if (req.eventId) {
+      target = await loadEvent(req.eventId);
+      if (!target) return fail('Event not found.', { notFound: true });
+      if (!M.canManage(who.role, access, managesWith(target, who, await staffOf(target.id)))) return fail('You do not manage this event.', { forbidden: true });
+      if (!M.editable(target)) return fail('A ' + M.STATUS_LABEL[target.status].toLowerCase() + ' event cannot be changed.');
+    }
     const src = I.checkSource({ text: req.text, fileName: req.fileName, source: req.source });
     if (src.error) return fail(src.error);
     if (!ai) return fail('The AI importer is not switched on yet. Set the ANTHROPIC_API_KEY secret on the Supabase server (see the README, Update 26bs).');
     const hash = await I.sha256(src.text);
     const since = new Date(now().getTime() - 3600 * 1000).toISOString();
-    const recent = must(await db.from('event_imports').select('id,source_hash,status,created_at').eq('created_by', who.userId).gte('created_at', since));
-    const same = recent.find((r) => r.source_hash === hash && r.status === 'READY');
+    const recent = must(await db.from('event_imports').select('id,source_hash,status,created_at,event_id').eq('created_by', who.userId).gte('created_at', since));
+    const same = recent.find((r) => r.source_hash === hash && r.status === 'READY' && (r.event_id || '') === (target ? target.id : ''));
     if (same) return ok({ import: importOut(must(await db.from('event_imports').select('*').eq('id', same.id).maybeSingle()), true), reused: true });
     if (recent.length >= aiPerHour) return fail('You have analysed ' + aiPerHour + ' documents in the last hour. Please wait a little and try again.');
-    const id = rid('imp'), base = { id, kind: 'NEW', source: src.source, file_name: src.fileName, source_text: src.text, source_hash: hash, created_by: who.userId };
+    const id = rid('imp'), base = { id, kind: target ? 'UPDATE' : 'NEW', event_id: target ? target.id : null, source: src.source, file_name: src.fileName, source_text: src.text, source_hash: hash, created_by: who.userId };
     let res;
     try { res = await ai.extract({ system: I.SYSTEM_PROMPT, user: I.userMessage(src.text), schema: I.EXTRACT_SCHEMA }); }
     catch (e) {
       const why = e && e.refusal ? 'The AI declined to read this document.' : 'The AI service did not answer (' + String((e && e.message) || e).slice(0, 200) + ').';
       must(await db.from('event_imports').insert(Object.assign(base, { status: 'FAILED', error: why, model: (ai && ai.model) || '' })));
-      await audit(who, '', 'IMPORT_FAILED', { importId: id, error: why }, id);
+      await audit(who, target ? target.id : '', 'IMPORT_FAILED', { importId: id, error: why }, id);
       return fail(why + ' Try again in a moment.');
     }
     const { draft, report } = I.analyse(res && res.data, src.text);
-    draft.isTest = false;
-    draft.people = P.matchDraft(draft, await accounts(), { isTest: false });
+    draft.isTest = !!(target && target.is_test);      // a test event's names are matched with test players only
+    draft.people = P.matchDraft(draft, await accounts(), { isTest: draft.isTest });
     const row = Object.assign(base, { status: 'READY', model: (res && res.model) || ai.model || '', extraction: (res && res.data) || {}, draft, report, draft_hash: await I.sha256(I.stableJson(draft)) });
     must(await db.from('event_imports').insert(row));
-    await audit(who, '', 'IMPORT_ANALYZED', { importId: id, source: src.source, fileName: src.fileName, chars: src.text.length, counts: report.counts, dropped: report.dropped.length, missing: report.missing.length, matching: P.summary(draft.people).counts }, id);
+    await audit(who, target ? target.id : '', 'IMPORT_ANALYZED', { importId: id, kind: base.kind, source: src.source, fileName: src.fileName, chars: src.text.length, counts: report.counts, dropped: report.dropped.length, missing: report.missing.length, matching: P.summary(draft.people).counts }, id);
     return ok({ import: importOut(must(await db.from('event_imports').select('*').eq('id', id).maybeSingle()), true) });
   };
 
@@ -398,7 +416,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   };
   R['events/import/rematch'] = async (req, who, access, imp) => {
     const why = ready(imp, req); if (why === 'STALE') return stale(); if (why) return fail(why);
-    const draft = JSON.parse(JSON.stringify(imp.draft)), isTest = req.isTest === undefined ? !!draft.isTest : req.isTest === true || req.isTest === 'true';
+    const draft = JSON.parse(JSON.stringify(imp.draft)), isTest = req.isTest === undefined || imp.kind === 'UPDATE' ? !!draft.isTest : req.isTest === true || req.isTest === 'true';      // 26by: an update keeps its event's test setting
     draft.people = P.matchDraft(draft, await accounts(), { isTest, previous: isTest === !!draft.isTest ? draft.people : [] });
     draft.isTest = isTest;
     const row = await saveDraft(imp, draft, 'IMPORT_REMATCHED', { isTest, counts: P.summary(draft.people).counts }, who);
@@ -460,6 +478,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     return row ? validateOut(row) : stale();
   };
   R['events/import/approve'] = async (req, who, access, imp) => {
+    if (imp.kind === 'UPDATE') return fail('This document updates an existing event. Review its changes instead.');
     const why = ready(imp, req); if (why === 'STALE') return stale(); if (why) return fail(why);
     const courts = await courtsList();
     const v = V.validate(imp.draft, T.buildPlan(imp.draft, courts, imp.draft.courtMap), { today: M.dubaiToday(now()), accounts: await accounts(), report: imp.report });
@@ -475,6 +494,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   };
   // ---- 26bw: create the event from the approved preview and enrol the matched players
   R['events/import/create'] = async (req, who, access, imp) => {
+    if (imp.kind === 'UPDATE') return fail('This document updates an existing event. Review its changes instead.');
     if (imp.status === 'APPLIED' && imp.event_id) return ok({ eventId: imp.event_id, duplicate: true });
     const why = ready(imp, req); if (why === 'STALE') return stale(); if (why) return fail(why);
     const a = imp.report && imp.report.approval;
@@ -509,6 +529,124 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     }
     return ok({ eventId: res.eventId, duplicate: !!res.duplicate, totals, tournamentId: tid });
   };
+  // ---- 26by: the event as it stands, its problems, and the AI Assistant
+  async function liveOf(e) {
+    const [eps, meta] = await Promise.all([
+      db.from('event_players').select('*').eq('event_id', e.id).then(must),
+      db.from('event_match_meta').select('*').eq('event_id', e.id).then(must),
+    ]);
+    const s = e.tournament_id && readState ? await readState(['tournaments', 'courts', 'teams', 'groups', 'matches']) : { players: must(await db.from('players').select('id,firstName,lastName,username')) };
+    return { L: Mon.live(e, eps, meta, s), s };
+  }
+  function standingsOf(L, s) {
+    const out = {};
+    if (!L.tournament) return out;
+    for (const g of L.groups) {
+      try {
+        out[g.id] = L.rotating
+          ? E.americanoRanking(s, g.id).map((r, i) => ({ rank: r.rank || i + 1, name: L.nameOf(r.playerId), played: r.played, wins: r.wins, losses: r.losses, points: r.points, diff: r.difference }))
+          : E.standings(s, g.id).map((r, i) => ({ rank: i + 1, name: ((L.teams.find((x) => x.id === r.teamId) || { names: [] }).names).join(' & '), played: r.played, wins: r.wins, losses: r.losses, points: r.matchPoints, diff: r.gamesDifference }));
+      } catch (err) { out[g.id] = []; }
+    }
+    return out;
+  }
+  async function questionsOf(e, limit) {
+    const rows = must(await db.from('event_audit').select('*').eq('event_id', e.id).eq('action', 'AI_QUESTION').order('seq', { ascending: false }).limit(limit || 10));
+    const people = await playersByIds(rows.map((a) => a.actor_id));
+    return rows.map((a) => ({ at: a.at, by: nameOf(people.get(a.actor_id)) || a.actor_id, question: (a.detail || {}).question || '', answer: (a.detail || {}).answer || '', answered: (a.detail || {}).answered !== false }));
+  }
+  R['events/monitor'] = async (req, who, access, e) => {
+    const { L } = await liveOf(e);
+    const mon = Mon.monitor(L, { nowLocal: Mon.dubaiNow(now()) });
+    return ok({ monitor: mon, checks: Mon.CHECK_LABEL, questions: await questionsOf(e), aiReady: !!ai,
+      totals: { players: L.players.length, enrolled: L.players.filter((p) => p.status === 'ENROLLED').length, groups: L.groups.length, teams: L.rotating ? 0 : L.teams.length,
+        matches: L.matches.length, played: L.matches.filter((m) => m.status === 'FINISHED').length, live: L.matches.filter((m) => m.status === 'LIVE').length } });
+  };
+  R['events/ask'] = async (req, who, access, e) => {
+    const question = String(req.question || '').replace(/\s+/g, ' ').trim();
+    if (!question) return fail('Type a question about this event.');
+    if (question.length > ASK_MAX) return fail('Keep the question under ' + ASK_MAX + ' characters.');
+    if (!ai) return fail('The AI Assistant is not switched on yet. Set the ANTHROPIC_API_KEY secret on the Supabase server (see the README, Update 26bs).');
+    const since = new Date(now().getTime() - 3600 * 1000).toISOString();
+    const asked = must(await db.from('event_audit').select('seq').eq('actor_id', who.userId).eq('action', 'AI_QUESTION').gte('at', since));
+    if (asked.length >= askPerHour) return fail('You have asked ' + askPerHour + ' questions in the last hour. Please wait a little.');
+    const { L, s } = await liveOf(e);
+    const mon = Mon.monitor(L, { nowLocal: Mon.dubaiNow(now()) });
+    let res;
+    try { res = await ai.extract({ system: Mon.ASK_SYSTEM, user: Mon.askMessage(Mon.facts(L, mon, standingsOf(L, s)), question), schema: Mon.ASK_SCHEMA }); }
+    catch (err) { return fail(err && err.refusal ? 'The AI declined to answer this question.' : 'The AI service did not answer (' + String((err && err.message) || err).slice(0, 200) + '). Try again in a moment.'); }
+    const data = (res && res.data) || {};
+    const answer = String(data.answer || '').trim().slice(0, 4000) || 'The AI gave no answer.';
+    const answered = data.answered !== false;
+    await audit(who, e.id, 'AI_QUESTION', { question, answer: answer.slice(0, 2000), answered, model: (res && res.model) || ai.model || '' });
+    return ok({ answer, answered, questions: await questionsOf(e) });
+  };
+
+  // ---- 26by: a revised document against the event: the change report, and applying the accepted changes
+  async function currentOf(e) {
+    const tid = e.tournament_id || '';
+    const [players, meta, courts, t, teams, groups, matches] = await Promise.all([
+      db.from('event_players').select('*').eq('event_id', e.id).then(must),
+      db.from('event_match_meta').select('*').eq('event_id', e.id).then(must),
+      courtsList(),
+      tid ? db.from('tournaments').select('id,type,stage,isDraft').eq('id', tid).maybeSingle().then(must) : null,
+      tid ? db.from('teams').select('*').eq('tournamentId', tid).then(must) : [],
+      tid ? db.from('groups').select('*').eq('tournamentId', tid).then(must) : [],
+      tid ? db.from('matches').select('*').eq('tournamentId', tid).then(must) : [],
+    ]);
+    const ids = players.map((p) => p.player_id).concat(teams.flatMap((x) => x.playerIds || []), matches.flatMap((m) => (m.homePlayerIds || []).concat(m.awayPlayerIds || [])));
+    const people = await playersByIds(ids);
+    const names = new Map([...people].map(([id, p]) => [id, nameOf(p)]));
+    return { event: e, players, meta, courts, tournament: t || null, teams, groups,
+      matches: matches.filter((m) => (m.stage || 'GROUP') === 'GROUP' && !m.draw).sort((a, b) => (Number(a.slot) || 0) - (Number(b.slot) || 0)), names };
+  }
+  async function changeReport(imp) {
+    const e = await loadEvent(imp.event_id);
+    if (!e) return { error: 'The event of this import no longer exists.' };
+    const cur = await currentOf(e);
+    const plan = T.buildPlan(imp.draft, cur.courts, imp.draft.courtMap);
+    const r = C.diff(cur, imp.draft, plan);
+    return { e, cur, plan, r };
+  }
+  const applyNeedsAdmin = (e) => ['PUBLISHED', 'ACTIVE'].includes(e.status);
+  R['events/import/changes'] = async (req, who, access, imp) => {
+    if (imp.kind !== 'UPDATE') return fail('This import creates a new event; it has no changes to review.');
+    if (!imp.draft || !Array.isArray(imp.draft.people)) return fail('Open the import again first.');
+    const x = await changeReport(imp);
+    if (x.error) return fail(x.error);
+    const a = imp.status === 'APPLIED' ? must(await db.from('event_audit').select('*').eq('import_id', imp.id).eq('action', 'EVENT_REIMPORT_APPLIED').order('seq', { ascending: false }).limit(1)) : [];
+    return ok({ changes: x.r.changes.map(({ data, ...c }) => c), blocked: x.r.blocked, summary: C.summary(x.r.changes), sections: C.SECTION_LABEL,
+      event: { id: x.e.id, name: x.e.name, status: x.e.status, statusLabel: M.STATUS_LABEL[x.e.status], version: x.e.version },
+      planErrors: x.plan.issues.filter((i) => i.level === 'error'), draftHash: imp.draft_hash, status: imp.status,
+      canApply: imp.status === 'READY' && M.editable(x.e) && (!applyNeedsAdmin(x.e) || who.role === 'admin'),
+      needsAdmin: applyNeedsAdmin(x.e) && who.role !== 'admin', applied: a.length ? a[0].detail : null });
+  };
+  R['events/import/apply'] = async (req, who, access, imp) => {
+    if (imp.kind !== 'UPDATE') return fail('This import creates a new event; use step 7.');
+    const why = ready(imp, req); if (why === 'STALE') return stale(); if (why) return fail(why);
+    const x = await changeReport(imp);
+    if (x.error) return fail(x.error);
+    if (!M.editable(x.e)) return fail('A ' + M.STATUS_LABEL[x.e.status].toLowerCase() + ' event cannot be changed.');
+    if (applyNeedsAdmin(x.e) && who.role !== 'admin') return fail('This event is published, so only an admin can apply changes to it.', { forbidden: true });
+    if (Number(req.version) !== x.e.version) return fail('The event changed since you opened the change report. It has been reloaded; check the changes again.', { conflict: true });
+    if (x.r.blocked.length) return fail(x.r.blocked[0]);
+    const accept = new Set((Array.isArray(req.accept) ? req.accept : []).map(String)), reject = new Set((Array.isArray(req.reject) ? req.reject : []).map(String));
+    const keys = x.r.changes.map((c) => c.key);
+    if ([...accept].some((k) => reject.has(k))) return fail('A change cannot be both accepted and rejected.');
+    if ([...accept, ...reject].some((k) => !keys.includes(k))) return fail('The change report changed since you opened it. It has been reloaded; check the changes again.', { conflict: true });
+    const open = x.r.changes.filter((c) => !accept.has(c.key) && !reject.has(c.key) && !c.locked);
+    if (open.length) return fail('Accept or reject every change first (' + open.length + ' still open).', { open: open.map((c) => c.key) });
+    const lockedOk = x.r.changes.filter((c) => c.locked && accept.has(c.key));
+    if (lockedOk.length) return fail(lockedOk[0].item + ': ' + lockedOk[0].locked);
+    const sim = C.simulate(x.cur, x.r.changes, [...accept], { newId: rid, today: M.dubaiToday(now()) });
+    if (sim.errors.length) return fail(sim.errors[0] + (sim.errors.length > 1 ? ' (+' + (sim.errors.length - 1) + ' more)' : ''), { errors: sim.errors });
+    const brief = (c) => ({ key: c.key, kind: c.kind, item: c.item, from: c.from, to: c.to });
+    const accepted = x.r.changes.filter((c) => accept.has(c.key)).map(brief);
+    const rejected = x.r.changes.filter((c) => !accept.has(c.key)).map((c) => Object.assign(brief(c), c.locked ? { locked: c.locked } : {}));
+    const res = await rpc('events_apply', { p: { importId: imp.id, draftHash: imp.draft_hash, eventId: x.e.id, version: x.e.version, actorId: who.userId, actorRole: who.role, ops: sim.ops,
+      audit: [{ action: 'EVENT_REIMPORT_APPLIED', detail: { importId: imp.id, fileName: imp.file_name, accepted, rejected, rows: sim.ops.length } }] } });
+    return ok({ eventId: x.e.id, accepted: accepted.length, rejected: rejected.length, rows: res.rows, version: res.version });
+  };
   R['events/import/search'] = async (req, who, access, imp) => ok({ accounts: P.search(await accounts(), String(req.q || '').slice(0, 60), !!(imp.draft && imp.draft.isTest)) });
   R['events/import/discard'] = async (req, who, access, imp) => {
     if (imp.status !== 'READY') return fail('Only an import that is ready can be discarded.');
@@ -527,6 +665,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     'events/import/resolve': 'IMPORT', 'events/import/rematch': 'IMPORT', 'events/import/search': 'IMPORT',
     'events/import/structure': 'IMPORT', 'events/import/court': 'IMPORT',
     'events/import/validate': 'IMPORT', 'events/import/edit': 'IMPORT', 'events/import/approve': 'IMPORT', 'events/import/create': 'IMPORT',
+    'events/monitor': 'MANAGER', 'events/ask': 'MANAGER', 'events/import/changes': 'IMPORT', 'events/import/apply': 'IMPORT',
   };
 
   async function handle(req) {

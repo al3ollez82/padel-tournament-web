@@ -7,7 +7,9 @@
  *   #/coach/events/import/<id>?step=structure v26bu: groups, rankings, teams, squads, matches, times and courts as the app will store them
  *   #/coach/events/import/<id>?step=validate  v26bv: overview, validation report, corrections by hand, warnings ticked, approval of the preview
  *   #/coach/events/import/<id>?step=create    v26bw: create the event from the approved preview and enrol the matched players
- *   #/coach/events/<id>?tab=...         the event dashboard (tabs follow the event's format)
+ *   #/coach/events/import/<id>?step=changes   v26by: a revised document for an existing event: every change to accept or reject, then apply
+ *   #/coach/events/<id>?tab=...         the event dashboard (tabs follow the event's format); v26by: the AI Assistant tab (monitoring,
+ *                                       questions answered from the event's records, and a revised document)
  *   #/coach/events/access               admins: which organizers may use Events
  * Every call goes to the Supabase server (supabase/functions/api/events), which checks the role again. Nothing is decided here.
  */
@@ -15,7 +17,7 @@
   'use strict';
   var UI = window.PadelUI, E = UI.E, S = UI.S, esc = UI.esc, V = UI.views, A = UI.acts, F = UI.forms, C = UI.changes;
   var BASE = '#/coach/events';
-  var ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {}, acks: {} };
+  var ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {}, acks: {}, ask: {}, dec: {}, chg: {}, mon: {} };
   var MAX_CHARS = 60000, MAX_BYTES = 200 * 1024;      // the server checks the same (events/importer.js)
 
   function isAdmin() { return S.role && S.role() === 'admin'; }
@@ -140,27 +142,31 @@
   // ------------------------------------------------------------ v26bs: the AI importer (steps 1 to 3)
   var STEPS = ['Upload or paste', 'AI analysis', 'Review event information', 'Match players', 'Groups, teams and matches', 'Validate and approve', 'Create and enrol', 'Publish and notify'];
   var LIVE_STEPS = 7;      // the steps this update can do; the others arrive with their phase
-  function stepper(at) {
-    return '<ol class="ev-steps" aria-label="Import steps">' + STEPS.map(function (x, i) {
-      var n = i + 1, cls = n < at ? 'done' : n === at ? 'now' : n > LIVE_STEPS ? 'later' : '';
+  var UPDATE_STEPS = ['Upload or paste', 'AI analysis', 'Review event information', 'Match players', 'Groups, teams and matches', 'Accept or reject each change'];      // v26by: a revised document
+  function stepper(at, kind) {
+    var steps = kind === 'UPDATE' ? UPDATE_STEPS : STEPS, live = kind === 'UPDATE' ? UPDATE_STEPS.length : LIVE_STEPS;
+    return '<ol class="ev-steps" aria-label="Import steps">' + steps.map(function (x, i) {
+      var n = i + 1, cls = n < at ? 'done' : n === at ? 'now' : n > live ? 'later' : '';
       return '<li class="' + cls + '"' + (n === at ? ' aria-current="step"' : '') + '><span>' + n + '</span>' + esc(x) + '</li>';
     }).join('') + '</ol>';
   }
-  function aiCard() {
+  function aiCard(eventId) {
     var a = ev.ai, n = a.text.length;
-    return '<section class="card stack-s ev-ai"><h3>Create with AI</h3>' +
-      '<p class="muted">Upload a Markdown (.md) file or paste the event instructions. The AI copies what the document states: event details, groups, players, teams and matches. It never adds anything the document does not say, and it lists what is missing. Nothing is saved as an event until you approve it.</p>' +
-      stepper(a.busy ? 2 : 1) +
+    return '<section class="card stack-s ev-ai">' + (eventId ? '<h3>Update from a revised document</h3>' +
+      '<p class="muted">Upload or paste the revised instructions for this event. The AI reads them the same way, then the app compares them with the event as it is now and lists every difference (players, groups, rankings, partnerships, matches, times, courts, event information). You accept or reject each one; nothing changes until you apply.</p>' :
+      '<h3>Create with AI</h3><p class="muted">Upload a Markdown (.md) file or paste the event instructions. The AI copies what the document states: event details, groups, players, teams and matches. It never adds anything the document does not say, and it lists what is missing. Nothing is saved as an event until you approve it.</p>' +
+      stepper(a.busy ? 2 : 1)) +
       '<label class="field"><span>Upload document</span><input class="input" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" data-change="ev-ai-file" aria-label="Upload a Markdown event document"' + (a.busy ? ' disabled' : '') + '></label>' +
       (a.fileName ? '<p class="muted small">Loaded: ' + esc(a.fileName) + '</p>' : '') +
       '<label class="field"><span>Or paste the event instructions</span><textarea class="input mono" rows="10" maxlength="' + MAX_CHARS + '" id="ev-ai-text" data-input="ev-ai-text" placeholder="# Ladies Night Americano&#10;Date: Friday 12 December, 7pm to 10pm&#10;Venue: …&#10;Group A: …"' + (a.busy ? ' disabled' : '') + '>' + esc(a.text) + '</textarea>' +
       '<small class="muted"><span id="ev-ai-count">' + esc(n.toLocaleString()) + '</span> / ' + esc(MAX_CHARS.toLocaleString()) + ' characters. .md, .markdown or .txt, 200 KB at most.</small></label>' +
-      '<div class="row wrap"><button class="btn gold" data-act="ev-ai-analyze"' + (a.busy ? ' disabled' : '') + '>' + (a.busy ? 'Analyzing…' : 'Analyze with AI') + '</button>' +
+      '<div class="row wrap"><button class="btn gold" data-act="ev-ai-analyze"' + (eventId ? ' data-event="' + esc(eventId) + '"' : '') + (a.busy ? ' disabled' : '') + '>' + (a.busy ? 'Analyzing…' : 'Analyze with AI') + '</button>' +
       (a.text && !a.busy ? '<button class="btn ghost" data-act="ev-ai-clear">Clear</button>' : '') + '</div>' +
       (a.busy ? '<div class="banner" role="status" aria-live="polite"><b>The AI is reading the document.</b> This can take a minute or two for a long document. Every name, date and time it finds is then checked against the document.</div>' : '') +
       '</section>';
   }
   var IMP_CLS = { READY: 'gold', APPLIED: 'ok', DISCARDED: '', FAILED: 'bad' }, IMP_LABEL = { READY: 'Ready for review', APPLIED: 'Event created', DISCARDED: 'Discarded', FAILED: 'Failed' };
+  function impLabel(x) { return x.kind === 'UPDATE' && x.status === 'APPLIED' ? 'Changes applied' : IMP_LABEL[x.status] || x.status; }
   function loadImports(force) {
     if ((ev.imports && !force) || ev.loading.imports) return ev.imports;
     ev.loading.imports = true;
@@ -173,7 +179,7 @@
     return '<section class="card flat"><h3 class="pad-s">Recent AI imports</h3>' + r.imports.slice(0, 10).map(function (x) {
       var c = x.counts || {};
       return '<a class="pick" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id)) + '"><span class="grow"><b>' + esc(x.name || x.fileName || 'Pasted text') + '</b><br><span class="muted small">' + esc(when(x.createdAt)) +
-        (x.createdByName && isAdmin() ? ' · ' + esc(x.createdByName) : '') + (x.status === 'FAILED' ? ' · ' + esc(x.error) : ' · ' + esc(c.players || 0) + ' player' + (c.players === 1 ? '' : 's') + ', ' + esc(c.matches || 0) + ' match' + (c.matches === 1 ? '' : 'es')) + '</span></span>' + (x.status === 'READY' && x.approved ? UI.pill('Approved', 'ok') + ' ' : '') + UI.pill(IMP_LABEL[x.status] || x.status, IMP_CLS[x.status] || '') + '</a>';
+        (x.createdByName && isAdmin() ? ' · ' + esc(x.createdByName) : '') + (x.status === 'FAILED' ? ' · ' + esc(x.error) : ' · ' + esc(c.players || 0) + ' player' + (c.players === 1 ? '' : 's') + ', ' + esc(c.matches || 0) + ' match' + (c.matches === 1 ? '' : 'es')) + '</span></span>' + (x.kind === 'UPDATE' ? UI.pill('Update', '') + ' ' : '') + (x.status === 'READY' && x.approved ? UI.pill('Approved', 'ok') + ' ' : '') + UI.pill(impLabel(x), IMP_CLS[x.status] || '') + '</a>';
     }).join('') + '</section>';
   }
   function loadImport(id, force) {
@@ -204,12 +210,14 @@
     if (r.error) return '<div class="stack">' + back + errorBox(r.error) + '</div>';
     var x = r.import, d = x.draft || {}, rep = x.report || {}, labels = r.fieldLabels || {}, evt = d.event || {}, quotes = d.quotes || {};
     var errs = {}; (rep.fieldErrors || []).forEach(function (e) { errs[e.field] = e.message; });
-    var head = '<div class="row between wrap"><div><h1>' + esc(evt.name || 'AI import') + '</h1><p class="muted small">' + esc(x.fileName ? 'File ' + x.fileName : 'Pasted text') + ' · ' + esc((x.chars || 0).toLocaleString()) + ' characters · ' + esc(when(x.createdAt)) + (x.model ? ' · ' + esc(x.model) : '') + '</p></div>' + UI.pill(IMP_LABEL[x.status] || x.status, IMP_CLS[x.status] || '') + '</div>';
+    var upd = x.kind === 'UPDATE';
+    if (upd) back = '<a class="muted small" href="' + esc(BASE + '/' + encodeURIComponent(x.eventId) + '?tab=assistant') + '">← The event</a>';
+    var head = '<div class="row between wrap"><div><h1>' + (upd ? 'Revised document: ' : '') + esc(evt.name || 'AI import') + '</h1><p class="muted small">' + esc(x.fileName ? 'File ' + x.fileName : 'Pasted text') + ' · ' + esc((x.chars || 0).toLocaleString()) + ' characters · ' + esc(when(x.createdAt)) + (x.model ? ' · ' + esc(x.model) : '') + '</p></div>' + UI.pill(impLabel(x), IMP_CLS[x.status] || '') + '</div>';
     if (x.status === 'FAILED') return '<div class="stack">' + back + head + errorBox(x.error || 'The analysis failed.') + docSection(x) + '</div>';
     var missing = rep.missing || [], dropped = rep.dropped || [], warnings = rep.warnings || [], c = rep.counts || {};
     var summary = '<section class="card row wrap ev-counts">' + [['Event details', c.fields], ['Players', c.players], ['Groups', c.groups], ['Teams', c.teams], ['Squads', c.squads], ['Matches', c.matches], ['Courts', c.courts]].map(function (k) {
       return '<div><b>' + esc(k[1] || 0) + '</b><span class="muted small">' + esc(k[0]) + '</span></div>'; }).join('') + '</section>';
-    var banners = (x.status === 'APPLIED' && x.eventId ? '<div class="banner ok">This import created an event. <a href="' + esc(BASE + '/' + encodeURIComponent(x.eventId)) + '">Open the event</a></div>' : '') + (missing.length ? '<div class="banner warn"><b>' + esc(missing.length) + ' thing' + (missing.length === 1 ? ' is' : 's are') + ' missing or unclear.</b> Nothing was guessed; see the list below.</div>' : '<div class="banner ok">The document states everything an event needs.</div>') +
+    var banners = (upd ? '<div class="banner">This document updates an existing event. After matching the players and checking the structure, you review every change it would make.</div>' : '') + (x.status === 'APPLIED' && x.eventId && !upd ? '<div class="banner ok">This import created an event. <a href="' + esc(BASE + '/' + encodeURIComponent(x.eventId)) + '">Open the event</a></div>' : '') + (missing.length ? '<div class="banner warn"><b>' + esc(missing.length) + ' thing' + (missing.length === 1 ? ' is' : 's are') + ' missing or unclear.</b> Nothing was guessed; see the list below.</div>' : '<div class="banner ok">The document states everything an event needs.</div>') +
       (dropped.length ? '<div class="banner bad"><b>' + esc(dropped.length) + ' item' + (dropped.length === 1 ? ' was' : 's were') + ' dropped</b> because the document does not say ' + (dropped.length === 1 ? 'it' : 'them') + '.</div>' : '');
     var rows = FIELD_ORDER.filter(function (k) { return k in evt || errs[k] || NEEDED.indexOf(k) >= 0; }).map(function (k) {
       var has = k in evt, st = errs[k] ? UI.pill('Error', 'bad') : has ? UI.pill('OK', 'ok') : UI.pill('Missing', 'warn');
@@ -229,14 +237,17 @@
         return '<tr>' + td(m.number) + td([m.round, m.group].filter(Boolean).join(' · ')) + td(m.side1.join(' & ')) + td(m.side2.join(' & ')) + td(m.court) + td(m.date ? day(m.date) : '') + td(m.start ? E.timeLabel(m.start) + (m.end ? '–' + E.timeLabel(m.end) : '') : '') + '</tr>';
       }))) : '') +
       (courts.length ? section('Courts named', courts.length, list(courts, function (k) { return esc(k.name); })) : '');
-    if (UI.route.query.step === 'players') return '<div class="stack">' + back + head + stepper(4) + playersStep(x, r) + '</div>';
-    if (UI.route.query.step === 'structure') return '<div class="stack">' + back + head + stepper(5) + structureStep(x) + '</div>';
+    var kind = x.kind;
+    if (UI.route.query.step === 'players') return '<div class="stack">' + back + head + stepper(4, kind) + playersStep(x, r) + '</div>';
+    if (UI.route.query.step === 'structure') return '<div class="stack">' + back + head + stepper(5, kind) + structureStep(x) + '</div>';
+    if (UI.route.query.step === 'changes' && upd) return '<div class="stack">' + back + head + stepper(6, kind) + changesStep(x) + '</div>';
     if (UI.route.query.step === 'validate') return '<div class="stack">' + back + head + stepper(6) + validateStep(x) + '</div>';
     if (UI.route.query.step === 'create') return '<div class="stack">' + back + head + stepper(7) + createStep(x) + '</div>';
     var ms = x.matching || {}, mc = ms.counts || {};
     var actions = x.status === 'READY' ? '<section class="card row wrap"><a class="btn" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=players') + '">Next: match players' + (ms.total ? ' (' + esc(ms.total) + ')' : '') + '</a><button class="btn ghost danger" data-act="ev-imp-discard" data-id="' + esc(x.id) + '">Discard import</button>' +
-      '<span class="muted small">' + (ms.total ? esc(mc.MATCHED || 0) + ' matched, ' + esc(ms.needsYou || 0) + ' to confirm, ' + esc(mc.NOT_FOUND || 0) + ' not found. ' : '') + 'Nothing is created until you approve the preview and create the event (steps 6 and 7).</span></section>' : '';
-    return '<div class="stack">' + back + head + stepper(3) + summary + banners + info + miss + drop + warn + parts + docSection(x) + actions + '</div>';
+      '<span class="muted small">' + (ms.total ? esc(mc.MATCHED || 0) + ' matched, ' + esc(ms.needsYou || 0) + ' to confirm, ' + esc(mc.NOT_FOUND || 0) + ' not found. ' : '') + (upd ? 'Nothing changes until you accept changes and apply them (step 6).' : 'Nothing is created until you approve the preview and create the event (steps 6 and 7).') + '</span></section>' :
+      upd && x.status === 'APPLIED' ? '<section class="card row wrap"><a class="btn" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=changes') + '">See the changes that were applied</a></section>' : '';
+    return '<div class="stack">' + back + head + stepper(3, kind) + summary + banners + info + miss + drop + warn + parts + docSection(x) + actions + '</div>';
   }
 
   // ------------------------------------------------------------ v26bt: step 4, match the names with player accounts
@@ -303,7 +314,8 @@
     if (!r) return loading();
     if (r.error) return errorBox(r.error);
     var pl = r.plan, ro = r.status !== 'READY', t = pl.tournament, c = pl.counts, how = r.courtHow || {};
-    var nav = '<section class="card row wrap"><a class="btn ghost" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=players') + '">← Match players</a><a class="btn" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=validate') + '">Next: validate and approve</a>' +
+    var upd = x.kind === 'UPDATE';
+    var nav = '<section class="card row wrap"><a class="btn ghost" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=players') + '">← Match players</a><a class="btn" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + (upd ? '?step=changes' : '?step=validate')) + '">' + (upd ? 'Next: review the changes' : 'Next: validate and approve') + '</a>' +
       '<span class="muted small">Only what the document states is arranged here; nothing is added. Nothing is saved until you approve and create the event.</span></section>';
     var top = '<section class="card stack-s"><h3>Event structure</h3><p class="muted small">How the app will store this event. An event with matches is backed by a normal tournament that stays hidden from players until the event is published.</p>' +
       UI.kv('Kind', esc(pl.kindLabel)) + (t ? UI.kv('Tournament', esc(t.type === 'AMERICANO' ? 'Americano' : 'Group Stage') + ' · ' + esc(t.date ? day(t.date) : 'no date') + (t.multiDate ? ' · matches on several dates' : '') + (t.location ? ' · ' + esc(t.location) : '')) + UI.kv('Entries', esc(t.capacity) + ' ' + (t.enrollmentType === 'TEAM' ? 'teams' : 'players')) : UI.kv('Tournament', 'None: the document lists no groups or matches')) +
@@ -501,6 +513,76 @@
     });
   };
 
+  // ------------------------------------------------------------ v26by: step 6 of a revised document, accept or reject each change
+  function loadChanges(id, force) {
+    ev.chg = ev.chg || {};
+    if ((ev.chg[id] && !force) || ev.loading['c' + id]) return ev.chg[id];
+    ev.loading['c' + id] = true;
+    call('events/import/changes', { importId: id }).then(function (r) { ev.loading['c' + id] = false; ev.chg[id] = r && r.ok ? r : { error: (r && r.error) || 'Could not compare the document with the event.' }; rerender(); });
+    return ev.chg[id];
+  }
+  function changesStep(x) {
+    var r = loadChanges(x.id), base = BASE + '/import/' + encodeURIComponent(x.id);
+    if (!r) return loading();
+    if (r.error) return errorBox(r.error);
+    var navBack = '<section class="card row wrap"><a class="btn ghost" href="' + esc(base + '?step=structure') + '">← Groups, teams and matches</a></section>';
+    if (r.status === 'APPLIED' && r.applied) {
+      var ap = r.applied;
+      return '<div class="banner ok">These changes were applied to the event.</div>' +
+        '<section class="card stack-s"><h3>Accepted <span class="badge">' + esc(ap.accepted.length) + '</span></h3>' + (ap.accepted.length ? list(ap.accepted, chgLine) : '<p class="muted small">None.</p>') + '</section>' +
+        '<section class="card stack-s"><h3>Rejected <span class="badge">' + esc(ap.rejected.length) + '</span></h3>' + (ap.rejected.length ? list(ap.rejected, chgLine) : '<p class="muted small">None.</p>') + '</section>' +
+        '<section class="card row wrap"><a class="btn" href="' + esc(BASE + '/' + encodeURIComponent(r.event.id)) + '">Open the event</a></section>';
+    }
+    if (r.status !== 'READY') return '<div class="banner">This import is ' + esc(String(r.status).toLowerCase()) + '.</div>' + navBack;
+    if (r.blocked.length) return r.blocked.map(function (b) { return '<div class="banner bad">' + esc(b) + '</div>'; }).join('') + navBack;
+    ev.dec = ev.dec || {};
+    var dec = ev.dec[x.id] = ev.dec[x.id] || {};
+    var all = r.changes, open = all.filter(function (c) { return !c.locked && !dec[c.key]; });
+    var top = '<section class="card stack-s"><h3>Changes to "' + esc(r.event.name) + '" ' + statusPill({ status: r.event.status, statusLabel: r.event.statusLabel }) + '</h3>' +
+      '<p class="muted small">Every difference between the revised document and the event as it is now. Accept or reject each one. Only what you accept is written, all together, and the event\'s history keeps both lists. A match that has been played is never changed.</p>' +
+      (all.length ? '<div class="row wrap"><button class="btn ghost small" data-act="ev-chg-all" data-id="' + esc(x.id) + '" data-to="A">Accept all</button><button class="btn ghost small" data-act="ev-chg-all" data-id="' + esc(x.id) + '" data-to="R">Reject all</button><span class="muted small">' + esc(all.length) + ' change' + (all.length === 1 ? '' : 's') + (open.length ? ', ' + esc(open.length) + ' still to decide' : ', all decided') + '</span></div>' : '') + '</section>';
+    if (!all.length) return top + '<div class="banner ok">The revised document matches the event. Nothing to change.</div>' +
+      '<section class="card row wrap"><button class="btn" data-act="ev-apply" data-id="' + esc(x.id) + '"' + (r.canApply ? '' : ' disabled') + '>Close this import (no changes)</button></section>' + navBack;
+    var warn = (r.needsAdmin ? '<div class="banner warn">This event is published. An admin applies changes to it; you can review them and leave the import for an admin.</div>' : '') +
+      (r.planErrors.length ? '<div class="banner warn">' + esc(r.planErrors.length) + ' problem' + (r.planErrors.length === 1 ? '' : 's') + ' in the revised document\'s structure (for example a name with no account). Changes that depend on them are locked. <a href="' + esc(base + '?step=structure') + '">See them</a></div>' : '');
+    var bySec = {};
+    all.forEach(function (c) { (bySec[c.section] = bySec[c.section] || []).push(c); });
+    var body = Object.keys(r.sections).filter(function (k) { return bySec[k]; }).map(function (k) {
+      return '<section class="card stack-s"><h3>' + esc(r.sections[k]) + ' <span class="badge">' + esc(bySec[k].length) + '</span></h3>' + bySec[k].map(function (c) {
+        var d = dec[c.key];
+        var btns = c.locked ? UI.pill('Locked', '') : '<span class="row ev-dec"><button class="btn small' + (d === 'A' ? '' : ' ghost') + '" data-act="ev-chg" data-id="' + esc(x.id) + '" data-key="' + esc(c.key) + '" data-to="A" aria-pressed="' + (d === 'A') + '">Accept</button>' +
+          '<button class="btn small' + (d === 'R' ? ' danger' : ' ghost') + '" data-act="ev-chg" data-id="' + esc(x.id) + '" data-key="' + esc(c.key) + '" data-to="R" aria-pressed="' + (d === 'R') + '">Reject</button></span>';
+        return '<div class="ev-issue ev-change' + (d ? ' decided' : '') + '"><span class="grow">' + chgLine(c) + (c.locked ? '<br><span class="muted small">' + esc(c.locked) + '</span>' : '') + '</span>' + btns + '</div>';
+      }).join('') + '</section>';
+    }).join('');
+    var applyRow = '<section class="card row wrap"><a class="btn ghost" href="' + esc(base + '?step=structure') + '">← Groups, teams and matches</a><button class="btn" data-act="ev-apply" data-id="' + esc(x.id) + '"' + (open.length || !r.canApply ? ' disabled' : '') + '>Apply the accepted changes</button>' +
+      '<span class="muted small">' + (open.length ? 'Decide every change first.' : r.canApply ? 'One step; the event\'s history records it.' : 'Only an admin can apply changes to a published event.') + '</span></section>';
+    return top + warn + body + applyRow;
+  }
+  function chgLine(c) {
+    return '<b>' + esc(c.item) + '</b> <span class="muted small">' + esc(c.label || c.kind) + '</span><br>' + (c.from !== '' && c.from != null ? '<s class="muted">' + esc(c.from) + '</s> → ' : '') + esc(c.to == null || c.to === '' ? '(empty)' : c.to);
+  }
+  A['ev-chg'] = function (el) { var d = ev.dec[el.dataset.id] = ev.dec[el.dataset.id] || {}; d[el.dataset.key] = d[el.dataset.key] === el.dataset.to ? '' : el.dataset.to; rerender(); };
+  A['ev-chg-all'] = function (el) {
+    var r = ev.chg && ev.chg[el.dataset.id]; if (!r || !r.changes) return;
+    var d = ev.dec[el.dataset.id] = ev.dec[el.dataset.id] || {};
+    r.changes.forEach(function (c) { if (!c.locked) d[c.key] = el.dataset.to; }); rerender();
+  };
+  A['ev-apply'] = function (el) {
+    var id = el.dataset.id, r = ev.chg && ev.chg[id], cur = ev.imp[id] && ev.imp[id].import; if (!r || !cur) return;
+    var d = (ev.dec && ev.dec[id]) || {}, accept = [], reject = [];
+    r.changes.forEach(function (c) { if (c.locked) return; if (d[c.key] === 'A') accept.push(c.key); else reject.push(c.key); });
+    if (!window.confirm(accept.length ? 'Apply ' + accept.length + ' accepted change' + (accept.length === 1 ? '' : 's') + ' to the event now' + (reject.length ? ' (' + reject.length + ' rejected)' : '') + '?' : 'Apply no changes and close this import?')) return;
+    el.disabled = true;
+    call('events/import/apply', { importId: id, draftHash: cur.draftHash, version: r.event.version, accept: accept, reject: reject }).then(function (x) {
+      el.disabled = false;
+      if (!x || !x.ok) { if (x && x.conflict) { loadImport(id, true); loadChanges(id, true); } return showErrors(x || {}); }
+      dropCache(r.event.id); delete ev.imp[id]; delete ev.chg[id]; delete ev.dec[id]; ev.imports = null; if (ev.mon) delete ev.mon[r.event.id];
+      UI.toast(x.accepted + ' change' + (x.accepted === 1 ? '' : 's') + ' applied, ' + x.rejected + ' rejected.');
+      UI.go(BASE + '/' + encodeURIComponent(r.event.id) + '?tab=activity');
+    });
+  };
+
   function pickerHtml(x, p) {
     var k = ev.pick, res = k.results;
     return '<div class="stack-s ev-picker"><form class="row" data-form="evPickSearch" data-id="' + esc(x.id) + '"><input class="input grow" type="search" name="q" value="' + esc(k.q || '') + '" placeholder="Search accounts by name or username" aria-label="Search accounts for ' + esc(p.name) + '" autofocus><button class="btn ghost" type="submit">Search</button><button class="btn ghost" type="button" data-act="ev-pick-close">Cancel</button></form>' +
@@ -511,7 +593,7 @@
   function docSection(x) { return x.text ? '<details class="card ev-section"><summary><b>The document</b></summary><pre class="ev-doc">' + esc(x.text) + '</pre></details>' : ''; }
 
   // ------------------------------------------------------------ the event dashboard
-  var LIVE_TABS = ['overview', 'players', 'settings', 'activity'];      // the tabs this update fills; the others arrive with their phase
+  var LIVE_TABS = ['overview', 'players', 'settings', 'assistant', 'activity'];      // the tabs this update fills; the others arrive with their phase
   function overviewTab(d) {
     var e = d.event, t = d.tournament, can = d.can || {};
     var btn = { submit: ['Send for approval', ''], return: ['Send back to draft', 'ghost'], publish: ['Approve and publish', ''], start: ['Mark as active', 'ghost'], complete: ['Mark as completed', 'ghost'], cancel: ['Cancel event', 'ghost danger'] };
@@ -546,23 +628,73 @@
     var del = can.delete ? '<section class="card stack-s"><h3>Delete event</h3><p class="muted small">Removes this ' + esc(e.statusLabel.toLowerCase()) + ' event. Its activity log is kept.</p><button class="btn ghost danger small" data-act="ev-delete" data-id="' + esc(e.id) + '">Delete event</button></section>' : '';
     return (can.edit ? (ev.meta ? eventForm(e, ev.meta, 'evUpdate') : loading()) : '<div class="banner">A ' + esc(e.statusLabel.toLowerCase()) + ' event is read-only.</div>') + staff + del;
   }
-  var ACTION_LABEL = { EVENT_CREATED: 'Event created', EVENT_UPDATED: 'Event edited', EVENT_SUBMITTED: 'Sent for approval', EVENT_RETURNED: 'Sent back to draft', EVENT_PUBLISHED: 'Published', EVENT_STARTED: 'Marked as active', EVENT_COMPLETED: 'Marked as completed', EVENT_CANCELLED: 'Cancelled', STAFF_CHANGED: 'Managers changed' };
+  var ACTION_LABEL = { EVENT_CREATED: 'Event created', EVENT_UPDATED: 'Event edited', EVENT_SUBMITTED: 'Sent for approval', EVENT_RETURNED: 'Sent back to draft', EVENT_PUBLISHED: 'Published', EVENT_STARTED: 'Marked as active', EVENT_COMPLETED: 'Marked as completed', EVENT_CANCELLED: 'Cancelled', STAFF_CHANGED: 'Managers changed',
+    EVENT_REIMPORT_APPLIED: 'Revised document applied', AI_QUESTION: 'AI Assistant question', IMPORT_ANALYZED: 'Document analysed', PLAYERS_ENROLLED: 'Players enrolled', EVENT_DELETED: 'Event deleted' };
   function activityTab(d) {
     if (!d.activity.length) return UI.empty('No activity yet', '');
     return '<section class="card flat">' + d.activity.map(function (a) {
-      var ch = a.detail && a.detail.changes ? Object.keys(a.detail.changes).map(function (k) { return (ev.meta && ev.meta.fields[k]) || k; }).join(', ') : '';
+      var dt = a.detail || {};
+      var ch = dt.changes && !Array.isArray(dt.changes) ? Object.keys(dt.changes).map(function (k) { return (ev.meta && ev.meta.fields[k]) || k; }).join(', ') :
+        a.action === 'EVENT_REIMPORT_APPLIED' ? (dt.accepted || []).length + ' accepted, ' + (dt.rejected || []).length + ' rejected' + ((dt.accepted || []).length ? ': ' + dt.accepted.slice(0, 6).map(function (c) { return c.item; }).join(', ') + (dt.accepted.length > 6 ? '…' : '') : '') :
+        a.action === 'AI_QUESTION' ? '“' + String(dt.question || '').slice(0, 120) + '”' : '';
       return '<div class="pick" style="cursor:default"><span class="grow"><b>' + esc(ACTION_LABEL[a.action] || a.action) + '</b>' + (ch ? ' <span class="muted small">(' + esc(ch) + ')</span>' : '') + (a.detail && a.detail.reason ? ' <span class="muted small">' + esc(a.detail.reason) + '</span>' : '') +
         '<br><span class="muted small">' + esc(when(a.at)) + (a.actor ? ' · ' + esc(a.actor) : '') + '</span></span></div>';
     }).join('') + '</section>';
   }
+  // ---- v26by: the AI Assistant tab: monitoring, questions answered from the event's records, a revised document
+  var LEVEL_CLS = { error: 'bad', warning: 'warn', info: '' }, LEVEL_LABEL = { error: 'Problem', warning: 'Check', info: 'Note' };
+  function loadMonitor(id, force) {
+    ev.mon = ev.mon || {};
+    if ((ev.mon[id] && !force) || ev.loading['m' + id]) return ev.mon[id];
+    ev.loading['m' + id] = true;
+    call('events/monitor', { id: id }).then(function (r) { ev.loading['m' + id] = false; ev.mon[id] = r && r.ok ? r : { error: (r && r.error) || 'Could not check the event.' }; rerender(); });
+    return ev.mon[id];
+  }
+  function assistantTab(d) {
+    var e = d.event, r = loadMonitor(e.id);
+    if (!r) return loading();
+    if (r.error) return errorBox(r.error);
+    var m = r.monitor, t = r.totals, by = {};
+    m.issues.forEach(function (i) { (by[i.check] = by[i.check] || []).push(i); });
+    var head = '<section class="card stack-s"><div class="row between wrap"><h3>Monitoring</h3><button class="btn ghost small" data-act="ev-mon-refresh" data-id="' + esc(e.id) + '">Check again</button></div>' +
+      '<p class="muted small">The app\'s own checks on the event as it is now (checked ' + esc(m.checkedAt ? E.timeLabel(m.checkedAt.slice(11)) : '') + ', Dubai time). Nothing is changed here.</p>' +
+      '<div class="row wrap ev-counts">' + [['Players', t.enrolled + ' / ' + t.players], ['Groups', t.groups], ['Matches', t.matches], ['Played', t.played], ['Live', t.live], ['Problems', m.counts.error], ['To check', m.counts.warning]].map(function (k) { return '<div><b>' + esc(k[1]) + '</b><span class="muted small">' + esc(k[0]) + '</span></div>'; }).join('') + '</div></section>';
+    var issues = m.issues.length ? Object.keys(r.checks).filter(function (k) { return by[k]; }).map(function (k) {
+      return '<section class="card stack-s"><h3>' + esc(r.checks[k]) + ' <span class="badge">' + esc(by[k].length) + '</span></h3>' + by[k].map(function (i) {
+        return '<div class="ev-issue">' + UI.pill(LEVEL_LABEL[i.level], LEVEL_CLS[i.level]) + ' <b>' + esc(i.item) + '</b> <span class="muted">' + esc(i.message) + '</span></div>';
+      }).join('') + '</section>';
+    }).join('') : '<div class="banner ok">No problems found: no clashes, no missing results, everyone placed.</div>';
+    var a = ev.ask[e.id] || { q: '', busy: false };
+    var ask = '<section class="card stack-s"><h3>Ask the AI Assistant</h3><p class="muted small">Answers come only from this event\'s records (players, groups, matches, times, courts, results, standings and the checks above). The assistant cannot change anything.</p>' +
+      (r.aiReady ? '<form class="stack-s" data-form="evAsk" data-id="' + esc(e.id) + '"><textarea class="input" name="q" rows="2" maxlength="500" placeholder="Which matches are on Court 2 after 8 PM?"' + (a.busy ? ' disabled' : '') + '>' + esc(a.q) + '</textarea>' +
+        '<div class="row wrap"><button class="btn gold" type="submit"' + (a.busy ? ' disabled' : '') + '>' + (a.busy ? 'Thinking…' : 'Ask') + '</button><span class="muted small">Every question is kept in the event\'s history.</span></div></form>' :
+        '<div class="banner">The AI is not switched on on the server yet (ANTHROPIC_API_KEY).</div>') +
+      (a.answer ? '<div class="card flat ev-answer" role="status" aria-live="polite"><p class="pre-wrap">' + esc(a.answer) + '</p>' + (a.answered === false ? '<p class="muted small">The event\'s records do not hold this answer.</p>' : '') + '</div>' : '') +
+      ((r.questions || []).length ? '<details class="ev-section"><summary><b>Recent questions</b> <span class="badge">' + esc(r.questions.length) + '</span></summary>' + list(r.questions, function (q) { return '<b>' + esc(q.question) + '</b><br><span class="pre-wrap">' + esc(q.answer) + '</span><br><span class="muted small">' + esc(q.by) + ' · ' + esc(when(q.at)) + '</span>'; }) + '</details>' : '') + '</section>';
+    var revise = (d.can || {}).edit ? aiCard(e.id) : '';
+    return head + issues + ask + revise;
+  }
+  F.evAsk = function (form, data) {
+    var id = form.dataset.id, q = String(data.q || '').trim();
+    if (!q) { UI.toast('Type a question first.', true); return; }
+    var a = ev.ask[id] = { q: q, busy: true }; rerender();
+    return call('events/ask', { id: id, question: q }).then(function (r) {
+      a.busy = false;
+      if (!r || !r.ok) { rerender(); return showErrors(r || {}); }
+      a.answer = r.answer; a.answered = r.answered; a.q = '';
+      if (ev.mon[id] && r.questions) ev.mon[id].questions = r.questions;
+      rerender();
+    });
+  };
+  A['ev-mon-refresh'] = function (el) { loadMonitor(el.dataset.id, true); };
   function eventPage(id) {
     var d = loadOne(id);
     if (!d) return loading();
     if (d.error) return '<div class="stack"><a class="muted small" href="' + BASE + '">← Events</a>' + errorBox(d.error) + '</div>';
     var e = d.event, tabs = (e.tabs || LIVE_TABS).filter(function (t) { return LIVE_TABS.indexOf(t) >= 0; });
     var tab = tabs.indexOf(UI.route.query.tab) >= 0 ? UI.route.query.tab : 'overview';
-    var labels = (ev.meta && ev.meta.tabs) || { overview: 'Overview', players: 'Players', settings: 'Settings', activity: 'Activity Log' };
-    var body = tab === 'players' ? playersTab(d) : tab === 'settings' ? settingsTab(d) : tab === 'activity' ? activityTab(d) : overviewTab(d);
+    var labels = (ev.meta && ev.meta.tabs) || { overview: 'Overview', players: 'Players', settings: 'Settings', assistant: 'AI Assistant', activity: 'Activity Log' };
+    var body = tab === 'players' ? playersTab(d) : tab === 'settings' ? settingsTab(d) : tab === 'activity' ? activityTab(d) : tab === 'assistant' ? assistantTab(d) : overviewTab(d);
     var img = UI.safeImg(e.imageUrl);
     return '<div class="stack"><a class="muted small" href="' + BASE + '">← Events</a>' +
       '<div class="row between wrap"><div class="row">' + (img ? UI.circleImg(img, e.name, 'md') : '') + '<div><h1>' + esc(e.name) + '</h1><p class="muted small">' + esc(e.code) + ' · ' + esc(e.formatLabel) + ' · ' + esc(day(e.eventDate)) + '</p></div></div>' + statusPill(e) + '</div>' +
@@ -683,7 +815,7 @@
         : UI.empty('No events yet', 'Events you are enrolled in appear here once they are published.')) + '</div>';
   };
 
-  UI.eventsReset = function () { ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {}, pick: null, acks: {} }; };
+  UI.eventsReset = function () { ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {}, pick: null, acks: {}, ask: {}, dec: {}, chg: {}, mon: {} }; };
 
   // ------------------------------------------------------------ handlers
   F.evSearch = function (form, d) { UI.go(BASE + '?' + (d.s && d.s !== 'all' ? 's=' + encodeURIComponent(d.s) + '&' : '') + 'q=' + encodeURIComponent(d.q || '')); };
@@ -723,13 +855,13 @@
     rd.readAsText(f, 'utf-8');
   };
   A['ev-ai-clear'] = function () { ev.ai = { text: '', fileName: '', fileText: '', busy: false }; rerender(); };
-  A['ev-ai-analyze'] = function () {
+  A['ev-ai-analyze'] = function (el) {
     var a = ev.ai, ta = document.getElementById('ev-ai-text');
     if (ta) a.text = ta.value;
     if (!a.text.trim()) { UI.toast('Upload a .md file or paste the event instructions first.', true); return; }
     var asFile = a.fileName && a.text === a.fileText;      // an uploaded file that was edited counts as pasted text
     a.busy = true; rerender();
-    call('events/analyze', { text: a.text, source: asFile ? 'MD' : 'PASTE', fileName: asFile ? a.fileName : '' }).then(function (r) {
+    call('events/analyze', { text: a.text, source: asFile ? 'MD' : 'PASTE', fileName: asFile ? a.fileName : '', eventId: el && el.dataset.event ? el.dataset.event : undefined }).then(function (r) {
       a.busy = false;
       if (!r || !r.ok) { ev.imports = null; rerender(); return showErrors(r || {}); }
       ev.imp[r.import.id] = { ok: true, import: r.import, fieldLabels: ev.meta && ev.meta.fields };
