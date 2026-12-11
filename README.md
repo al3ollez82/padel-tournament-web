@@ -1077,6 +1077,24 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26bx — My Events for players (phase 8 of the AI Events plan)
+
+Players now see the events they are enrolled in, once an admin has published them (decision 2: "My Events" on Home).
+- **Home** has a **My Events** section with a card per upcoming or active event: name, date, time, location,
+  category, their group and ranking. **All my events** (`#/myevents`) also lists completed and cancelled ones.
+- **The event page** (`#/myevents/<id>`) shows the player's own view: date, time and location; their group, ranking,
+  partner, level and squad; announcements (an announcement for some players only is shown to them only); **their
+  matches** with the match number, date, time, court, partner, opponents and result; the **standings** of their group
+  (teams, or players in an Americano) with their row marked; the event's description, match format, scoring, ranking
+  system, rules and special instructions; and a link to the tournament page.
+- Server: `events/mine/get` answers only an enrolled player, only for a published, active, completed (or published
+  then cancelled) event, never a test event. It returns names only, never contact details. Matches and standings are
+  computed by the engine from the live tournament, so results show as soon as they are entered.
+- Draft and pending events stay invisible to players, as before. Non-JVT players can open My Events too (an admin may
+  enrol them); nothing else changes for them.
+
+Deploy: `supabase functions deploy api`, then upload the site. No new SQL.
+
 ## Update 26bw — Events: create and enrol (phase 7 of the AI Events plan)
 
 Step 7 of the importer, **Create and enrol** (`#/coach/events/import/<id>?step=create`), turns the approved preview into

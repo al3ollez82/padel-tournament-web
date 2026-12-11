@@ -1373,6 +1373,42 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
     assert.equal(g.playerIds.length, 4);
   });
 }
+// ---------- v26bx: My Events: a player sees the published events they are enrolled in, as they concern them
+{
+  const ev = (await rows(`select id, tournament_id from events where name = 'Pairs Cup III'`))[0];
+  const sara = await call({ action: 'login', username: 'sara.ali', password: 'abcd12' }); assert.equal(sara.ok, true, sara.error);
+  const qh = await call({ action: 'login', username: 'qamar.h', password: 'abcd12' }); assert.equal(qh.ok, true, qh.error);
+  await test('v26bx my events: nothing while the event is a draft; after publishing, the player sees their group, partner, ranking, match, result and standings', async () => {
+    assert.equal((await call({ action: 'events/mine', token: sara.token })).events.some((x) => x.id === ev.id), false);
+    assert.equal((await call({ action: 'events/mine/get', token: sara.token, id: ev.id })).notFound, true);
+    const p = await call({ action: 'events/status', token: adminTok, id: ev.id, change: 'publish' }); assert.equal(p.ok, true, p.error);
+    await rows(`update matches set "homeScore" = 6, "awayScore" = 3, status = 'FINISHED' where "tournamentId" = $1`, [ev.tournament_id]);
+    await rows(`insert into event_updates (id, event_id, title, body) values ('eu_bx1', $1, 'Courts change', 'Bring water.'), ('eu_bx2', $1, 'For one player', 'Only Qamar.')`, [ev.id]);
+    await rows(`update event_updates set audience = array[(select id from players where username = 'qamar.h')] where id = 'eu_bx2'`);
+    const list = await call({ action: 'events/mine', token: sara.token });
+    const card = list.events.find((x) => x.id === ev.id);
+    assert.deepEqual([card.name, card.group, card.ranking, card.status], ['Pairs Cup III', 'Group A', '1', 'PUBLISHED']);
+    const g = await call({ action: 'events/mine/get', token: sara.token, id: ev.id }); assert.equal(g.ok, true, g.error);
+    assert.deepEqual([g.me.group, g.me.ranking, g.me.partners], ['Group A', '1', ['Maria José']]);
+    assert.equal(g.matches.length, 1);
+    const m = g.matches[0];
+    assert.deepEqual([m.number, m.time, m.court, m.partners, m.opponents, m.result, m.myScore, m.theirScore], ['1', '18:00', 'Court 1', ['Maria José'], ['Qamar Saleh', 'Qamar Hassan'], 'WON', 6, 3]);
+    assert.equal(g.standingsKind, 'TEAMS'); assert.deepEqual(g.standings.map((r) => [r.rank, r.name, r.mine, r.points > 0]), [[1, 'Sara Ali & Maria José', true, true], [2, 'Qamar Saleh & Qamar Hassan', false, false]]);
+    assert.deepEqual(g.updates.map((u) => u.title), ['Courts change'], 'an announcement for someone else is not shown');
+    assert.ok(!/\+9715/.test(JSON.stringify(g)), 'no contact details');
+    const q = await call({ action: 'events/mine/get', token: qh.token, id: ev.id });
+    assert.equal(q.matches[0].result, 'LOST'); assert.equal(q.updates.length, 2);
+    assert.equal((await call({ action: 'snapshot', token: sara.token })).state.tournaments.some((x) => x.id === ev.tournament_id), true, 'the published tournament is visible');
+  });
+  await test('v26bx my events: someone not enrolled sees nothing; a published event that is cancelled stays, marked cancelled', async () => {
+    assert.equal((await call({ action: 'events/mine/get', token: player.token, id: ev.id })).notFound, true);
+    assert.equal((await call({ action: 'events/mine/get', token: sara.token, id: 'ev_nope' })).notFound, true);
+    const c = await call({ action: 'events/status', token: adminTok, id: ev.id, change: 'cancel', reason: 'Rain' }); assert.equal(c.ok, true, c.error);
+    const g = await call({ action: 'events/mine/get', token: sara.token, id: ev.id });
+    assert.deepEqual([g.event.status, g.event.cancelReason, g.event.phase], ['CANCELLED', 'Rain', 'cancelled']);
+    assert.equal((await call({ action: 'events/mine', token: sara.token })).events.find((x) => x.id === ev.id).status, 'CANCELLED');
+  });
+}
 await test('unknown action', async () => { assert.equal((await call({ action: 'dropEverything' })).ok, false); });
 console.log(`\n${passed} server tests passed`);
 

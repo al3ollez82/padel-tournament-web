@@ -1445,3 +1445,6 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .ev-issue { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ev-issue .ev-ack { margin-left: auto; }
 .ev-edited td { background: color-mix(in srgb, var(--accent, #c9a227) 8%, transparent); }
+/* v26bx: My Events (players) */
+.ev-mine td { background: color-mix(in srgb, var(--accent, #c9a227) 12%, transparent); }
+.ev-match { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; }

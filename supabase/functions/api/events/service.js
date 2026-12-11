@@ -14,6 +14,8 @@
 //   events/access/list, events/access/set { playerId, enabled }                                  admin
 //   events/audit  { id }           the activity log                                              manager
 //   events/mine                    the published events the signed-in player is enrolled in      anyone signed in
+//   events/mine/get { id }         26bx: one of them, as that player sees it: their group, partner, ranking, matches,
+//                                  opponents, times, courts, results, group standings, squad, announcements     the enrolled player
 // 26bs-1 (phase 3), the AI importer:
 //   events/analyze { text, source: MD|PASTE, fileName }  checks the document, asks the AI, keeps an import   admin, organizer with access
 //   events/import/list             the recent imports (an organizer sees their own)                            admin, organizer with access
@@ -45,7 +47,7 @@ import * as V from './validate.js';
 
 const AUDIT_LIMIT = 200;
 
-export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = null, aiPerHour = 40, now = () => new Date() }) {
+export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = null, aiPerHour = 40, now = () => new Date(), readState = null }) {
   const ok = (o) => Object.assign({ ok: true }, o || {});
   const fail = (error, extra) => Object.assign({ ok: false, error }, extra || {});
   const must = ({ data, error }) => { if (error) throw new Error(error.message || String(error)); return data; };
@@ -250,10 +252,73 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   R['events/mine'] = async (req, who) => {
     const mine = must(await db.from('event_players').select('event_id,group_name,team_id,ranking').eq('player_id', who.userId).eq('status', 'ENROLLED'));
     if (!mine.length) return ok({ events: [] });
-    const rows = must(await db.from('events').select('*').in('id', mine.map((m) => m.event_id))).filter((e) => ['PUBLISHED', 'ACTIVE', 'COMPLETED'].includes(e.status) && !e.is_test);
+    const rows = must(await db.from('events').select('*').in('id', mine.map((m) => m.event_id))).filter((e) => (['PUBLISHED', 'ACTIVE', 'COMPLETED'].includes(e.status) || (e.status === 'CANCELLED' && e.published_at)) && !e.is_test);      // 26bx: a published event that was cancelled stays, marked
     const today = M.dubaiToday(now());
     return ok({ events: rows.map((e) => { const me = mine.find((m) => m.event_id === e.id); return { id: e.id, code: e.code, name: e.name, format: e.format, formatLabel: M.FORMAT_LABEL[e.format], category: e.category, categoryLabel: M.CATEGORY_LABEL[e.category], eventDate: e.event_date, startTime: e.start_time, endTime: e.end_time, venue: e.venue, imageUrl: e.image_url, status: e.status, statusLabel: M.STATUS_LABEL[e.status], phase: M.phaseOf(e, today), group: me.group_name, ranking: me.ranking }; })
       .sort((a, b) => String(a.eventDate).localeCompare(String(b.eventDate))) });
+  };
+
+  // ---- 26bx: the player's own view of one event they are enrolled in (published, active or completed; never a test event).
+  // Names only, never contact details; their matches, opponents, times and courts; their group's standings; announcements.
+  const SHOWN = ['PUBLISHED', 'ACTIVE', 'COMPLETED'];
+  R['events/mine/get'] = async (req, who) => {
+    const id = String(req.id || '');
+    const me = id ? must(await db.from('event_players').select('*').eq('event_id', id).eq('player_id', who.userId).eq('status', 'ENROLLED').maybeSingle()) : null;
+    const e = me ? await loadEvent(id) : null;
+    if (!e || !(SHOWN.includes(e.status) || (e.status === 'CANCELLED' && e.published_at)) || e.is_test) return fail('Event not found.', { notFound: true });
+    const today = M.dubaiToday(now());
+    const [updates, squads, meta] = await Promise.all([
+      db.from('event_updates').select('id,title,body,at,audience').eq('event_id', e.id).order('at', { ascending: false }).limit(30).then(must),
+      db.from('event_squads').select('*').eq('event_id', e.id).order('sort').then(must),
+      db.from('event_match_meta').select('match_id,match_no,end_time').eq('event_id', e.id).then(must),
+    ]);
+    const s = e.tournament_id && readState ? await readState(['tournaments', 'courts', 'teams', 'groups', 'matches']) : null;
+    const t = s ? s.tournaments.find((x) => x.id === e.tournament_id && !x.isDraft) : null;
+    const name = (pid) => E.fullName(E.playerById(s || { players: [] }, pid)) || 'Player';
+    const names = (ids) => (ids || []).map(name);
+    let team = null, group = null, matches = [], standings = [];
+    if (t) {
+      const amer = E.isAmericano(t);
+      const tm = s.teams.find((x) => x.tournamentId === t.id && (x.playerIds || []).includes(who.userId));
+      if (tm && !amer) team = { id: tm.id, partners: names(tm.playerIds.filter((p) => p !== who.userId)) };
+      const groups = s.groups.filter((g) => g.tournamentId === t.id);
+      const g = groups.find((x) => (tm && (x.teamIds || []).includes(tm.id)) || (x.playerIds || []).includes(who.userId));
+      if (g) group = { id: g.id, name: g.name };
+      const metaOf = new Map(meta.map((x) => [x.match_id, x]));
+      const sideIds = (m, side) => {
+        if (m[side + 'TeamId']) { const x = s.teams.find((y) => y.id === m[side + 'TeamId']); return x ? x.playerIds : []; }
+        return m[side + 'PlayerIds'] || [];
+      };
+      const groupName = new Map(groups.map((x) => [x.id, x.name]));
+      matches = s.matches.filter((m) => m.tournamentId === t.id).map((m) => {
+        const home = sideIds(m, 'home'), away = sideIds(m, 'away');
+        const mine = home.includes(who.userId) ? 'home' : away.includes(who.userId) ? 'away' : '';
+        if (!mine) return null;
+        const st = E.matchStatus(m), played = st === 'FINISHED' && E.hasScore(m);
+        const my = mine === 'home' ? m.homeScore : m.awayScore, their = mine === 'home' ? m.awayScore : m.homeScore;
+        const mm = metaOf.get(m.id) || {};
+        return { id: m.id, number: mm.match_no || '', group: groupName.get(m.groupId) || '', stage: m.stage, date: m.date || '', time: m.time || '', endTime: mm.end_time || '',
+          court: m.courtId ? E.courtName(s, m.courtId) : '', partners: names((mine === 'home' ? home : away).filter((p) => p !== who.userId)), opponents: names(mine === 'home' ? away : home),
+          status: st, myScore: played ? my : null, theirScore: played ? their : null, result: played ? (my > their ? 'WON' : my < their ? 'LOST' : 'TIED') : '' };
+      }).filter(Boolean).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time) || String(a.number).localeCompare(String(b.number), undefined, { numeric: true }));
+      if (g) {
+        standings = amer
+          ? E.americanoRanking(s, g.id).map((r, i) => ({ rank: r.rank || i + 1, name: name(r.playerId), mine: r.playerId === who.userId, played: r.played, wins: r.wins, losses: r.losses, points: r.points, diff: r.difference }))
+          : E.standings(s, g.id).map((r, i) => { const x = s.teams.find((y) => y.id === r.teamId); return { rank: i + 1, name: names(x && x.playerIds).join(' & '), mine: !!(x && x.playerIds.includes(who.userId)), played: r.played, wins: r.wins, losses: r.losses, points: r.matchPoints, diff: r.gamesDifference }; });
+      }
+    }
+    const squad = squads.find((q) => q.id === me.squad_id || (q.player_ids || []).includes(who.userId) || q.captain_id === who.userId);
+    const squadOut = squad ? { name: squad.name, captain: squad.captain_id ? name(squad.captain_id) : '', members: names(squad.player_ids) } : null;
+    return ok({
+      event: { id: e.id, code: e.code, name: e.name, description: e.description, format: e.format, formatLabel: M.FORMAT_LABEL[e.format], category: e.category, categoryLabel: M.CATEGORY_LABEL[e.category],
+        status: e.status, statusLabel: M.STATUS_LABEL[e.status], phase: M.phaseOf(e, today), eventDate: e.event_date, endDate: e.end_date, startTime: e.start_time, endTime: e.end_time, venue: e.venue,
+        imageUrl: e.image_url, matchFormat: e.match_format, scoringRules: e.scoring_rules, rankingSystem: e.ranking_system, rules: e.rules, specialInstructions: e.special_instructions,
+        cancelReason: e.cancel_reason },
+      me: { group: (group && group.name) || me.group_name, ranking: me.ranking, level: me.level, partners: team ? team.partners : [] },
+      squad: squadOut, matches, standings, standingsKind: t && E.isAmericano(t) ? 'PLAYERS' : 'TEAMS', groupName: group ? group.name : me.group_name,
+      tournamentId: t ? t.id : '', updates: updates.filter((u) => !(u.audience || []).length || u.audience.includes(who.userId) || u.audience.includes(me.group_name))      // an announcement for some players only
+        .map((u) => ({ id: u.id, title: u.title, body: u.body, at: u.at })),
+    });
   };
 
   // ---- 26bs-1: the AI importer. The AI reads the document only; importer.js checks its answer; nothing is written to events yet.
@@ -457,7 +522,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   const ROUTES = {
     'events/meta': 'MODULE', 'events/list': 'MODULE', 'events/create': 'MODULE', 'events/access/list': 'ADMIN', 'events/access/set': 'ADMIN',
     'events/get': 'MANAGER', 'events/update': 'MANAGER', 'events/status': 'MANAGER', 'events/audit': 'MANAGER',
-    'events/delete': 'ADMIN_EVENT', 'events/staff/set': 'ADMIN_EVENT', 'events/mine': 'ANY',
+    'events/delete': 'ADMIN_EVENT', 'events/staff/set': 'ADMIN_EVENT', 'events/mine': 'ANY', 'events/mine/get': 'ANY',
     'events/analyze': 'MODULE', 'events/import/list': 'MODULE', 'events/import/get': 'IMPORT', 'events/import/discard': 'IMPORT',
     'events/import/resolve': 'IMPORT', 'events/import/rematch': 'IMPORT', 'events/import/search': 'IMPORT',
     'events/import/structure': 'IMPORT', 'events/import/court': 'IMPORT',

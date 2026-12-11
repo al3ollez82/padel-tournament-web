@@ -208,8 +208,9 @@
     var ach = UI.sectionHead('Your achievements') + achievementTiles(d.achievements) + (me && UI.matchDashboardSection ? UI.matchDashboardSection(me.id) : '');
     var inv = enterResultCard(s, id) + (UI.partnerRequestCards ? UI.partnerRequestCards() : '') + involvementCards(s, d, id, t) + organizerGroupCards(s, id);
     var active = activeTournamentsSection(s, id);
+    var myEvents = UI.myEventsSection ? UI.myEventsSection() : '';      // v26bx: published events the player is enrolled in
     if (!t) {
-      return '<div class="stack">' + head + inv + active + ach +
+      return '<div class="stack">' + head + inv + myEvents + active + ach +
         (active ? '' : UI.empty('No active tournament', 'There is no active tournament right now. New tournaments appear here as soon as an organizer publishes them.', '<a class="btn" href="#/tournaments">Browse tournaments</a>')) +
         UI.sectionHead('Career statistics') + tiles(d.stats) + '</div>';
     }
@@ -222,7 +223,7 @@
     var brackets = UI.brackets(s, t.id, team && team.id);
     return '<div class="stack">' + head + (d.matchWindow === 'open' ? nextUpCard(d) : '') + inv + picker +
       (d.matchWindow === 'open' ? matchSections(s, d, id, upcoming, team, brackets) : windowNotice(d, t)) +
-      active + ach +
+      myEvents + active + ach +
       UI.sectionHead('This tournament') + (d.tournamentStats ? tiles(d.tournamentStats) : '') +
       UI.sectionHead('Career statistics') + tiles(d.stats) + '</div>';
   };
