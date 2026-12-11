@@ -595,6 +595,94 @@
     if (p) return eventPage(decodeURIComponent(p));
     return listPage();
   };
+
+  // ------------------------------------------------------------ v26bx: My Events (players). Only published events they are enrolled in.
+  //   #/home                 a "My Events" section with a card per event
+  //   #/myevents             the same list on its own page
+  //   #/myevents/<id>        one event as the player sees it: their group, partner, ranking, matches, opponents, times, courts,
+  //                          results, the group's standings, their squad and the announcements
+  var my = { uid: '', list: null, at: 0, loading: false, one: {}, busy: {} };
+  function myRerender() { var n = UI.route && UI.route.parts[0]; if (n === 'home' || n === 'myevents') UI.render(true); }
+  function myFresh() { if (!S.session) return false; if (my.uid !== S.session.userId) { my = { uid: S.session.userId, list: null, at: 0, loading: false, one: {}, busy: {} }; } return true; }
+  function loadMine(force) {
+    if (!myFresh()) return null;
+    var stale = Date.now() - my.at > 120000;
+    if ((my.list && !force && !stale) || my.loading) return my.list;
+    my.loading = true;
+    call('events/mine').then(function (r) { my.loading = false; my.at = Date.now(); my.list = r && r.ok ? r : { error: (r && r.error) || 'Could not load your events.', events: [] }; myRerender(); });
+    return my.list;
+  }
+  function loadMyOne(id, force) {
+    if (!myFresh()) return null;
+    var cur = my.one[id];
+    if ((cur && !force && Date.now() - cur.at < 60000) || my.busy[id]) return cur;
+    my.busy[id] = true;
+    call('events/mine/get', { id: id }).then(function (r) { my.busy[id] = false; my.one[id] = r && r.ok ? Object.assign(r, { at: Date.now() }) : { error: (r && r.error) || 'Could not load the event.', at: Date.now() }; myRerender(); });
+    return cur;
+  }
+  var PHASE_LABEL = { upcoming: 'Upcoming', active: 'Active', past: 'Finished', completed: 'Completed', cancelled: 'Cancelled' };
+  function myCard(e) {
+    var bits = [e.group ? 'Group: ' + e.group : '', e.ranking ? 'Ranking #' + e.ranking : ''].filter(Boolean);
+    return '<a class="pick" href="#/myevents/' + encodeURIComponent(e.id) + '"><span class="grow"><b>' + esc(e.name) + '</b><br><span class="muted small">' + esc(day(e.eventDate)) + (e.startTime ? ' · ' + esc(E.timeLabel(e.startTime)) : '') + (e.venue ? ' · ' + esc(e.venue) : '') +
+      ' · ' + esc(e.categoryLabel || '') + '</span>' + (bits.length ? '<br><span class="small">' + esc(bits.join(' · ')) + '</span>' : '') + '</span>' + UI.pill(PHASE_LABEL[e.phase] || e.statusLabel, e.status === 'CANCELLED' ? 'bad' : e.status === 'COMPLETED' ? '' : 'gold') + '</a>';
+  }
+  /** The Home section (empty when the player is in no published event). */
+  UI.myEventsSection = function () {
+    if (!available() || !S.session) return '';
+    var r = loadMine();
+    if (!r || r.error || !r.events.length) return '';
+    var list = r.events.filter(function (e) { return e.status !== 'COMPLETED' && e.status !== 'CANCELLED'; });
+    if (!list.length) return '';
+    return UI.sectionHead('My Events', UI.pill(String(list.length))) + '<section class="card flat">' + list.slice(0, 4).map(myCard).join('') + '</section>' +
+      (r.events.length > 4 || list.length < r.events.length ? '<div><a class="btn ghost small" href="#/myevents">All my events</a></div>' : '');
+  };
+  function resultPill(m) {
+    if (m.result) return UI.pill((m.result === 'WON' ? 'Won ' : m.result === 'LOST' ? 'Lost ' : 'Draw ') + m.myScore + '–' + m.theirScore, m.result === 'WON' ? 'ok' : m.result === 'LOST' ? 'bad' : '');
+    return m.status === 'LIVE' ? UI.pill('Live', 'gold') : '<span class="muted small">To play</span>';
+  }
+  function myEventPage(id) {
+    var r = loadMyOne(id);
+    var back = '<a class="muted small" href="#/myevents">← My Events</a>';
+    if (!r) return '<div class="stack">' + back + loading() + '</div>';
+    if (r.error) return '<div class="stack">' + back + UI.empty('Event not found', 'This event is not published, or you are not enrolled in it.', '<a class="btn" href="#/home">Go home</a>') + '</div>';
+    var e = r.event, me = r.me || {};
+    var head = '<div class="stack-s"><h1>' + esc(e.name) + '</h1><div class="row wrap">' + UI.pill(PHASE_LABEL[e.phase] || e.statusLabel, 'gold') + UI.pill(e.formatLabel || e.format) + UI.pill(e.categoryLabel || e.category) + '<span class="muted small">' + esc(e.code) + '</span></div></div>';
+    var cancelled = e.status === 'CANCELLED' ? '<div class="banner bad">Cancelled' + (e.cancelReason ? ': ' + esc(e.cancelReason) : '') + '</div>' : '';
+    var info = '<section class="card stack-s">' + UI.kv('Date', esc(day(e.eventDate)) + (e.endDate && e.endDate !== e.eventDate ? ' to ' + esc(day(e.endDate)) : '')) +
+      (e.startTime ? UI.kv('Time', esc(E.timeLabel(e.startTime)) + (e.endTime ? ' – ' + esc(E.timeLabel(e.endTime)) : '')) : '') + (e.venue ? UI.kv('Location', esc(e.venue)) : '') + '</section>';
+    var you = [['Group', me.group], ['Your ranking', me.ranking ? '#' + me.ranking : ''], ['Partner', (me.partners || []).join(' & ')], ['Level', me.level],
+      ['Squad', r.squad ? r.squad.name + (r.squad.captain ? ' (captain ' + r.squad.captain + ')' : '') : '']].filter(function (x) { return x[1]; });
+    var youHtml = '<section class="card stack-s"><h3>You in this event</h3>' + (you.length ? you.map(function (x) { return UI.kv(x[0], esc(x[1])); }).join('') : '<p class="muted small">You are enrolled.</p>') +
+      (r.squad && r.squad.members.length ? '<p class="small muted">Squad: ' + esc(r.squad.members.join(', ')) + '</p>' : '') + '</section>';
+    var ms = r.matches || [];
+    var matches = UI.sectionHead('Your matches', ms.length ? UI.pill(String(ms.length)) : '') + (ms.length ? '<div class="stack-s">' + ms.map(function (m) {
+      var when2 = [m.number ? 'Match ' + m.number : '', m.date ? day(m.date) : '', m.time ? E.timeLabel(m.time) + (m.endTime ? '–' + E.timeLabel(m.endTime) : '') : 'Time to be set', m.court || 'Court to be set'].filter(Boolean).join(' · ');
+      return '<section class="card ev-match"><div class="row between wrap"><span class="small muted">' + esc(when2) + '</span>' + resultPill(m) + '</div>' +
+        '<div><b>' + esc(['You'].concat(m.partners || []).join(' & ')) + '</b> <span class="muted">vs</span> ' + esc((m.opponents || []).join(' & ') || 'To be decided') + '</div></section>';
+    }).join('') + '</div>' : UI.banner('No matches are scheduled for you in this event.'));
+    var st = r.standings || [];
+    var standings = st.length ? UI.sectionHead('Standings' + (r.groupName ? ' · ' + r.groupName : '')) + '<section class="card">' + table(['#', r.standingsKind === 'PLAYERS' ? 'Player' : 'Team', 'P', 'W', 'L', 'Pts', '+/−'], st.map(function (x) {
+      return '<tr' + (x.mine ? ' class="ev-mine"' : '') + '>' + td(x.rank) + '<td>' + (x.mine ? '<b>' + esc(x.name) + '</b>' : esc(x.name)) + '</td>' + td(x.played) + td(x.wins) + td(x.losses) + td(x.points) + td(x.diff > 0 ? '+' + x.diff : x.diff) + '</tr>';
+    })) + '</section>' : '';
+    var ups = (r.updates || []).length ? UI.sectionHead('Announcements') + r.updates.map(function (u) { return '<section class="card stack-s"><h3>' + esc(u.title) + '</h3><p class="muted small">' + esc(when(u.at)) + '</p><p class="pre-wrap">' + esc(u.body) + '</p></section>'; }).join('') : '';
+    var texts = [['About', e.description], ['Match format', e.matchFormat], ['Scoring', e.scoringRules], ['Ranking system', e.rankingSystem], ['Rules', e.rules], ['Special instructions', e.specialInstructions]].filter(function (x) { return x[1]; })
+      .map(function (x) { return '<section class="card stack-s"><h3>' + esc(x[0]) + '</h3><p class="pre-wrap">' + esc(x[1]) + '</p></section>'; }).join('');
+    var link = r.tournamentId ? '<div><a class="btn ghost" href="#/t/' + encodeURIComponent(r.tournamentId) + '">Open the tournament page</a></div>' : '';
+    return '<div class="stack">' + back + head + cancelled + info + youHtml + ups + matches + standings + texts + link + '</div>';
+  }
+  V.myevents = function () {
+    var id = UI.route.parts[1] ? decodeURIComponent(UI.route.parts[1]) : '';
+    if (!available()) return '<div class="stack">' + UI.empty('Events need the online server', 'My Events works when the app is connected to Supabase.') + '</div>';
+    if (id) return myEventPage(id);
+    var r = loadMine();
+    if (!r) return '<div class="stack"><h1>My Events</h1>' + loading() + '</div>';
+    if (r.error) return '<div class="stack"><h1>My Events</h1>' + errorBox(r.error) + '</div>';
+    var now = r.events.filter(function (e) { return e.status !== 'COMPLETED' && e.status !== 'CANCELLED'; }), done = r.events.filter(function (e) { return e.status === 'COMPLETED' || e.status === 'CANCELLED'; });
+    return '<div class="stack"><a class="muted small" href="#/home">← Home</a><h1>My Events</h1>' +
+      (r.events.length ? (now.length ? '<section class="card flat">' + now.map(myCard).join('') + '</section>' : '') + (done.length ? UI.sectionHead('Completed or cancelled') + '<section class="card flat">' + done.map(myCard).join('') + '</section>' : '')
+        : UI.empty('No events yet', 'Events you are enrolled in appear here once they are published.')) + '</div>';
+  };
+
   UI.eventsReset = function () { ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {}, pick: null, acks: {} }; };
 
   // ------------------------------------------------------------ handlers

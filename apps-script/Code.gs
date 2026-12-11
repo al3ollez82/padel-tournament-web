@@ -106,7 +106,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26bw-1';
+  var APP_VERSION = '26bx-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -503,7 +503,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
     if (isOrganizerRole(p.role)) return true;
     return isJvtResident(p) && allowPlayersCreateMatch(s);
   }
-  var NONJVT_ROUTES = ['home', 'tournaments', 't', 'gallery', 'games', 'history', 'settings', 'themes', 'install'];
+  var NONJVT_ROUTES = ['home', 'tournaments', 't', 'gallery', 'games', 'history', 'settings', 'themes', 'install', 'myevents'];      // v26bx: My Events (an admin enrolled them)
   /**
    * What a signed-in person may open and see. `nav` drives the menu, routeAllowed() drives the address bar.
    *  - organizer / admin: everything, Create Match and View Matches always

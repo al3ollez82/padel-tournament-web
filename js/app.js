@@ -72,7 +72,7 @@
     if (session && !S.me() && S.status === 'ready') { S.logout(); return; }
     if (session && name === 'connect' && !mayConnect(session)) { location.hash = home; return; }
     // organizers are players too: they may enroll, follow their own matches and see their profile
-    if (session && org && !(name === 'connect' || name.indexOf('coach') === 0 || ['t', 'gallery', 'enroll', 'home', 'tournaments', 'live', 'results', 'rankings', 'profile', 'alerts', 'requests', 'history', 'league', 'themes', 'install', 'players', 'games', 'match', 'matches', 'settings'].indexOf(name) >= 0)) { location.hash = '#/coach'; return; }
+    if (session && org && !(name === 'connect' || name.indexOf('coach') === 0 || ['t', 'gallery', 'enroll', 'home', 'tournaments', 'live', 'results', 'rankings', 'profile', 'alerts', 'requests', 'history', 'league', 'themes', 'install', 'players', 'games', 'match', 'matches', 'settings', 'myevents'].indexOf(name) >= 0)) { location.hash = '#/coach'; return; }
     if (session && !org && (name.indexOf('coach') === 0 || name === 'results')) { location.hash = '#/home'; return; }
     if (session && (name === 'login' || name === 'register' || name === 'forgot')) { location.hash = home; return; }
     // v26g: access control. Players never open Create Match / Show Matches; non-JVT players only reach their limited pages.
