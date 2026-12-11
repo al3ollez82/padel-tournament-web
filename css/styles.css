@@ -1437,3 +1437,5 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .ev-counts div { display: flex; flex-direction: column; min-width: 64px; }
 .ev-counts b { font-size: 1.4em; }
 .ev-table th, .ev-table td { text-align: left; vertical-align: top; }
+.ev-ops { display: flex; flex-direction: column; gap: 6px; align-items: stretch; min-width: 150px; }
+.ev-ops .btn { white-space: nowrap; }

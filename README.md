@@ -1077,6 +1077,25 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26bt — Events player matching (phase 4 of the AI Events plan)
+
+After the AI analysis, every name the document uses (the player list, team and squad members, captains, match sides)
+is matched with an existing player account **by code** (`supabase/functions/api/events/matching.js`); the AI never sees
+the player list. Open an import and press **Next: match players** (`#/coach/events/import/<id>?step=players`).
+- **Order of checks:** exact full name, then username, then the same name in another order or without accents, then a
+  small spelling difference (one or two letters, swapped letters), then a first or last name alone or an initial.
+- **Four statuses:** **Matched** (one account by exact name or username, preselected), **Possible Match** (close hits only,
+  or several equal hits: confirm one, pick another account, or leave the name unassigned), **Not Found** (kept with the
+  document's name on the unresolved list, never enrolled), **Duplicate Reference** (the same account as an earlier name,
+  for example two spellings or a name listed twice: enrolled once).
+- Only approved, unblocked accounts are offered. A **test event** switch matches test players only. **No account is
+  ever created.** Pick an account by searching name or username; the search shows name, username and level only.
+- Every decision is saved on the import with a fingerprint check (two tabs cannot overwrite each other) and logged in
+  the event audit (who, which name, from what to what). **Undo** returns a name to the automatic result.
+- Imports made with 26bs are matched the first time they are opened.
+
+Deploy: `supabase functions deploy api`, then upload the site. No new SQL.
+
 ## Update 26bs — Events AI importer (phase 3 of the AI Events plan)
 
 **Create Event** now has **Create with AI**: upload a Markdown file (.md, .markdown or .txt) or paste the event instructions,
