@@ -5,6 +5,7 @@
 // Optional:  supabase secrets set AUTH_EMAIL_DOMAIN=players.jvtpadel.app
 // After changing js/engine.js run:  node tools/build-edge.js   and deploy again.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
+import Anthropic from 'npm:@anthropic-ai/sdk';
 import { makeApi } from './core.js';
 import engine from './engine.generated.js';
 import { makeNotificationService } from './notifications/service.js';
@@ -60,6 +61,35 @@ const ai = AI_KEY ? {
   },
 } : undefined;
 
+// v26bs: the Events AI importer reads an event document and answers with JSON that must match a schema (structured outputs),
+// through the official Anthropic SDK and the same ANTHROPIC_API_KEY. The AI sees the document only, never the player list.
+//   optional: EVENTS_AI_MODEL (default claude-opus-5-5), EVENTS_AI_EFFORT (low | medium | high, default medium)
+// If the model declines, Anthropic's server-side fallback model answers instead ("fallbacks": "default").
+const EV_MODEL = Deno.env.get('EVENTS_AI_MODEL') || 'claude-opus-5-5';
+const EV_EFFORT = ['low', 'medium', 'high'].includes(Deno.env.get('EVENTS_AI_EFFORT') || '') ? Deno.env.get('EVENTS_AI_EFFORT')! : 'medium';
+const evClient = AI_KEY ? new Anthropic({ apiKey: AI_KEY, timeout: 140000, maxRetries: 0 }) : null;
+const eventsAi = evClient ? {
+  model: EV_MODEL,
+  async extract({ system, user, schema }: { system: string; user: string; schema: Record<string, unknown> }) {
+    // deno-lint-ignore no-explicit-any
+    const params: any = {
+      model: EV_MODEL,
+      max_tokens: 32000,
+      system,
+      messages: [{ role: 'user', content: user }],
+      output_config: { effort: EV_EFFORT, format: { type: 'json_schema', schema } },
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+    };
+    const res = await evClient.beta.messages.stream(params).finalMessage();      // streamed: a long document can take a while
+    if (res.stop_reason === 'refusal') { const e = new Error('declined') as Error & { refusal?: boolean }; e.refusal = true; throw e; }
+    if (res.stop_reason === 'max_tokens') throw new Error('the document has too many items for one analysis; split it');
+    // deno-lint-ignore no-explicit-any
+    const text = (res.content as any[]).filter((b) => b.type === 'text').map((b) => b.text).join('');
+    return { data: JSON.parse(text || '{}'), model: res.model };
+  },
+} : null;
+
 // v26bf: WhatsApp notifications. UltraMsg today (swap to Meta WhatsApp Cloud API with WHATSAPP_PROVIDER=meta, no code change).
 //   supabase secrets set ULTRAMSG_INSTANCE_ID=instance12345 ULTRAMSG_TOKEN=xxxx WHATSAPP_CRON_SECRET=<long random text>
 //   optional: WHATSAPP_PROVIDER=mock (dry run, nothing is sent)  APP_URL=https://your-site.netlify.app  WHATSAPP_TZ_OFFSET=+04:00
@@ -88,6 +118,7 @@ const api = makeApi({
   db: admin,
   mailer,
   ai,
+  eventsAi,
   engine,
   emailDomain: Deno.env.get('AUTH_EMAIL_DOMAIN') || 'players.jvtpadel.app',
   auth: {

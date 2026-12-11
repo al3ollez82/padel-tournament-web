@@ -1077,6 +1077,36 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26bs — Events AI importer (phase 3 of the AI Events plan)
+
+**Create Event** now has **Create with AI**: upload a Markdown file (.md, .markdown or .txt) or paste the event instructions,
+then **Analyze with AI**. Nothing is created yet: this update covers steps 1 to 3 (upload, AI analysis, review). Matching the
+players with their accounts comes in 26bt.
+- **What the AI does:** it reads the document only (never the player list) and copies what it states into a fixed JSON
+  schema (structured outputs): event details, courts, groups, players with their group, team, ranking and level, teams,
+  squads and matches. Every item carries the words of the document it was copied from. It is told never to add anything
+  the document does not say and to list what is missing or unclear.
+- **What the server checks afterwards** (`supabase/functions/api/events/importer.js`): the answer is checked against the
+  schema again; every player, group, team, squad and court name must appear in the document (accents, case and spacing
+  may differ); every date, time and number must be stated in the document; copied text must be the document's own words;
+  a ranking or level must stand next to the player's name. Anything else is **dropped** and listed as "not in the document".
+  A date without a year is flagged. What every event needs (name, format, date, start time, venue) and the document does
+  not state is listed as **missing**. Counts the document states are compared with what was found.
+- **Review screen** (`#/coach/events/import/<id>`): the eight import steps, counts, the event information with the quote
+  each value came from and an OK / Missing / Error status, missing and unclear items, dropped items, the players, groups,
+  teams, squads and matches as written, and the original document (shown as plain text). An import can be discarded.
+  **Recent AI imports** on Create Event reopens earlier ones.
+- **Limits and safety:** the file type, 200 KB, 60,000 characters and UTF-8 are checked in the browser and again on the
+  server. 40 analyses per person per hour; the same document again within the hour reuses its analysis instead of a new AI
+  call. Every analysis is kept in `event_imports` (the AI answer untouched, the checked draft, the report), failures too,
+  and logged in the event audit. Only admins and organizers with Events access can analyse; an import can be opened only
+  by its author or an admin. The API key stays on the server.
+
+Setup: the importer uses the same `ANTHROPIC_API_KEY` secret as the AI planner. Optional secrets: `EVENTS_AI_MODEL`
+(default `claude-opus-5-5`) and `EVENTS_AI_EFFORT` (`low`, `medium` or `high`, default `medium`). If the model declines a
+document, Anthropic's server-side fallback model answers instead.
+Deploy: `supabase functions deploy api`, then upload the site. No new SQL (the `event_imports` table came with 51).
+
 ## Update 26br — Events module, core (phase 2 of the AI Events plan)
 
 A new **Events** section for admins and organizers (bottom bar and More menu, `#/coach/events`). The bottom-bar tab that

@@ -14,12 +14,18 @@
 //   events/access/list, events/access/set { playerId, enabled }                                  admin
 //   events/audit  { id }           the activity log                                              manager
 //   events/mine                    the published events the signed-in player is enrolled in      anyone signed in
+// 26bs-1 (phase 3), the AI importer:
+//   events/analyze { text, source: MD|PASTE, fileName }  checks the document, asks the AI, keeps an import   admin, organizer with access
+//   events/import/list             the recent imports (an organizer sees their own)                            admin, organizer with access
+//   events/import/get { importId } one import: document, extracted draft, report                               its author, admin
+//   events/import/discard { importId }                                                                         its author, admin
 
 import * as M from './model.js';
+import * as I from './importer.js';
 
 const AUDIT_LIMIT = 200;
 
-export function makeEvents({ db, E, whoIs, saveImage = null, act = null, now = () => new Date() }) {
+export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = null, aiPerHour = 40, now = () => new Date() }) {
   const ok = (o) => Object.assign({ ok: true }, o || {});
   const fail = (error, extra) => Object.assign({ ok: false, error }, extra || {});
   const must = ({ data, error }) => { if (error) throw new Error(error.message || String(error)); return data; };
@@ -230,11 +236,62 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, now = (
       .sort((a, b) => String(a.eventDate).localeCompare(String(b.eventDate))) });
   };
 
-  // who may call what: ANY signed-in, MODULE (admin or organizer with access), MANAGER (of the event in req.id), ADMIN, ADMIN_EVENT (admin, needs the event)
+  // ---- 26bs-1: the AI importer. The AI reads the document only; importer.js checks its answer; nothing is written to events yet.
+  const importOut = (r, withText) => Object.assign({
+    id: r.id, eventId: r.event_id || '', kind: r.kind, source: r.source, fileName: r.file_name, status: r.status, error: r.error || '', model: r.model,
+    createdBy: r.created_by, createdAt: r.created_at,
+    name: (r.draft && r.draft.event && r.draft.event.name) || '', counts: (r.report && r.report.counts) || {},
+  }, withText ? { chars: String(r.source_text || '').length, text: r.source_text, draft: r.draft, report: r.report, draftHash: r.draft_hash } : {});
+
+  R['events/analyze'] = async (req, who) => {
+    if (req.eventId) return fail('Updating an existing event from a new document arrives in a later update.');
+    const src = I.checkSource({ text: req.text, fileName: req.fileName, source: req.source });
+    if (src.error) return fail(src.error);
+    if (!ai) return fail('The AI importer is not switched on yet. Set the ANTHROPIC_API_KEY secret on the Supabase server (see the README, Update 26bs).');
+    const hash = await I.sha256(src.text);
+    const since = new Date(now().getTime() - 3600 * 1000).toISOString();
+    const recent = must(await db.from('event_imports').select('id,source_hash,status,created_at').eq('created_by', who.userId).gte('created_at', since));
+    const same = recent.find((r) => r.source_hash === hash && r.status === 'READY');
+    if (same) return ok({ import: importOut(must(await db.from('event_imports').select('*').eq('id', same.id).maybeSingle()), true), reused: true });
+    if (recent.length >= aiPerHour) return fail('You have analysed ' + aiPerHour + ' documents in the last hour. Please wait a little and try again.');
+    const id = rid('imp'), base = { id, kind: 'NEW', source: src.source, file_name: src.fileName, source_text: src.text, source_hash: hash, created_by: who.userId };
+    let res;
+    try { res = await ai.extract({ system: I.SYSTEM_PROMPT, user: I.userMessage(src.text), schema: I.EXTRACT_SCHEMA }); }
+    catch (e) {
+      const why = e && e.refusal ? 'The AI declined to read this document.' : 'The AI service did not answer (' + String((e && e.message) || e).slice(0, 200) + ').';
+      must(await db.from('event_imports').insert(Object.assign(base, { status: 'FAILED', error: why, model: (ai && ai.model) || '' })));
+      await audit(who, '', 'IMPORT_FAILED', { importId: id, error: why }, id);
+      return fail(why + ' Try again in a moment.');
+    }
+    const { draft, report } = I.analyse(res && res.data, src.text);
+    const row = Object.assign(base, { status: 'READY', model: (res && res.model) || ai.model || '', extraction: (res && res.data) || {}, draft, report, draft_hash: await I.sha256(I.stableJson(draft)) });
+    must(await db.from('event_imports').insert(row));
+    await audit(who, '', 'IMPORT_ANALYZED', { importId: id, source: src.source, fileName: src.fileName, chars: src.text.length, counts: report.counts, dropped: report.dropped.length, missing: report.missing.length }, id);
+    return ok({ import: importOut(must(await db.from('event_imports').select('*').eq('id', id).maybeSingle()), true) });
+  };
+
+  R['events/import/list'] = async (req, who) => {
+    let q = db.from('event_imports').select('id,event_id,kind,source,file_name,status,error,model,created_by,created_at,draft,report').order('created_at', { ascending: false }).limit(30);
+    if (who.role !== 'admin') q = q.eq('created_by', who.userId);
+    const rows = must(await q);
+    const people = await playersByIds(rows.map((r) => r.created_by));
+    return ok({ imports: rows.map((r) => Object.assign(importOut(r), { createdByName: nameOf(people.get(r.created_by)) })) });
+  };
+  R['events/import/get'] = async (req, who, access, imp) => ok({ import: importOut(imp, true), fieldLabels: M.FIELD_LABEL });
+  R['events/import/discard'] = async (req, who, access, imp) => {
+    if (imp.status !== 'READY') return fail('Only an import that is ready can be discarded.');
+    must(await db.from('event_imports').update({ status: 'DISCARDED', updated_at: now().toISOString() }).eq('id', imp.id).eq('status', 'READY'));
+    await audit(who, imp.event_id || '', 'IMPORT_DISCARDED', { importId: imp.id }, imp.id);
+    return ok({ discarded: imp.id });
+  };
+
+  // who may call what: ANY signed-in, MODULE (admin or organizer with access), MANAGER (of the event in req.id), ADMIN, ADMIN_EVENT (admin, needs the event),
+  // IMPORT (module access, and the import in req.importId is the caller's own or the caller is an admin)
   const ROUTES = {
     'events/meta': 'MODULE', 'events/list': 'MODULE', 'events/create': 'MODULE', 'events/access/list': 'ADMIN', 'events/access/set': 'ADMIN',
     'events/get': 'MANAGER', 'events/update': 'MANAGER', 'events/status': 'MANAGER', 'events/audit': 'MANAGER',
     'events/delete': 'ADMIN_EVENT', 'events/staff/set': 'ADMIN_EVENT', 'events/mine': 'ANY',
+    'events/analyze': 'MODULE', 'events/import/list': 'MODULE', 'events/import/get': 'IMPORT', 'events/import/discard': 'IMPORT',
   };
 
   async function handle(req) {
@@ -249,6 +306,12 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, now = (
       if (need === 'ADMIN' || need === 'ADMIN_EVENT') { if (who.role !== 'admin') return fail('Only an admin can do this.', { forbidden: true }); }
       else if (!M.canUseModule(who.role, access)) return fail(who.role === 'organizer' ? 'An admin has switched off Events for your account.' : 'Events are for admins and organizers.', { forbidden: true });
       if (need === 'MODULE' || need === 'ADMIN') return await R[name](req, who, access);
+      if (need === 'IMPORT') {
+        const imp = req.importId ? must(await db.from('event_imports').select('*').eq('id', String(req.importId)).maybeSingle()) : null;
+        if (!imp) return fail('Import not found.', { notFound: true });
+        if (who.role !== 'admin' && imp.created_by !== who.userId) return fail('This import belongs to someone else.', { forbidden: true });
+        return await R[name](req, who, access, imp);
+      }
       const e = await loadEvent(req.id);
       if (!e) return fail('Event not found.', { notFound: true });
       const staff = await staffOf(e.id);

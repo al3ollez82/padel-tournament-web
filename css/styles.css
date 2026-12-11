@@ -1418,3 +1418,22 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .banner.warn { background: rgba(214, 150, 30, 0.12); color: #c98a1a; border: 1px solid transparent; }
 .pre-wrap { white-space: pre-wrap; margin: 0; }
 .ev-ai { border-left: 3px solid var(--accent); }
+/* v26bs: Events AI importer */
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
+.pad-s { padding: 12px 16px 4px; margin: 0; }
+.ev-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ev-steps li { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 999px; background: var(--surface-hi); font-size: 0.85em; color: var(--muted); }
+.ev-steps li span { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--surface); font-weight: 700; }
+.ev-steps li.done { color: inherit; }
+.ev-steps li.done span { background: var(--ok); color: #fff; }
+.ev-steps li.now { color: inherit; outline: 1px solid var(--accent); }
+.ev-steps li.now span { background: var(--accent); color: var(--on-accent); }
+.ev-steps li.later { opacity: 0.55; }
+.ev-list { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+.ev-section summary { cursor: pointer; }
+.ev-section[open] summary { margin-bottom: 10px; }
+.ev-doc { white-space: pre-wrap; word-break: break-word; max-height: 420px; overflow: auto; margin: 0; font-size: 0.85em; }
+.ev-counts { gap: 18px; }
+.ev-counts div { display: flex; flex-direction: column; min-width: 64px; }
+.ev-counts b { font-size: 1.4em; }
+.ev-table th, .ev-table td { text-align: left; vertical-align: top; }

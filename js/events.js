@@ -1,7 +1,8 @@
 /*
  * v26br: the Events module (admins and organizers). Phase 2 of the AI Events plan: the core.
  *   #/coach/events                      All / Upcoming / Active / Completed / History, search, Create Event
- *   #/coach/events/new                  Create Event (the AI importer joins this page in the next update; the form works now)
+ *   #/coach/events/new                  Create Event: the AI importer (26bs, upload or paste a document) and the manual form
+ *   #/coach/events/import/<id>          v26bs: one AI import, the extracted event, what is missing, what was dropped as not in the document
  *   #/coach/events/<id>?tab=...         the event dashboard (tabs follow the event's format)
  *   #/coach/events/access               admins: which organizers may use Events
  * Every call goes to the Supabase server (supabase/functions/api/events), which checks the role again. Nothing is decided here.
@@ -10,7 +11,8 @@
   'use strict';
   var UI = window.PadelUI, E = UI.E, S = UI.S, esc = UI.esc, V = UI.views, A = UI.acts, F = UI.forms, C = UI.changes;
   var BASE = '#/coach/events';
-  var ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '' };
+  var ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {} };
+  var MAX_CHARS = 60000, MAX_BYTES = 200 * 1024;      // the server checks the same (events/importer.js)
 
   function isAdmin() { return S.role && S.role() === 'admin'; }
   function available() { return S.mode === 'supabase'; }
@@ -127,11 +129,107 @@
     if (!ev.meta) return ev.metaErr ? errorBox(ev.metaErr) : loading();
     if (!ev.meta.canCreate) return UI.empty('You cannot create events', 'An admin has switched off Events for your account.');
     if (!ev.formKey) ev.formKey = newKey();
-    return '<div class="stack"><a class="muted small" href="' + BASE + '">← Events</a><h1>Create Event</h1>' +
-      '<section class="card stack-s ev-ai"><h3>Create with AI</h3><p class="muted">Upload a Markdown (.md) file or paste the event instructions. The AI reads the document, matches the players with their accounts and shows a full preview before anything is saved.</p>' +
-      '<p class="banner">The AI importer arrives in the next update. For now, create the event with the form below.</p></section>' +
+    return '<div class="stack"><a class="muted small" href="' + BASE + '">← Events</a><h1>Create Event</h1>' + aiCard() + recentImports() +
       '<h2>Create by hand</h2>' + eventForm(null, ev.meta, 'evCreate') + '</div>';
   }
+
+  // ------------------------------------------------------------ v26bs: the AI importer (steps 1 to 3)
+  var STEPS = ['Upload or paste', 'AI analysis', 'Review event information', 'Match players', 'Groups, teams and matches', 'Validate and approve', 'Create and enrol', 'Publish and notify'];
+  var LIVE_STEPS = 3;      // the steps this update can do; the others arrive with their phase
+  function stepper(at) {
+    return '<ol class="ev-steps" aria-label="Import steps">' + STEPS.map(function (x, i) {
+      var n = i + 1, cls = n < at ? 'done' : n === at ? 'now' : n > LIVE_STEPS ? 'later' : '';
+      return '<li class="' + cls + '"' + (n === at ? ' aria-current="step"' : '') + '><span>' + n + '</span>' + esc(x) + '</li>';
+    }).join('') + '</ol>';
+  }
+  function aiCard() {
+    var a = ev.ai, n = a.text.length;
+    return '<section class="card stack-s ev-ai"><h3>Create with AI</h3>' +
+      '<p class="muted">Upload a Markdown (.md) file or paste the event instructions. The AI copies what the document states: event details, groups, players, teams and matches. It never adds anything the document does not say, and it lists what is missing. Nothing is saved as an event until you approve it.</p>' +
+      stepper(a.busy ? 2 : 1) +
+      '<label class="field"><span>Upload document</span><input class="input" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" data-change="ev-ai-file" aria-label="Upload a Markdown event document"' + (a.busy ? ' disabled' : '') + '></label>' +
+      (a.fileName ? '<p class="muted small">Loaded: ' + esc(a.fileName) + '</p>' : '') +
+      '<label class="field"><span>Or paste the event instructions</span><textarea class="input mono" rows="10" maxlength="' + MAX_CHARS + '" id="ev-ai-text" data-input="ev-ai-text" placeholder="# Ladies Night Americano&#10;Date: Friday 12 December, 7pm to 10pm&#10;Venue: …&#10;Group A: …"' + (a.busy ? ' disabled' : '') + '>' + esc(a.text) + '</textarea>' +
+      '<small class="muted"><span id="ev-ai-count">' + esc(n.toLocaleString()) + '</span> / ' + esc(MAX_CHARS.toLocaleString()) + ' characters. .md, .markdown or .txt, 200 KB at most.</small></label>' +
+      '<div class="row wrap"><button class="btn gold" data-act="ev-ai-analyze"' + (a.busy ? ' disabled' : '') + '>' + (a.busy ? 'Analyzing…' : 'Analyze with AI') + '</button>' +
+      (a.text && !a.busy ? '<button class="btn ghost" data-act="ev-ai-clear">Clear</button>' : '') + '</div>' +
+      (a.busy ? '<div class="banner" role="status" aria-live="polite"><b>The AI is reading the document.</b> This can take a minute or two for a long document. Every name, date and time it finds is then checked against the document.</div>' : '') +
+      '</section>';
+  }
+  var IMP_CLS = { READY: 'gold', APPLIED: 'ok', DISCARDED: '', FAILED: 'bad' }, IMP_LABEL = { READY: 'Ready for review', APPLIED: 'Event created', DISCARDED: 'Discarded', FAILED: 'Failed' };
+  function loadImports(force) {
+    if ((ev.imports && !force) || ev.loading.imports) return ev.imports;
+    ev.loading.imports = true;
+    call('events/import/list').then(function (r) { ev.loading.imports = false; ev.imports = r && r.ok ? r : { error: (r && r.error) || 'Could not load the imports.' }; rerender(); });
+    return ev.imports;
+  }
+  function recentImports() {
+    var r = loadImports();
+    if (!r || r.error || !r.imports.length) return '';
+    return '<section class="card flat"><h3 class="pad-s">Recent AI imports</h3>' + r.imports.slice(0, 10).map(function (x) {
+      var c = x.counts || {};
+      return '<a class="pick" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id)) + '"><span class="grow"><b>' + esc(x.name || x.fileName || 'Pasted text') + '</b><br><span class="muted small">' + esc(when(x.createdAt)) +
+        (x.createdByName && isAdmin() ? ' · ' + esc(x.createdByName) : '') + (x.status === 'FAILED' ? ' · ' + esc(x.error) : ' · ' + esc(c.players || 0) + ' player' + (c.players === 1 ? '' : 's') + ', ' + esc(c.matches || 0) + ' match' + (c.matches === 1 ? '' : 'es')) + '</span></span>' + UI.pill(IMP_LABEL[x.status] || x.status, IMP_CLS[x.status] || '') + '</a>';
+    }).join('') + '</section>';
+  }
+  function loadImport(id, force) {
+    if ((ev.imp[id] && !force) || ev.loading['i' + id]) return ev.imp[id];
+    ev.loading['i' + id] = true;
+    call('events/import/get', { importId: id }).then(function (r) { ev.loading['i' + id] = false; ev.imp[id] = r && r.ok ? r : { error: (r && r.error) || 'Could not load the import.' }; rerender(); });
+    return ev.imp[id];
+  }
+  function fieldShown(k, v) {
+    if (v == null || v === '') return '';
+    if (k === 'format') { var f = (ev.meta && ev.meta.formats || []).filter(function (x) { return x.key === v; })[0]; return f ? f.label : v; }
+    if (k === 'category') { var c = (ev.meta && ev.meta.categories || []).filter(function (x) { return x.key === v; })[0]; return c ? c.label : v; }
+    if (k === 'eventDate' || k === 'endDate') return day(v);
+    if (k === 'registrationDeadline') return day(String(v).slice(0, 10)) + (String(v).length > 10 ? ' ' + E.timeLabel(String(v).slice(11)) : '');
+    if (k === 'startTime' || k === 'endTime') return E.timeLabel(v);
+    return String(v);
+  }
+  var FIELD_ORDER = ['name', 'description', 'format', 'category', 'eventDate', 'endDate', 'startTime', 'endTime', 'venue', 'playersCount', 'maxPlayers', 'courtsCount', 'teamsCount', 'maxTeams', 'groupsCount', 'registrationDeadline', 'matchMinutes', 'matchFormat', 'scoringRules', 'rankingSystem', 'rules', 'specialInstructions', 'notes'];
+  var NEEDED = ['name', 'format', 'eventDate', 'startTime', 'venue'];
+  function list(items, fn) { return '<ul class="ev-list">' + items.map(function (x) { return '<li>' + fn(x) + '</li>'; }).join('') + '</ul>'; }
+  function table(head, rows) { return '<div class="table-wrap"><table class="table ev-table"><thead><tr>' + head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>'; }
+  function td(v) { return '<td>' + esc(v == null ? '' : v) + '</td>'; }
+  function section(title, count, body, open) { return '<details class="card ev-section"' + (open ? ' open' : '') + '><summary><b>' + esc(title) + '</b> <span class="badge">' + esc(count) + '</span></summary>' + body + '</details>'; }
+  function importPage(id) {
+    var r = loadImport(id);
+    var back = '<a class="muted small" href="' + BASE + '/new">← Create Event</a>';
+    if (!r) return '<div class="stack">' + back + loading() + '</div>';
+    if (r.error) return '<div class="stack">' + back + errorBox(r.error) + '</div>';
+    var x = r.import, d = x.draft || {}, rep = x.report || {}, labels = r.fieldLabels || {}, evt = d.event || {}, quotes = d.quotes || {};
+    var errs = {}; (rep.fieldErrors || []).forEach(function (e) { errs[e.field] = e.message; });
+    var head = '<div class="row between wrap"><div><h1>' + esc(evt.name || 'AI import') + '</h1><p class="muted small">' + esc(x.fileName ? 'File ' + x.fileName : 'Pasted text') + ' · ' + esc((x.chars || 0).toLocaleString()) + ' characters · ' + esc(when(x.createdAt)) + (x.model ? ' · ' + esc(x.model) : '') + '</p></div>' + UI.pill(IMP_LABEL[x.status] || x.status, IMP_CLS[x.status] || '') + '</div>';
+    if (x.status === 'FAILED') return '<div class="stack">' + back + head + errorBox(x.error || 'The analysis failed.') + docSection(x) + '</div>';
+    var missing = rep.missing || [], dropped = rep.dropped || [], warnings = rep.warnings || [], c = rep.counts || {};
+    var summary = '<section class="card row wrap ev-counts">' + [['Event details', c.fields], ['Players', c.players], ['Groups', c.groups], ['Teams', c.teams], ['Squads', c.squads], ['Matches', c.matches], ['Courts', c.courts]].map(function (k) {
+      return '<div><b>' + esc(k[1] || 0) + '</b><span class="muted small">' + esc(k[0]) + '</span></div>'; }).join('') + '</section>';
+    var banners = (missing.length ? '<div class="banner warn"><b>' + esc(missing.length) + ' thing' + (missing.length === 1 ? ' is' : 's are') + ' missing or unclear.</b> Nothing was guessed; see the list below.</div>' : '<div class="banner ok">The document states everything an event needs.</div>') +
+      (dropped.length ? '<div class="banner bad"><b>' + esc(dropped.length) + ' item' + (dropped.length === 1 ? ' was' : 's were') + ' dropped</b> because the document does not say ' + (dropped.length === 1 ? 'it' : 'them') + '.</div>' : '');
+    var rows = FIELD_ORDER.filter(function (k) { return k in evt || errs[k] || NEEDED.indexOf(k) >= 0; }).map(function (k) {
+      var has = k in evt, st = errs[k] ? UI.pill('Error', 'bad') : has ? UI.pill('OK', 'ok') : UI.pill('Missing', 'warn');
+      return '<tr><th scope="row">' + esc(labels[k] || k) + '</th><td class="pre-wrap">' + (has ? esc(fieldShown(k, evt[k])) : '<i class="muted">' + esc(errs[k] || 'Not in the document') + '</i>') + '</td><td class="muted small">' + (quotes[k] ? '“' + esc(quotes[k]) + '”' : '') + '</td><td>' + st + '</td></tr>';
+    });
+    var info = '<section class="card stack-s"><h3>Event information</h3><p class="muted small">What the AI copied from the document, with the words it copied them from.</p>' + table(['Field', 'Value', 'From the document', 'Status'], rows) + '</section>';
+    var miss = missing.length ? '<section class="card stack-s"><h3>Missing or unclear</h3>' + list(missing, function (m) { return '<b>' + esc(m.what) + '</b>' + (m.detail ? ' <span class="muted">' + esc(m.detail) + '</span>' : '') + (m.by === 'CHECK' ? ' <span class="muted small">(found by the checks)</span>' : ''); }) + '</section>' : '';
+    var drop = dropped.length ? '<section class="card stack-s"><h3>Not in the document (dropped)</h3><p class="muted small">The AI gave these, but the document does not state them, so they are not used.</p>' + list(dropped, function (m) { return '<b>' + esc(m.item) + '</b> <span class="muted">' + esc(m.reason) + '</span>'; }) + '</section>' : '';
+    var warn = warnings.length ? '<section class="card stack-s"><h3>Check these</h3>' + list(warnings, function (m) { return (m.item ? '<b>' + esc(m.item) + '</b> ' : '') + '<span class="muted">' + esc(m.message) + '</span>'; }) + '</section>' : '';
+    var groups = d.groups || [], players = d.players || [], teams = d.teams || [], squads = d.squads || [], matches = d.matches || [], courts = d.courts || [];
+    var parts = '' +
+      (players.length ? section('Players in the document', players.length, '<p class="muted small">Names exactly as written. Matching them with player accounts is the next step (next update).</p>' + table(['Name', 'Group', 'Team', 'Ranking', 'Level'], players.map(function (p) { return '<tr>' + td(p.name) + td(p.group) + td(p.team) + td(p.ranking) + td(p.level) + '</tr>'; })), true) : '') +
+      (groups.length ? section('Groups', groups.length, list(groups, function (g) { var n = players.filter(function (p) { return p.group === g.name; }).length; return '<b>' + esc(g.name) + '</b> <span class="muted small">' + esc(n) + ' player' + (n === 1 ? '' : 's') + '</span>'; })) : '') +
+      (teams.length ? section('Teams', teams.length, table(['Team', 'Group', 'Players'], teams.map(function (t) { return '<tr>' + td(t.name) + td(t.group) + td(t.players.join(' & ')) + '</tr>'; }))) : '') +
+      (squads.length ? section('Squads', squads.length, table(['Squad', 'Captain', 'Players'], squads.map(function (q) { return '<tr>' + td(q.name) + td(q.captain) + td(q.players.join(', ')) + '</tr>'; }))) : '') +
+      (matches.length ? section('Matches', matches.length, table(['#', 'Round / group', 'Side 1', 'Side 2', 'Court', 'Date', 'Time'], matches.map(function (m) {
+        return '<tr>' + td(m.number) + td([m.round, m.group].filter(Boolean).join(' · ')) + td(m.side1.join(' & ')) + td(m.side2.join(' & ')) + td(m.court) + td(m.date ? day(m.date) : '') + td(m.start ? E.timeLabel(m.start) + (m.end ? '–' + E.timeLabel(m.end) : '') : '') + '</tr>';
+      }))) : '') +
+      (courts.length ? section('Courts named', courts.length, list(courts, function (k) { return esc(k.name); })) : '');
+    var actions = x.status === 'READY' ? '<section class="card row wrap"><button class="btn" disabled title="Arrives in the next update">Next: match players</button><button class="btn ghost danger" data-act="ev-imp-discard" data-id="' + esc(x.id) + '">Discard import</button>' +
+      '<span class="muted small">Matching players with their accounts, then groups, teams, matches and approval, arrive in the next updates. This import is kept until then.</span></section>' : '';
+    return '<div class="stack">' + back + head + stepper(3) + summary + banners + info + miss + drop + warn + parts + docSection(x) + actions + '</div>';
+  }
+  function docSection(x) { return x.text ? '<details class="card ev-section"><summary><b>The document</b></summary><pre class="ev-doc">' + esc(x.text) + '</pre></details>' : ''; }
 
   // ------------------------------------------------------------ the event dashboard
   var LIVE_TABS = ['overview', 'players', 'settings', 'activity'];      // the tabs this update fills; the others arrive with their phase
@@ -214,10 +312,11 @@
     if (ev.metaErr && !ev.meta) return '<div class="stack"><h1>Events</h1>' + errorBox(ev.metaErr) + '</div>';
     if (p === 'new') return createPage();
     if (p === 'access') return accessPage();
+    if (p === 'import' && UI.route.parts[3]) return importPage(decodeURIComponent(UI.route.parts[3]));
     if (p) return eventPage(decodeURIComponent(p));
     return listPage();
   };
-  UI.eventsReset = function () { ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '' }; };
+  UI.eventsReset = function () { ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {} }; };
 
   // ------------------------------------------------------------ handlers
   F.evSearch = function (form, d) { UI.go(BASE + '?' + (d.s && d.s !== 'all' ? 's=' + encodeURIComponent(d.s) + '&' : '') + 'q=' + encodeURIComponent(d.q || '')); };
@@ -238,6 +337,48 @@
   F.evStaff = function (form) {
     var id = form.dataset.id, ids = Array.prototype.map.call(form.querySelectorAll('input[name=staff]:checked'), function (x) { return x.value; });
     return call('events/staff/set', { id: id, playerIds: ids }).then(function (r) { if (!r || !r.ok) return showErrors(r || {}); UI.toast('Managers saved.'); dropCache(id); loadOne(id, true); });
+  };
+  // v26bs: the AI importer
+  UI.inputs['ev-ai-text'] = function (el) { ev.ai.text = el.value; var n = document.getElementById('ev-ai-count'); if (n) n.textContent = el.value.length.toLocaleString(); };
+  C['ev-ai-file'] = function (el) {
+    var f = el.files && el.files[0];
+    if (!f) return;
+    if (!/\.(md|markdown|txt)$/i.test(f.name)) { UI.toast('Upload a Markdown (.md) or text (.txt) file.', true); el.value = ''; return; }
+    if (f.size > MAX_BYTES) { UI.toast('The file is too big (200 KB at most).', true); el.value = ''; return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      var txt = String(rd.result || '');
+      if (txt.indexOf('\ufffd') >= 0) { UI.toast('The file is not plain UTF-8 text. Save it as UTF-8 and try again.', true); return; }
+      if (txt.length > MAX_CHARS) { UI.toast('The file is longer than ' + MAX_CHARS.toLocaleString() + ' characters.', true); return; }
+      ev.ai.text = txt; ev.ai.fileText = txt; ev.ai.fileName = f.name; rerender();
+    };
+    rd.onerror = function () { UI.toast('The file could not be read.', true); };
+    rd.readAsText(f, 'utf-8');
+  };
+  A['ev-ai-clear'] = function () { ev.ai = { text: '', fileName: '', fileText: '', busy: false }; rerender(); };
+  A['ev-ai-analyze'] = function () {
+    var a = ev.ai, ta = document.getElementById('ev-ai-text');
+    if (ta) a.text = ta.value;
+    if (!a.text.trim()) { UI.toast('Upload a .md file or paste the event instructions first.', true); return; }
+    var asFile = a.fileName && a.text === a.fileText;      // an uploaded file that was edited counts as pasted text
+    a.busy = true; rerender();
+    call('events/analyze', { text: a.text, source: asFile ? 'MD' : 'PASTE', fileName: asFile ? a.fileName : '' }).then(function (r) {
+      a.busy = false;
+      if (!r || !r.ok) { ev.imports = null; rerender(); return showErrors(r || {}); }
+      ev.imp[r.import.id] = { ok: true, import: r.import, fieldLabels: ev.meta && ev.meta.fields };
+      ev.imports = null; ev.ai = { text: '', fileName: '', fileText: '', busy: false };
+      UI.toast(r.reused ? 'This document was analysed a moment ago. Showing that result.' : 'Analysis ready. Check what the AI found.');
+      UI.go(BASE + '/import/' + encodeURIComponent(r.import.id));
+    });
+  };
+  A['ev-imp-discard'] = function (el) {
+    if (!window.confirm('Discard this import? No event was created from it.')) return;
+    el.disabled = true;
+    call('events/import/discard', { importId: el.dataset.id }).then(function (r) {
+      el.disabled = false;
+      if (!r || !r.ok) return showErrors(r || {});
+      delete ev.imp[el.dataset.id]; ev.imports = null; UI.toast('Import discarded.'); UI.go(BASE + '/new');
+    });
   };
   A['ev-status'] = function (el) {
     var id = el.dataset.id, change = el.dataset.change, reason = '';

@@ -38,7 +38,7 @@ const COLS = {
 const ORDER = ['leagues', 'leagueDivisions', 'leagueMembers', 'leagueWeeks', 'leagueEntries', 'leagueMatches', 'leagueRankings', 'tournaments', 'courts', 'settings', 'playerMatches', 'teams', 'waitingList', 'groups', 'draws', 'drawTeams', 'matches', 'media', 'alerts', 'approvalLog'];
 const TABLE_OF = { drawTeams: 'drawTeams' };
 
-export function makeApi({ db, auth, storage, mailer, ai, aiMinGapMs = 8000, engine: E, emailDomain = 'players.jvtpadel.app', maxImageBytes = 2000000, maxGalleryBytes = 4000000, notify = null, defer = null, cronSecret = '', notifyTz = '+04:00', now = () => new Date() }) {
+export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinGapMs = 8000, engine: E, emailDomain = 'players.jvtpadel.app', maxImageBytes = 2000000, maxGalleryBytes = 4000000, notify = null, defer = null, cronSecret = '', notifyTz = '+04:00', now = () => new Date() }) {
   const ok = (o) => Object.assign({ ok: true }, o || {});
   const fail = (error, extra) => Object.assign({ ok: false, error }, extra || {});
   const emailFor = (u) => `${String(u).toLowerCase()}@${emailDomain}`;
@@ -685,7 +685,8 @@ export function makeApi({ db, auth, storage, mailer, ai, aiMinGapMs = 8000, engi
   }
 
   // v26br: the Events module (events/service.js). Its routes check roles and the admin's per-organizer switch themselves.
-  const events = makeEvents({ db, E, whoIs, saveImage, act, now });
+  // v26bs: eventsAi = the AI importer's extraction call (index.ts; structured outputs). Without it the importer says it is off.
+  const events = makeEvents({ db, E, whoIs, saveImage, act, ai: eventsAi, now });
 
   async function handle(req) {
     try {
