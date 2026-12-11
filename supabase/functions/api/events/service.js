@@ -46,6 +46,11 @@
 //   events/import/changes { importId }     every difference between the revised document and the event, each to accept or reject  its author, admin
 //   events/import/apply { importId, draftHash, version, accept[], reject[] }   writes only the accepted changes, in one transaction
 //                                  (events_apply); a played match is never changed; a published event needs an admin          its author, admin
+// 26bz-1 (phase 10), notifications through the existing WhatsApp NotificationService (events/notify.js, event "event_update"):
+//   publishing messages every enrolled player once; applying a revised document to a published or active event messages each
+//   affected player once (their lines only); events/announce { id, title, body, audience } posts an announcement (manager)
+//   and messages its players when the event is published. A test, draft or pending event never messages anyone.
+//   events/health                  the setup check after a deploy: tables, SQL functions, AI, WhatsApp              admin
 
 import * as M from './model.js';
 import * as I from './importer.js';
@@ -54,11 +59,12 @@ import * as T from './structure.js';
 import * as V from './validate.js';
 import * as Mon from './monitor.js';
 import * as C from './changes.js';
+import * as N from './notify.js';
 
 const AUDIT_LIMIT = 200;
 const ASK_MAX = 500;
 
-export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = null, aiPerHour = 40, askPerHour = 60, now = () => new Date(), readState = null }) {
+export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = null, aiPerHour = 40, askPerHour = 60, now = () => new Date(), readState = null, notify = null, defer = null }) {
   const ok = (o) => Object.assign({ ok: true }, o || {});
   const fail = (error, extra) => Object.assign({ ok: false, error }, extra || {});
   const must = ({ data, error }) => { if (error) throw new Error(error.message || String(error)); return data; };
@@ -80,6 +86,25 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   async function loadEvent(id) { return id ? must(await db.from('events').select('*').eq('id', String(id)).maybeSingle()) : null; }
   async function audit(who, eventId, action, detail, importId) {
     must(await db.from('event_audit').insert({ event_id: eventId || '', import_id: importId || '', actor_id: who.userId, actor_role: who.role, action, detail: detail || {} }));
+  }
+  // 26bz: queue WhatsApp messages (dedupe keys make each one once-only) and send them after the reply. Never fails the action.
+  const LOUD = ['PUBLISHED', 'ACTIVE'];
+  const fmt = { day: (d) => E.longDay(d), time: (t) => E.timeLabel(t) };
+  async function tell(e, list, who) {
+    const res = { queued: 0, duplicates: 0, skipped: 0 };
+    if (!notify || !list.length || !e || e.is_test || !LOUD.includes(e.status)) return res;
+    try {
+      const rows = must(await db.from('players').select('id,firstName,phone,is_test_player').in('id', [...new Set(list.map((x) => x.playerId))]));
+      const b = notify.batch({ actorId: who.userId });
+      for (const x of list) { const p = rows.find((y) => y.id === x.playerId); if (p) b.sendEventUpdate(p, x.data, { key: x.key, related: e.id }); }
+      const q = await b.flush();
+      Object.assign(res, { queued: q.queued.length, duplicates: q.duplicates, skipped: q.ignored });
+      if (q.queued.length) {
+        const job = notify.processQueue({ ids: q.queued, limit: Math.min(60, q.queued.length) }).catch((err) => { try { console.error('events notify: ' + ((err && err.message) || err)); } catch (_e) { /* no console */ } });
+        if (defer) defer(job); else await job;
+      }
+    } catch (err) { try { console.error('events notify: ' + ((err && err.message) || err)); } catch (_e) { /* no console */ } }
+    return res;
   }
   async function playersByIds(ids) {
     const list = [...new Set(ids.filter(Boolean))];
@@ -219,7 +244,14 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     if (!done || !done.length) return fail('Someone else changed this event a moment ago. Reload it and try again.', { conflict: true });
     if (e.tournament_id && change === 'publish') must(await db.from('tournaments').update({ isDraft: false }).eq('id', e.tournament_id));      // after the status is saved, so a refused change never shows the tournament
     await audit(who, e.id, t.audit, { from: e.status, to: t.to, reason: reason || undefined });
-    return ok({ event: M.eventOut(await loadEvent(e.id)) });
+    const after = await loadEvent(e.id);
+    let notified = null;
+    if (change === 'publish') {      // 26bz: every enrolled player hears once that they are in the event
+      const { L } = await liveOf(after);
+      const eps = must(await db.from('event_players').select('*').eq('event_id', e.id));
+      notified = await tell(after, N.published(L, eps, fmt), who);
+    }
+    return ok({ event: M.eventOut(after), notified });
   };
 
   R['events/delete'] = async (req, who, access, e) => {
@@ -600,9 +632,10 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     return { event: e, players, meta, courts, tournament: t || null, teams, groups,
       matches: matches.filter((m) => (m.stage || 'GROUP') === 'GROUP' && !m.draw).sort((a, b) => (Number(a.slot) || 0) - (Number(b.slot) || 0)), names };
   }
-  async function changeReport(imp) {
+  async function changeReport(imp, who, access) {
     const e = await loadEvent(imp.event_id);
     if (!e) return { error: 'The event of this import no longer exists.' };
+    if (!M.canManage(who.role, access, managesWith(e, who, await staffOf(e.id)))) return { error: 'You no longer manage this event.', forbidden: true };      // 26bz: checked again, not only when the import was made
     const cur = await currentOf(e);
     const plan = T.buildPlan(imp.draft, cur.courts, imp.draft.courtMap);
     const r = C.diff(cur, imp.draft, plan);
@@ -612,8 +645,8 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   R['events/import/changes'] = async (req, who, access, imp) => {
     if (imp.kind !== 'UPDATE') return fail('This import creates a new event; it has no changes to review.');
     if (!imp.draft || !Array.isArray(imp.draft.people)) return fail('Open the import again first.');
-    const x = await changeReport(imp);
-    if (x.error) return fail(x.error);
+    const x = await changeReport(imp, who, access);
+    if (x.error) return fail(x.error, x.forbidden ? { forbidden: true } : undefined);
     const a = imp.status === 'APPLIED' ? must(await db.from('event_audit').select('*').eq('import_id', imp.id).eq('action', 'EVENT_REIMPORT_APPLIED').order('seq', { ascending: false }).limit(1)) : [];
     return ok({ changes: x.r.changes.map(({ data, ...c }) => c), blocked: x.r.blocked, summary: C.summary(x.r.changes), sections: C.SECTION_LABEL,
       event: { id: x.e.id, name: x.e.name, status: x.e.status, statusLabel: M.STATUS_LABEL[x.e.status], version: x.e.version },
@@ -624,8 +657,8 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   R['events/import/apply'] = async (req, who, access, imp) => {
     if (imp.kind !== 'UPDATE') return fail('This import creates a new event; use step 7.');
     const why = ready(imp, req); if (why === 'STALE') return stale(); if (why) return fail(why);
-    const x = await changeReport(imp);
-    if (x.error) return fail(x.error);
+    const x = await changeReport(imp, who, access);
+    if (x.error) return fail(x.error, x.forbidden ? { forbidden: true } : undefined);
     if (!M.editable(x.e)) return fail('A ' + M.STATUS_LABEL[x.e.status].toLowerCase() + ' event cannot be changed.');
     if (applyNeedsAdmin(x.e) && who.role !== 'admin') return fail('This event is published, so only an admin can apply changes to it.', { forbidden: true });
     if (Number(req.version) !== x.e.version) return fail('The event changed since you opened the change report. It has been reloaded; check the changes again.', { conflict: true });
@@ -645,7 +678,40 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     const rejected = x.r.changes.filter((c) => !accept.has(c.key)).map((c) => Object.assign(brief(c), c.locked ? { locked: c.locked } : {}));
     const res = await rpc('events_apply', { p: { importId: imp.id, draftHash: imp.draft_hash, eventId: x.e.id, version: x.e.version, actorId: who.userId, actorRole: who.role, ops: sim.ops,
       audit: [{ action: 'EVENT_REIMPORT_APPLIED', detail: { importId: imp.id, fileName: imp.file_name, accepted, rejected, rows: sim.ops.length } }] } });
-    return ok({ eventId: x.e.id, accepted: accepted.length, rejected: rejected.length, rows: res.rows, version: res.version });
+    // 26bz: on a published or active event, each affected player hears once what changed for them
+    const enrolledAfter = must(await db.from('event_players').select('player_id,status').eq('event_id', x.e.id)).filter((p) => p.status === 'ENROLLED' && p.player_id).map((p) => p.player_id);
+    const notified = await tell(x.e, N.changed(x.cur, x.r.changes, [...accept], { importId: imp.id, enrolledAfter }, fmt), who);
+    return ok({ eventId: x.e.id, accepted: accepted.length, rejected: rejected.length, rows: res.rows, version: res.version, notified });
+  };
+  // ---- 26bz: announcements, and the setup check after a deploy
+  R['events/announce'] = async (req, who, access, e) => {
+    if (!M.editable(e)) return fail('A ' + M.STATUS_LABEL[e.status].toLowerCase() + ' event cannot get new announcements.');
+    const title = String(req.title || '').replace(/\s+/g, ' ').trim().slice(0, 120), body = String(req.body || '').trim().slice(0, 2000);
+    if (!title) return fail('Give the announcement a title.');
+    const eps = must(await db.from('event_players').select('*').eq('event_id', e.id));
+    const groups = [...new Set(eps.map((p) => p.group_name).filter(Boolean))];
+    const audience = [...new Set((Array.isArray(req.audience) ? req.audience : []).map(String))].filter((g) => groups.includes(g));
+    const row = { id: rid('eu'), event_id: e.id, title, body, audience, by_id: who.userId, notified: false };
+    must(await db.from('event_updates').insert(row));
+    const notified = await tell(e, N.announced(Object.assign({ eventName: e.name }, row), eps), who);
+    if (notified.queued || notified.duplicates) must(await db.from('event_updates').update({ notified: true }).eq('id', row.id));
+    await audit(who, e.id, 'ANNOUNCEMENT_POSTED', { updateId: row.id, title, audience, notified: notified.queued });
+    return ok({ update: { id: row.id, title, body, audience }, notified, groups });
+  };
+  R['events/health'] = async () => {
+    const checks = [];
+    const probe = async (name, fn) => { try { const why = await fn(); checks.push({ name, ok: !why, detail: why || '' }); } catch (err) { checks.push({ name, ok: false, detail: String((err && err.message) || err).slice(0, 200) }); } };
+    for (const t of ['events', 'event_players', 'event_imports', 'event_match_meta', 'event_updates', 'event_audit']) await probe('Table ' + t, async () => { const { error } = await db.from(t).select('*').limit(1); return error ? error.message : ''; });
+    await probe('Tournament columns eventId and isDraft', async () => { const { error } = await db.from('tournaments').select('id,eventId,isDraft').limit(1); return error ? 'Run supabase/51_events.sql: ' + error.message : ''; });
+    await probe('SQL function events_commit (51_events.sql)', async () => { const { error } = await db.rpc('events_commit', { p: {} }); return error && /commitKey is required/.test(error.message) ? '' : 'Run supabase/51_events.sql' + (error ? ': ' + error.message : ''); });
+    await probe('SQL function events_apply (52_events_apply.sql)', async () => { const { error } = await db.rpc('events_apply', { p: {} }); return error && /event not found/.test(error.message) ? '' : 'Run supabase/52_events_apply.sql' + (error ? ': ' + error.message : ''); });
+    await probe('AI (ANTHROPIC_API_KEY)', async () => (ai ? '' : 'Set the ANTHROPIC_API_KEY secret, then deploy the api function again.'));
+    await probe('WhatsApp notifications', async () => {
+      if (!notify) return 'The WhatsApp service is not set up on this server (docs/WHATSAPP.md).';
+      const st = await notify.getSettings();
+      return !st.enabled ? 'Set up, but switched off (More > WhatsApp).' : st.events.event_update === false ? 'Switched on, but "Events" messages are off (More > WhatsApp).' : '';
+    });
+    return ok({ checks, ready: checks.every((c) => c.ok || /^WhatsApp/.test(c.name)), model: (ai && ai.model) || '' });
   };
   R['events/import/search'] = async (req, who, access, imp) => ok({ accounts: P.search(await accounts(), String(req.q || '').slice(0, 60), !!(imp.draft && imp.draft.isTest)) });
   R['events/import/discard'] = async (req, who, access, imp) => {
@@ -666,6 +732,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     'events/import/structure': 'IMPORT', 'events/import/court': 'IMPORT',
     'events/import/validate': 'IMPORT', 'events/import/edit': 'IMPORT', 'events/import/approve': 'IMPORT', 'events/import/create': 'IMPORT',
     'events/monitor': 'MANAGER', 'events/ask': 'MANAGER', 'events/import/changes': 'IMPORT', 'events/import/apply': 'IMPORT',
+    'events/announce': 'MANAGER', 'events/health': 'ADMIN',
   };
 
   async function handle(req) {

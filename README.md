@@ -1077,6 +1077,39 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26bz — Events: notifications and final checks (phase 10 of the AI Events plan)
+
+The last phase of the AI Events plan. Messages go through the app's existing WhatsApp NotificationService (Update 26bf),
+with its admin switches, each player's own on/off choice, the test-player rule and its once-only keys.
+- **Publish and notify** (step 8 of the importer, and "Approve and publish" on the event): every enrolled player gets one
+  message: the event, date and place, their group, partner and first match, and where to find it (My Events).
+- **Changes:** applying a revised document to a published or active event sends each affected player one message with
+  only their own changes: match time, court, players or group, a new or removed match, their group, partner or ranking,
+  being added or removed; a new date, time or place reaches everyone. A rejected or locked change is never announced.
+- **Announcements:** the Overview tab has an **Announcements** card. An announcement is for everyone or the ticked
+  groups; players see it under My Events, and on a published event its players also get it on WhatsApp.
+- **No duplicates:** each message has a key (`ev:pub:<event>:<player>`, `ev:chg:<import>:<player>`,
+  `ev:ann:<announcement>:<player>`) that the queue accepts once. A test, draft or pending event never sends anything.
+- **Admins** can switch Events messages off under More > WhatsApp ("Events: published, changes and announcements").
+- **Permissions, checked again:** a test now calls every Events route as a player and as an organizer whose access is
+  switched off, and expects a refusal from each (only My Events is open to players). The change report and Apply now
+  re-check that the person still manages the event.
+- **Setup check** (Events > Organizer access, admins): checks the Events tables, the `eventId`/`isDraft` columns, the
+  SQL functions `events_commit` and `events_apply`, the AI key and WhatsApp, and says what is still to do.
+
+### Events: deployment check list
+1. Supabase SQL editor: run `supabase/51_events.sql` (if not yet run), then `supabase/52_events_apply.sql`.
+2. Secrets: `ANTHROPIC_API_KEY` (optional `EVENTS_AI_MODEL`, default `claude-opus-5-5`); WhatsApp secrets as in
+   `docs/WHATSAPP.md` if you want messages.
+3. `supabase functions deploy api`.
+4. Upload the site to Netlify.
+5. Sign in as an admin, open **Events > Organizer access > Run the setup check**: every line should say OK (WhatsApp may
+   stay "To do" if you do not use it).
+6. Acceptance run: Create Event > upload a .md file > check the information > match the players > groups, teams and
+   matches > validate and approve > create > publish and notify; then sign in as one of the players and open My Events.
+
+Deploy for this update: `supabase functions deploy api`, then upload the site. No new SQL.
+
 ## Update 26by — Events: monitoring, AI Assistant and revised documents (phase 9 of the AI Events plan)
 
 The event dashboard has a new **AI Assistant** tab (admins and the event's managers).

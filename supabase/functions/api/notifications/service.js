@@ -105,6 +105,7 @@ export function makeNotificationService({
       sendAttendanceConfirmation: add('attendance'),
       sendResultsNotification: add('results'),
       sendWinnerNotification: add('winner'),
+      sendEventUpdate: add('event_update'),      // v26bz: Events module
       get size() { return items.length; },
       flush: () => enqueue(items.splice(0), opts),
     };

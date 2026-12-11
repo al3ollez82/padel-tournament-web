@@ -1876,7 +1876,7 @@ console.log('store.js in Supabase mode');
       assert.match((await wa({ action: 'whatsapp/tick', secret: 'wrong' })).error, /sign in/i);
       const st = await wa({ action: 'whatsapp/status', token: adminTok });
       assert.equal(st.ok, true, st.error); assert.equal(st.provider, 'mock'); assert.equal(st.connection.connected, true); assert.equal(st.settings.enabled, false);
-      assert.equal(st.events.length, 8);
+      assert.equal(st.events.length, 9);      // v26bz: + event_update
       assert.match((await call({ action: 'whatsapp/status', token: adminTok })).error, /not set up/, 'a server without the service says so');
       const mk = await wa({ action: 'act', token: adminTok, name: 'createTournament', args: { type: 'GROUP_STAGE', name: 'WA Cup', category: 'MIX', level: 'OPEN', date: '2027-03-01', location: 'JVT', capacity: 8, fees: 0, isActive: true, enrollmentType: 'TEAM' } });
       assert.equal(mk.ok, true, mk.error); wtid = mk.result.tournamentId;
@@ -1968,6 +1968,85 @@ console.log('store.js in Supabase mode');
       const au = await wa({ action: 'whatsapp/audit', token: adminTok, queueId: t.id }); assert.deepEqual(au.items.map((x) => x.action).sort(), ['QUEUED', 'SENT']);
       await assert.rejects(db0.query(`update notification_audit set detail = 'x'`), /append-only/);
       const st = await wa({ action: 'whatsapp/status', token: adminTok }); assert.ok(st.counts.SENT > 0 && st.counts.SKIPPED > 0);
+    });
+  }
+
+  // ---------------------------------------------------------------- v26bz: Events notifications (mock provider), permissions of every route, setup check
+  {
+    const zMock = makeMockProvider();
+    const zNotify = makeNotificationService({ db, provider: zMock, sendGapMs: 0, appUrl: 'https://jvt.test' });
+    let reply;
+    const apiZ = makeApi({ db, auth, storage, mailer, engine: E, notify: zNotify, eventsAi: { model: 'fake', async extract() { return { data: JSON.parse(JSON.stringify(reply)), model: 'fake' }; } } });
+    const z = (b) => apiZ.handle(b);
+    const evq = async (where) => rows(`select * from notification_queue where event = 'event_update' and ${where} order by seq`);
+    const M1 = (number, s1, s2, start) => ({ number, round: '', group: 'Group A', side1: s1, side2: s2, court: 'C1', date: '', start, end: '', format: '', notes: '', quote: 'Match ' + number });
+    const mk = (matches) => ({ fields: [{ field: 'name', value: 'Notify Cup', quote: 'Notify Cup' }, { field: 'eventDate', value: '2027-03-06', quote: 'Saturday 6 March 2027' }, { field: 'venue', value: 'JVT Padel Club', quote: 'JVT Padel Club' }, { field: 'matchMinutes', value: '30', quote: '30 minutes' }],
+      courts: [], groups: [{ name: 'Group A', quote: 'Group A' }], squads: [], missing: [], matches,
+      players: ['Sara Ali', 'Maria José', 'Qamar Saleh', 'Qamar Hassan'].map((name) => ({ name, group: 'Group A', team: '', ranking: '', level: '', quote: '' })),
+      teams: [{ name: '', group: 'Group A', players: ['Sara Ali', 'Maria José'], quote: '' }, { name: '', group: 'Group A', players: ['Qamar Saleh', 'Qamar Hassan'], quote: '' }] });
+    const text = (time) => '# Notify Cup\nSaturday 6 March 2027 at JVT Padel Club, 30 minutes.\nGroup A: Sara Ali & Maria José, Qamar Saleh & Qamar Hassan\nMatch 1 Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, ' + time;
+    let evId;
+    await test('v26bz notify: a draft is silent; publishing messages each enrolled player once; announcements reach their audience', async () => {
+      assert.equal((await z({ action: 'whatsapp/settings', token: adminTok, enabled: true })).ok, true);
+      reply = mk([M1('1', ['Sara Ali', 'Maria José'], ['Qamar Saleh', 'Qamar Hassan'], '18:00')]);
+      const imp = (await z({ action: 'events/analyze', token: adminTok, source: 'PASTE', text: text('18:00') })).import;
+      const v = await z({ action: 'events/import/validate', token: adminTok, importId: imp.id }); assert.equal(v.validation.counts.error, 0, JSON.stringify(v.validation.issues));
+      const a = await z({ action: 'events/import/approve', token: adminTok, importId: imp.id, draftHash: v.draftHash, acks: v.validation.issues.filter((i) => i.level === 'warning').map((i) => i.key) }); assert.equal(a.ok, true, a.error);
+      const c = await z({ action: 'events/import/create', token: adminTok, importId: imp.id, draftHash: a.draftHash }); assert.equal(c.ok, true, c.error);
+      evId = c.eventId;
+      const early = await z({ action: 'events/announce', token: adminTok, id: evId, title: 'Bring water' }); assert.equal(early.ok, true, early.error);
+      assert.equal(early.notified.queued, 0, 'a draft event never messages');
+      assert.equal((await z({ action: 'events/announce', token: player.token, id: evId, title: 'x' })).forbidden, true);
+      const p = await z({ action: 'events/status', token: adminTok, id: evId, change: 'publish' }); assert.equal(p.ok, true, p.error);
+      assert.equal(p.notified.queued, 4);
+      const pub = await evq(`dedupe_key like 'ev:pub:${evId}:%'`);
+      assert.equal(pub.length, 4); assert.ok(pub.every((m) => m.status === 'SENT'), JSON.stringify(pub.map((m) => m.status + ' ' + m.last_error)));
+      const sara = pub.find((m) => /Sara/.test(m.body)); assert.match(sara.body, /Notify Cup/); assert.match(sara.body, /Group A/); assert.match(sara.body, /Partner: Maria José/); assert.match(sara.body, /First match: .*6:00 PM on Court 1/);
+      const ann = await z({ action: 'events/announce', token: adminTok, id: evId, title: 'Courts open at 5', body: 'Warm up from 5 PM.', audience: ['Group A', 'Nope'] }); assert.equal(ann.ok, true, ann.error);
+      assert.deepEqual([ann.notified.queued, ann.update.audience], [4, ['Group A']]);
+      assert.match((await evq(`dedupe_key like 'ev:ann:${ann.update.id}:%'`))[0].body, /Courts open at 5/);
+      const log = (await rows(`select action from event_audit where event_id = $1`, [evId])).map((r) => r.action);
+      assert.equal(log.filter((x) => x === 'ANNOUNCEMENT_POSTED').length, 2);
+      // the end of the acceptance scenario (spec section 15): the player sees it all; monitoring keeps watching
+      const saraZ = await call({ action: 'login', username: 'sara.ali', password: 'abcd12' }); assert.equal(saraZ.ok, true, saraZ.error);
+      const mine = await z({ action: 'events/mine/get', token: saraZ.token, id: evId }); assert.equal(mine.ok, true, mine.error);
+      assert.deepEqual([mine.me.group, mine.me.partners, mine.matches.length, mine.matches[0].court, mine.matches[0].time], ['Group A', ['Maria José'], 1, 'Court 1', '18:00']);
+      assert.deepEqual(mine.updates.map((u) => u.title).sort(), ['Bring water', 'Courts open at 5']);
+      const mon = await z({ action: 'events/monitor', token: adminTok, id: evId }); assert.equal(mon.ok, true, mon.error); assert.equal(mon.monitor.counts.error, 0, JSON.stringify(mon.monitor.issues));
+    });
+    await test('v26bz notify: applying a revised document messages the affected players once, with their changes only', async () => {
+      reply = mk([M1('1', ['Sara Ali', 'Maria José'], ['Qamar Saleh', 'Qamar Hassan'], '19:00')]);
+      const imp = (await z({ action: 'events/analyze', token: adminTok, eventId: evId, source: 'PASTE', text: text('19:00') })).import;
+      const ch = await z({ action: 'events/import/changes', token: adminTok, importId: imp.id }); assert.equal(ch.ok, true, ch.error);
+      assert.deepEqual(ch.changes.map((x) => x.kind), ['MATCH_TIME']);
+      const ap = await z({ action: 'events/import/apply', token: adminTok, importId: imp.id, draftHash: ch.draftHash, version: ch.event.version, accept: [ch.changes[0].key], reject: [] }); assert.equal(ap.ok, true, ap.error);
+      assert.equal(ap.notified.queued, 4);
+      const msgs = await evq(`dedupe_key like 'ev:chg:${imp.id}:%'`);
+      assert.equal(msgs.length, 4); assert.match(msgs[0].body, /Match 1 is now .*7:00 PM/); assert.ok(!/Location/.test(msgs[0].body));
+      const n = zMock.sent.length;
+      const again = await z({ action: 'events/import/apply', token: adminTok, importId: imp.id, draftHash: ch.draftHash, version: ch.event.version, accept: [ch.changes[0].key], reject: [] });
+      assert.equal(again.ok, false); assert.equal(zMock.sent.length, n, 'nothing twice');
+      assert.equal((await z({ action: 'whatsapp/settings', token: adminTok, enabled: false })).ok, true);
+    });
+    await test('v26bz permissions: players get no Events route but their own; a switched-off organizer gets none of the module; health is admin only', async () => {
+      const src = readFileSync(new URL('../functions/api/events/service.js', import.meta.url), 'utf8');
+      const routes = [...src.slice(src.indexOf('const ROUTES = {')).split('};')[0].matchAll(/'(events\/[a-z/]+)': '([A-Z_]+)'/g)].map((m) => [m[1], m[2]]);
+      assert.ok(routes.length >= 32, 'every route is listed: ' + routes.length);
+      for (const [name, need] of routes) {
+        const r = await z({ action: name, token: player.token, id: evId, importId: 'imp_x', eventId: evId, text: 'x', question: 'q', title: 't' });
+        if (need === 'ANY') { assert.notEqual(r.forbidden, true, name); continue; }
+        assert.equal(r.ok, false, name); assert.equal(r.forbidden, true, name + ' must be refused for a player: ' + r.error);
+        assert.equal((await z({ action: name })).auth, true, name + ' needs a sign-in');
+      }
+      assert.equal((await z({ action: 'events/access/set', token: adminTok, playerId: org.userId, enabled: false })).ok, true);
+      for (const [name, need] of routes.filter(([, n]) => ['MODULE', 'MANAGER', 'IMPORT'].includes(n))) {
+        const r = await z({ action: name, token: org.token, id: evId, importId: 'imp_x', eventId: evId, text: 'x' });
+        assert.equal(r.forbidden, true, name + ' with access switched off: ' + r.error);
+      }
+      assert.equal((await z({ action: 'events/access/set', token: adminTok, playerId: org.userId, enabled: true })).ok, true);
+      const h = await z({ action: 'events/health', token: adminTok }); assert.equal(h.ok, true, h.error);
+      assert.deepEqual(h.checks.filter((c) => !c.ok && !/^WhatsApp|^AI/.test(c.name)), [], JSON.stringify(h.checks));
+      assert.equal(h.checks.find((c) => /WhatsApp/.test(c.name)).ok, false, 'switched off is reported');
     });
   }
 

@@ -2,7 +2,7 @@
 // Data is prepared by events.js (names, formatted dates); nothing here knows about the database or the provider.
 // ctx: { brand, appUrl, name }  (name = the recipient's first name)
 
-export const EVENTS = ['registration', 'partner_invitation', 'partner_accepted', 'draw_released', 'match_reminder', 'attendance', 'results', 'winner'];
+export const EVENTS = ['registration', 'partner_invitation', 'partner_accepted', 'draw_released', 'match_reminder', 'attendance', 'results', 'winner', 'event_update'];
 export const EVENT_LABEL = {
   registration: 'Registration confirmation',
   partner_invitation: 'Partner invitation',
@@ -12,6 +12,7 @@ export const EVENT_LABEL = {
   attendance: 'Attendance confirmation',
   results: 'Results',
   winner: 'Winner',
+  event_update: 'Events: published, changes and announcements',
   test: 'Test message',
 };
 
@@ -57,6 +58,17 @@ const T = {
     const place = Number(d.place) || 1;
     if (d.kind === 'PLATE') return `🏆 ${hi(ctx)}, congratulations! You won the *Plate* of *${clean(d.eventName)}*.` + foot(ctx);
     return `${MEDAL[place] || '🏆'} ${hi(ctx)}, congratulations! You finished ${PLACE[place] || 'on the podium'} in *${clean(d.eventName)}*.` + foot(ctx);
+  },
+  // v26bz: the Events module. kind: published | changed | announcement
+  event_update(d, ctx) {
+    const ev = `*${clean(d.eventName)}*`;
+    if (d.kind === 'announcement') return `📣 ${hi(ctx)}, news from ${ev}: *${clean(d.title)}*${clean(d.body) ? '\n' + String(d.body).trim().slice(0, 1500) : ''}` + foot(ctx);
+    if (d.kind === 'changed') {
+      const lines = (d.lines || []).map(clean).filter(Boolean).slice(0, 12);
+      return `${hi(ctx)}, ${ev} has changed:${lines.length ? '\n' + lines.map((l) => '• ' + l).join('\n') : ' see the app for details.'}\nOpen the app for your full schedule.` + foot(ctx);
+    }
+    const bits = [d.group ? 'You are in *' + clean(d.group) + '*.' : '', d.partner ? 'Partner: ' + clean(d.partner) + '.' : '', d.first ? 'First match: ' + clean(d.first) + '.' : ''].filter(Boolean).join(' ');
+    return `🎾 ${hi(ctx)}, you are in ${ev}${d.dateLabel ? ' on ' + clean(d.dateLabel) : ''}${d.venue ? ' at ' + clean(d.venue) : ''}. ${bits ? bits + ' ' : ''}See it under My Events in the app.` + foot(ctx);
   },
   test(d, ctx) { return clean(d.body) ? String(d.body).slice(0, 4000) : `✅ Test message from ${clean(ctx.brand) || 'JVT Padel Community'}. WhatsApp notifications are working.`; },
 };

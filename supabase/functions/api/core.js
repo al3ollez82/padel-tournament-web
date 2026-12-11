@@ -686,7 +686,7 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
 
   // v26br: the Events module (events/service.js). Its routes check roles and the admin's per-organizer switch themselves.
   // v26bs: eventsAi = the AI importer's extraction call (index.ts; structured outputs). Without it the importer says it is off.
-  const events = makeEvents({ db, E, whoIs, saveImage, act, ai: eventsAi, now, readState });      // v26bx: readState for the player's event view
+  const events = makeEvents({ db, E, whoIs, saveImage, act, ai: eventsAi, now, readState, notify, defer });      // v26bz: notify + defer for event messages      // v26bx: readState for the player's event view
 
   async function handle(req) {
     try {
