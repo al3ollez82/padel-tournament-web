@@ -46,7 +46,7 @@ const COURTS = [{ id: 'c1', name: 'Court 1', isActive: true }];
   assert.ok(svc.includes("'events/import/create': 'IMPORT'") && svc.includes("'PLAYERS_ENROLLED'") && /commitKey: 'import:' \+ imp\.id/.test(svc));
   assert.ok(/needsApproval/.test(svc) && /P\.eligible\(/.test(svc), 'approval and active accounts are checked again');
   const ui = read('js/events.js');
-  assert.ok(/createStep/.test(ui) && /step=create/.test(ui) && /'events\/import\/create'/.test(ui) && /LIVE_STEPS = 7/.test(ui));
+  assert.ok(/createStep/.test(ui) && /step=create/.test(ui) && /'events\/import\/create'/.test(ui) && /LIVE_STEPS = [78]/.test(ui));
   ok();
   console.log(n + ' v26bw tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });

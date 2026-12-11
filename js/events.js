@@ -7,6 +7,7 @@
  *   #/coach/events/import/<id>?step=structure v26bu: groups, rankings, teams, squads, matches, times and courts as the app will store them
  *   #/coach/events/import/<id>?step=validate  v26bv: overview, validation report, corrections by hand, warnings ticked, approval of the preview
  *   #/coach/events/import/<id>?step=create    v26bw: create the event from the approved preview and enrol the matched players
+ *   #/coach/events/import/<id>?step=publish   v26bz: publish the created event and notify its players (admins; organizers send it for approval)
  *   #/coach/events/import/<id>?step=changes   v26by: a revised document for an existing event: every change to accept or reject, then apply
  *   #/coach/events/<id>?tab=...         the event dashboard (tabs follow the event's format); v26by: the AI Assistant tab (monitoring,
  *                                       questions answered from the event's records, and a revised document)
@@ -141,7 +142,7 @@
 
   // ------------------------------------------------------------ v26bs: the AI importer (steps 1 to 3)
   var STEPS = ['Upload or paste', 'AI analysis', 'Review event information', 'Match players', 'Groups, teams and matches', 'Validate and approve', 'Create and enrol', 'Publish and notify'];
-  var LIVE_STEPS = 7;      // the steps this update can do; the others arrive with their phase
+  var LIVE_STEPS = 8;      // the steps this update can do; the others arrive with their phase
   var UPDATE_STEPS = ['Upload or paste', 'AI analysis', 'Review event information', 'Match players', 'Groups, teams and matches', 'Accept or reject each change'];      // v26by: a revised document
   function stepper(at, kind) {
     var steps = kind === 'UPDATE' ? UPDATE_STEPS : STEPS, live = kind === 'UPDATE' ? UPDATE_STEPS.length : LIVE_STEPS;
@@ -243,6 +244,7 @@
     if (UI.route.query.step === 'changes' && upd) return '<div class="stack">' + back + head + stepper(6, kind) + changesStep(x) + '</div>';
     if (UI.route.query.step === 'validate') return '<div class="stack">' + back + head + stepper(6) + validateStep(x) + '</div>';
     if (UI.route.query.step === 'create') return '<div class="stack">' + back + head + stepper(7) + createStep(x) + '</div>';
+    if (UI.route.query.step === 'publish' && !upd) return '<div class="stack">' + back + head + stepper(8) + publishStep(x) + '</div>';
     var ms = x.matching || {}, mc = ms.counts || {};
     var actions = x.status === 'READY' ? '<section class="card row wrap"><a class="btn" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=players') + '">Next: match players' + (ms.total ? ' (' + esc(ms.total) + ')' : '') + '</a><button class="btn ghost danger" data-act="ev-imp-discard" data-id="' + esc(x.id) + '">Discard import</button>' +
       '<span class="muted small">' + (ms.total ? esc(mc.MATCHED || 0) + ' matched, ' + esc(ms.needsYou || 0) + ' to confirm, ' + esc(mc.NOT_FOUND || 0) + ' not found. ' : '') + (upd ? 'Nothing changes until you accept changes and apply them (step 6).' : 'Nothing is created until you approve the preview and create the event (steps 6 and 7).') + '</span></section>' :
@@ -483,7 +485,7 @@
   // ------------------------------------------------------------ v26bw: step 7, create the event and enrol the matched players
   function createStep(x) {
     var base = BASE + '/import/' + encodeURIComponent(x.id);
-    if (x.status === 'APPLIED' && x.eventId) return '<div class="banner ok">This import created the event.</div><section class="card row wrap"><a class="btn" href="' + esc(BASE + '/' + encodeURIComponent(x.eventId)) + '">Open the event</a></section>';
+    if (x.status === 'APPLIED' && x.eventId) return '<div class="banner ok">This import created the event.</div><section class="card row wrap"><a class="btn" href="' + esc(base + '?step=publish') + '">Next: publish and notify</a><a class="btn ghost" href="' + esc(BASE + '/' + encodeURIComponent(x.eventId)) + '">Open the event</a></section>';
     if (x.status !== 'READY') return '<div class="banner">This import is ' + esc(String(x.status).toLowerCase()) + '.</div>';
     var r = loadValidation(x.id);
     if (!r) return loading();
@@ -509,7 +511,7 @@
       if (!r || !r.ok) { if (r && (r.needsApproval || r.conflict)) { loadImport(id, true); loadValidation(id, true); } return showErrors(r || {}); }
       dropCache(); delete ev.imp[id]; if (ev.val) delete ev.val[id]; ev.imports = null;
       UI.toast(r.duplicate ? 'This import had already created the event.' : 'Event created. ' + r.totals.enrolled + ' player' + (r.totals.enrolled === 1 ? '' : 's') + ' enrolled.');
-      UI.go(BASE + '/' + encodeURIComponent(r.eventId));
+      ev.imp[id] = null; UI.go(BASE + '/import/' + encodeURIComponent(id) + '?step=publish');      // v26bz: step 8
     });
   };
 
@@ -583,6 +585,22 @@
     });
   };
 
+  // ------------------------------------------------------------ v26bz: step 8, publish and notify
+  function publishStep(x) {
+    if (x.status !== 'APPLIED' || !x.eventId) return '<div class="banner">Create the event first (step 7).</div>';
+    var d = loadOne(x.eventId);
+    if (!d) return loading();
+    if (d.error) return errorBox(d.error);
+    var e = d.event, can = (d.can || {}).transitions || [], n = d.players.filter(function (p) { return p.status === 'ENROLLED'; }).length;
+    var open = '<a class="btn ghost" href="' + esc(BASE + '/' + encodeURIComponent(e.id)) + '">Open the event</a>';
+    if (['PUBLISHED', 'ACTIVE', 'COMPLETED'].indexOf(e.status) >= 0) return '<div class="banner ok">"' + esc(e.name) + '" is published. Its ' + esc(n) + ' enrolled player' + (n === 1 ? '' : 's') + ' see it under My Events' + (e.isTest ? ' (a test event sends no messages).' : ' and were sent a WhatsApp message when WhatsApp is switched on.') + '</div><section class="card row wrap">' + open + '</section>';
+    var act = can.indexOf('publish') >= 0 ? '<button class="btn" data-act="ev-status" data-change="publish" data-id="' + esc(e.id) + '">Publish and notify ' + esc(n) + ' player' + (n === 1 ? '' : 's') + '</button>' :
+      can.indexOf('submit') >= 0 ? '<button class="btn" data-act="ev-status" data-change="submit" data-id="' + esc(e.id) + '">Send to an admin for approval</button>' : '';
+    return '<section class="card stack-s"><h3>Publish and notify</h3><p class="muted small">"' + esc(e.name) + '" is not published yet (' + esc(e.statusLabel) + '). Publishing shows it to its ' + esc(n) + ' enrolled player' + (n === 1 ? '' : 's') + ' under My Events and sends each of them one WhatsApp message (when WhatsApp is switched on; players who turned it off and test players are skipped). Only an admin publishes.</p>' +
+      (e.status === 'PENDING_APPROVAL' && !isAdmin() ? '<div class="banner">Waiting for an admin to approve and publish.</div>' : '') +
+      '<div class="row wrap">' + act + open + '</div></section>';
+  }
+
   function pickerHtml(x, p) {
     var k = ev.pick, res = k.results;
     return '<div class="stack-s ev-picker"><form class="row" data-form="evPickSearch" data-id="' + esc(x.id) + '"><input class="input grow" type="search" name="q" value="' + esc(k.q || '') + '" placeholder="Search accounts by name or username" aria-label="Search accounts for ' + esc(p.name) + '" autofocus><button class="btn ghost" type="submit">Search</button><button class="btn ghost" type="button" data-act="ev-pick-close">Cancel</button></form>' +
@@ -610,7 +628,7 @@
       (counts.UNRESOLVED ? '<div class="banner warn">' + esc(counts.UNRESOLVED) + ' name' + (counts.UNRESOLVED === 1 ? '' : 's') + ' from the document match no account yet. See Players.</div>' : '') +
       (actions ? '<section class="card row wrap">' + actions + (e.status === 'PENDING_APPROVAL' && !isAdmin() ? '<span class="muted small">Waiting for an admin to approve and publish.</span>' : '') + '</section>' : '') +
       '<section class="card stack-s">' + kv.map(function (x) { return UI.kv(x[0], x[1]); }).join('') + '</section>' +
-      texts.map(function (x) { return '<section class="card stack-s"><h3>' + esc(x[0]) + '</h3><p class="pre-wrap">' + esc(x[1]) + '</p></section>'; }).join('');
+      announcementsCard(d) + texts.map(function (x) { return '<section class="card stack-s"><h3>' + esc(x[0]) + '</h3><p class="pre-wrap">' + esc(x[1]) + '</p></section>'; }).join('');
   }
   function playersTab(d) {
     if (!d.players.length) return UI.empty('No players yet', 'Players are added when an event is created from a document. Adding players by hand comes with event editing.');
@@ -629,7 +647,7 @@
     return (can.edit ? (ev.meta ? eventForm(e, ev.meta, 'evUpdate') : loading()) : '<div class="banner">A ' + esc(e.statusLabel.toLowerCase()) + ' event is read-only.</div>') + staff + del;
   }
   var ACTION_LABEL = { EVENT_CREATED: 'Event created', EVENT_UPDATED: 'Event edited', EVENT_SUBMITTED: 'Sent for approval', EVENT_RETURNED: 'Sent back to draft', EVENT_PUBLISHED: 'Published', EVENT_STARTED: 'Marked as active', EVENT_COMPLETED: 'Marked as completed', EVENT_CANCELLED: 'Cancelled', STAFF_CHANGED: 'Managers changed',
-    EVENT_REIMPORT_APPLIED: 'Revised document applied', AI_QUESTION: 'AI Assistant question', IMPORT_ANALYZED: 'Document analysed', PLAYERS_ENROLLED: 'Players enrolled', EVENT_DELETED: 'Event deleted' };
+    EVENT_REIMPORT_APPLIED: 'Revised document applied', AI_QUESTION: 'AI Assistant question', IMPORT_ANALYZED: 'Document analysed', PLAYERS_ENROLLED: 'Players enrolled', EVENT_DELETED: 'Event deleted', ANNOUNCEMENT_POSTED: 'Announcement posted' };
   function activityTab(d) {
     if (!d.activity.length) return UI.empty('No activity yet', '');
     return '<section class="card flat">' + d.activity.map(function (a) {
@@ -687,6 +705,33 @@
     });
   };
   A['ev-mon-refresh'] = function (el) { loadMonitor(el.dataset.id, true); };
+  // ---- v26bz: announcements (players see them under My Events; a published event also sends them by WhatsApp)
+  function announcementsCard(d) {
+    var e = d.event, can = d.can || {};
+    var groups = []; d.players.forEach(function (p) { if (p.group && groups.indexOf(p.group) < 0) groups.push(p.group); });
+    var form = can.edit ? '<form class="stack-s" data-form="evAnnounce" data-id="' + esc(e.id) + '">' + field('Title', input('title', '', 'text', ' maxlength="120" required')) + field('Message', area('body', '', 3, 2000)) +
+      (groups.length > 1 ? '<div class="row wrap"><span class="muted small">For:</span>' + groups.map(function (g) { return '<label class="choice"><input type="checkbox" name="audience" value="' + esc(g) + '"><span>' + esc(g) + '</span></label>'; }).join('') + '<span class="muted small">(none ticked = everyone)</span></div>' : '') +
+      '<div class="row wrap"><button class="btn small" type="submit">Post announcement</button><span class="muted small">' + (['PUBLISHED', 'ACTIVE'].indexOf(e.status) >= 0 && !e.isTest ? 'The players it is for also get it on WhatsApp.' : 'Players see it once the event is published. No message is sent now.') + '</span></div></form>' : '';
+    var list = d.updates.length ? d.updates.map(function (u) { return '<div class="ev-issue"><span class="grow"><b>' + esc(u.title) + '</b>' + (u.body ? '<br><span class="pre-wrap">' + esc(u.body) + '</span>' : '') + '<br><span class="muted small">' + esc(when(u.at)) + '</span></span></div>'; }).join('') : '<p class="muted small">No announcements yet.</p>';
+    return '<section class="card stack-s"><h3>Announcements</h3>' + list + form + '</section>';
+  }
+  F.evAnnounce = function (form, data) {
+    var id = form.dataset.id, aud = Array.prototype.map.call(form.querySelectorAll('input[name=audience]:checked'), function (x) { return x.value; });
+    return call('events/announce', { id: id, title: data.title, body: data.body, audience: aud }).then(function (r) {
+      if (!r || !r.ok) return showErrors(r || {});
+      UI.toast(r.notified && r.notified.queued ? 'Posted. ' + r.notified.queued + ' player' + (r.notified.queued === 1 ? '' : 's') + ' messaged.' : 'Posted.'); dropCache(id); loadOne(id, true);
+    });
+  };
+  // ---- v26bz: the setup check after a deploy (admins)
+  function healthCard() {
+    var h = ev.health;
+    var body = !h ? '<button class="btn ghost small" data-act="ev-health">Run the setup check</button>' : h.busy ? loading() : h.error ? errorBox(h.error) :
+      h.checks.map(function (c) { return '<div class="ev-issue">' + UI.pill(c.ok ? 'OK' : 'To do', c.ok ? 'ok' : /^WhatsApp/.test(c.name) ? 'warn' : 'bad') + ' <b>' + esc(c.name) + '</b>' + (c.detail ? ' <span class="muted">' + esc(c.detail) + '</span>' : '') + '</div>'; }).join('') +
+        '<div class="row wrap"><button class="btn ghost small" data-act="ev-health">Check again</button><span class="muted small">' + (h.ready ? 'Events are ready.' : 'Finish the items marked To do.') + '</span></div>';
+    return '<section class="card stack-s"><h3>Setup check</h3><p class="muted small">After a deploy: are the Events tables, the SQL functions, the AI key and WhatsApp in place?</p>' + body + '</section>';
+  }
+  A['ev-health'] = function () { ev.health = { busy: true }; rerender(); call('events/health').then(function (r) { ev.health = r && r.ok ? r : { error: (r && r.error) || 'The check failed.' }; rerender(); }); };
+
   function eventPage(id) {
     var d = loadOne(id);
     if (!d) return loading();
@@ -710,7 +755,7 @@
       '<section class="card stack-s">' + r.organizers.map(function (o) {
         return '<label class="row"><span class="switch"><input type="checkbox" data-change="ev-access" data-id="' + esc(o.playerId) + '"' + (o.enabled ? ' checked' : '') + ' aria-label="' + esc(o.name) + ' may use Events"><i></i></span><span>' + esc(o.name) + '</span></label>';
       }).join('') + '</section>';
-    return '<div class="stack"><a class="muted small" href="' + BASE + '">← Events</a><h1>Organizer access</h1><p class="muted">Switched on: the organizer can create events and manage the events they organize. Admins always have full access.</p>' + body + '</div>';
+    return '<div class="stack"><a class="muted small" href="' + BASE + '">← Events</a><h1>Organizer access</h1><p class="muted">Switched on: the organizer can create events and manage the events they organize. Admins always have full access.</p>' + body + healthCard() + '</div>';
   }
 
   // ------------------------------------------------------------ route
@@ -815,7 +860,7 @@
         : UI.empty('No events yet', 'Events you are enrolled in appear here once they are published.')) + '</div>';
   };
 
-  UI.eventsReset = function () { ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {}, pick: null, acks: {}, ask: {}, dec: {}, chg: {}, mon: {} }; };
+  UI.eventsReset = function () { ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {}, pick: null, acks: {}, ask: {}, dec: {}, chg: {}, mon: {}, health: null }; };
 
   // ------------------------------------------------------------ handlers
   F.evSearch = function (form, d) { UI.go(BASE + '?' + (d.s && d.s !== 'all' ? 's=' + encodeURIComponent(d.s) + '&' : '') + 'q=' + encodeURIComponent(d.q || '')); };
@@ -909,12 +954,12 @@
   A['ev-status'] = function (el) {
     var id = el.dataset.id, change = el.dataset.change, reason = '';
     if (change === 'cancel') { reason = window.prompt('Why is the event cancelled? Players will see this.'); if (!reason) return; }
-    else if (change === 'publish' && !window.confirm('Publish this event? Enrolled players will be able to see it.')) return;
+    else if (change === 'publish' && !window.confirm('Publish this event? Enrolled players will see it and get one WhatsApp message each (when WhatsApp is on).')) return;
     el.disabled = true;
     call('events/status', { id: id, change: change, reason: reason }).then(function (r) {
       el.disabled = false;
       if (!r || !r.ok) return showErrors(r || {});
-      UI.toast('Event is now ' + r.event.statusLabel.toLowerCase() + '.'); dropCache(id); loadOne(id, true); rerender();
+      UI.toast('Event is now ' + r.event.statusLabel.toLowerCase() + '.' + (r.notified && r.notified.queued ? ' ' + r.notified.queued + ' player' + (r.notified.queued === 1 ? '' : 's') + ' messaged.' : '')); dropCache(id); loadOne(id, true); rerender();
     });
   };
   A['ev-delete'] = function (el) {

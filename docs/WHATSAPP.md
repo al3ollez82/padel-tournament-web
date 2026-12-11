@@ -49,6 +49,7 @@ reminder times), `WHATSAPP_DEFAULT_COUNTRY` (default `971`, for local numbers li
 | `sendAttendanceConfirmation` | a league day opens (asks to confirm), and when a player's Yes / No is saved | that player |
 | `sendResultsNotification` | a match is finished with a score, or its score is corrected | the players of both sides |
 | `sendWinnerNotification` | a draw gets its champion (Main or Plate); a league closes with its podium | the winners / medallists |
+| `sendEventUpdate` (26bz, switch "Events") | an Events event is published; a revised document is applied to a published or active event; an announcement is posted on one | each enrolled player once at publishing; each affected player once per applied document (their own changes only); the players an announcement is for. A test, draft or pending event never sends. |
 
 Never messaged: test tournaments, test players, guest names, players who switched WhatsApp off in their Profile, and
 numbers that are not valid international numbers (those are logged as **Skipped** with the reason). The same event is
