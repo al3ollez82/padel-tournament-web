@@ -5,6 +5,7 @@
  *   #/coach/events/import/<id>          v26bs: one AI import, the extracted event, what is missing, what was dropped as not in the document
  *   #/coach/events/import/<id>?step=players   v26bt: match the names with player accounts (Matched / Possible Match / Not Found / Duplicate Reference)
  *   #/coach/events/import/<id>?step=structure v26bu: groups, rankings, teams, squads, matches, times and courts as the app will store them
+ *   #/coach/events/import/<id>?step=validate  v26bv: overview, validation report, corrections by hand, warnings ticked, approval of the preview
  *   #/coach/events/<id>?tab=...         the event dashboard (tabs follow the event's format)
  *   #/coach/events/access               admins: which organizers may use Events
  * Every call goes to the Supabase server (supabase/functions/api/events), which checks the role again. Nothing is decided here.
@@ -13,7 +14,7 @@
   'use strict';
   var UI = window.PadelUI, E = UI.E, S = UI.S, esc = UI.esc, V = UI.views, A = UI.acts, F = UI.forms, C = UI.changes;
   var BASE = '#/coach/events';
-  var ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {} };
+  var ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {}, acks: {} };
   var MAX_CHARS = 60000, MAX_BYTES = 200 * 1024;      // the server checks the same (events/importer.js)
 
   function isAdmin() { return S.role && S.role() === 'admin'; }
@@ -137,7 +138,7 @@
 
   // ------------------------------------------------------------ v26bs: the AI importer (steps 1 to 3)
   var STEPS = ['Upload or paste', 'AI analysis', 'Review event information', 'Match players', 'Groups, teams and matches', 'Validate and approve', 'Create and enrol', 'Publish and notify'];
-  var LIVE_STEPS = 5;      // the steps this update can do; the others arrive with their phase
+  var LIVE_STEPS = 6;      // the steps this update can do; the others arrive with their phase
   function stepper(at) {
     return '<ol class="ev-steps" aria-label="Import steps">' + STEPS.map(function (x, i) {
       var n = i + 1, cls = n < at ? 'done' : n === at ? 'now' : n > LIVE_STEPS ? 'later' : '';
@@ -171,7 +172,7 @@
     return '<section class="card flat"><h3 class="pad-s">Recent AI imports</h3>' + r.imports.slice(0, 10).map(function (x) {
       var c = x.counts || {};
       return '<a class="pick" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id)) + '"><span class="grow"><b>' + esc(x.name || x.fileName || 'Pasted text') + '</b><br><span class="muted small">' + esc(when(x.createdAt)) +
-        (x.createdByName && isAdmin() ? ' · ' + esc(x.createdByName) : '') + (x.status === 'FAILED' ? ' · ' + esc(x.error) : ' · ' + esc(c.players || 0) + ' player' + (c.players === 1 ? '' : 's') + ', ' + esc(c.matches || 0) + ' match' + (c.matches === 1 ? '' : 'es')) + '</span></span>' + UI.pill(IMP_LABEL[x.status] || x.status, IMP_CLS[x.status] || '') + '</a>';
+        (x.createdByName && isAdmin() ? ' · ' + esc(x.createdByName) : '') + (x.status === 'FAILED' ? ' · ' + esc(x.error) : ' · ' + esc(c.players || 0) + ' player' + (c.players === 1 ? '' : 's') + ', ' + esc(c.matches || 0) + ' match' + (c.matches === 1 ? '' : 'es')) + '</span></span>' + (x.status === 'READY' && x.approved ? UI.pill('Approved', 'ok') + ' ' : '') + UI.pill(IMP_LABEL[x.status] || x.status, IMP_CLS[x.status] || '') + '</a>';
     }).join('') + '</section>';
   }
   function loadImport(id, force) {
@@ -229,6 +230,7 @@
       (courts.length ? section('Courts named', courts.length, list(courts, function (k) { return esc(k.name); })) : '');
     if (UI.route.query.step === 'players') return '<div class="stack">' + back + head + stepper(4) + playersStep(x, r) + '</div>';
     if (UI.route.query.step === 'structure') return '<div class="stack">' + back + head + stepper(5) + structureStep(x) + '</div>';
+    if (UI.route.query.step === 'validate') return '<div class="stack">' + back + head + stepper(6) + validateStep(x) + '</div>';
     var ms = x.matching || {}, mc = ms.counts || {};
     var actions = x.status === 'READY' ? '<section class="card row wrap"><a class="btn" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=players') + '">Next: match players' + (ms.total ? ' (' + esc(ms.total) + ')' : '') + '</a><button class="btn ghost danger" data-act="ev-imp-discard" data-id="' + esc(x.id) + '">Discard import</button>' +
       '<span class="muted small">' + (ms.total ? esc(mc.MATCHED || 0) + ' matched, ' + esc(ms.needsYou || 0) + ' to confirm, ' + esc(mc.NOT_FOUND || 0) + ' not found. ' : '') + 'Groups, teams, matches and approval arrive in the next updates. This import is kept until then.</span></section>' : '';
@@ -282,12 +284,24 @@
     call('events/import/structure', { importId: id }).then(function (r) { ev.loading['s' + id] = false; ev.str[id] = r && r.ok ? r : { error: (r && r.error) || 'Could not build the structure.' }; rerender(); });
     return ev.str[id];
   }
+  // the plan's names, teams, sides and groups as HTML (steps 5 and 6)
+  function planView(x, pl) {
+    var refs = {}; ((x.draft && x.draft.people) || []).forEach(function (p) { refs[p.id] = p; });
+    var personHtml = function (refId) { var p = refs[refId]; if (!p) return '<i class="muted">?</i>'; return p.playerId && (p.status === 'MATCHED' || p.status === 'DUPLICATE') ? esc(p.name) : '<span class="ev-bad" title="No account yet">' + esc(p.name) + '</span>'; };
+    var teamByKey = {}; pl.teams.forEach(function (tm) { teamByKey[tm.key] = tm; });
+    var teamHtml = function (tm) { return tm ? (tm.name ? '<b>' + esc(tm.name) + '</b> ' : '') + tm.refIds.map(personHtml).join(' & ') : ''; };
+    var sideHtml = function (sd) { return sd.team ? teamHtml(teamByKey[sd.team.key] || sd.team) : sd.refs.map(personHtml).join(' & '); };
+    var groupsHtml = function (open) { return pl.groups.length ? section('Groups and rankings', pl.groups.length, '<div class="grid ev-grid">' + pl.groups.map(function (g) {
+      return '<div class="card flat stack-s"><h4>' + esc(g.name) + '</h4>' + (g.entries.length ? '<ol class="ev-list">' + g.entries.map(function (e) { return '<li>' + (e.teamKey ? teamHtml(teamByKey[e.teamKey]) : personHtml(e.refId)) + (e.ranking ? ' <span class="badge">#' + esc(e.ranking) + '</span>' : '') + '</li>'; }).join('') + '</ol>' : '<p class="muted small">Nobody in this group.</p>') + '</div>';
+    }).join('') + '</div>', open) : ''; };
+    return { personHtml: personHtml, teamHtml: teamHtml, sideHtml: sideHtml, groupsHtml: groupsHtml };
+  }
   function structureStep(x) {
     var r = loadStructure(x.id);
     if (!r) return loading();
     if (r.error) return errorBox(r.error);
     var pl = r.plan, ro = r.status !== 'READY', t = pl.tournament, c = pl.counts, how = r.courtHow || {};
-    var nav = '<section class="card row wrap"><a class="btn ghost" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=players') + '">← Match players</a><button class="btn" disabled title="Arrives in the next update">Next: validate and approve</button>' +
+    var nav = '<section class="card row wrap"><a class="btn ghost" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=players') + '">← Match players</a><a class="btn" href="' + esc(BASE + '/import/' + encodeURIComponent(x.id) + '?step=validate') + '">Next: validate and approve</a>' +
       '<span class="muted small">Only what the document states is arranged here; nothing is added. Nothing is saved until you approve and create the event.</span></section>';
     var top = '<section class="card stack-s"><h3>Event structure</h3><p class="muted small">How the app will store this event. An event with matches is backed by a normal tournament that stays hidden from players until the event is published.</p>' +
       UI.kv('Kind', esc(pl.kindLabel)) + (t ? UI.kv('Tournament', esc(t.type === 'AMERICANO' ? 'Americano' : 'Group Stage') + ' · ' + esc(t.date ? day(t.date) : 'no date') + (t.multiDate ? ' · matches on several dates' : '') + (t.location ? ' · ' + esc(t.location) : '')) + UI.kv('Entries', esc(t.capacity) + ' ' + (t.enrollmentType === 'TEAM' ? 'teams' : 'players')) : UI.kv('Tournament', 'None: the document lists no groups or matches')) +
@@ -300,14 +314,7 @@
         r.courts.map(function (o) { return '<option value="' + esc(o.id) + '"' + (o.id === k.courtId ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('') + '</select>';
       return '<tr>' + td(k.name) + '<td>' + sel + '</td><td class="muted small">' + esc(how[k.how] || k.how) + '</td></tr>';
     })) + '</section>' : '';
-    var refs = {}; ((x.draft && x.draft.people) || []).forEach(function (p) { refs[p.id] = p; });
-    var personHtml = function (refId) { var p = refs[refId]; if (!p) return '<i class="muted">?</i>'; return p.playerId && (p.status === 'MATCHED' || p.status === 'DUPLICATE') ? esc(p.name) : '<span class="ev-bad" title="No account yet">' + esc(p.name) + '</span>'; };
-    var teamByKey = {}; pl.teams.forEach(function (tm) { teamByKey[tm.key] = tm; });
-    var teamHtml = function (tm) { return tm ? (tm.name ? '<b>' + esc(tm.name) + '</b> ' : '') + tm.refIds.map(personHtml).join(' & ') : ''; };
-    var sideHtml = function (sd) { return sd.team ? teamHtml(teamByKey[sd.team.key] || sd.team) : sd.refs.map(personHtml).join(' & '); };
-    var groups = pl.groups.length ? section('Groups and rankings', pl.groups.length, '<div class="grid ev-grid">' + pl.groups.map(function (g) {
-      return '<div class="card flat stack-s"><h4>' + esc(g.name) + '</h4>' + (g.entries.length ? '<ol class="ev-list">' + g.entries.map(function (e) { return '<li>' + (e.teamKey ? teamHtml(teamByKey[e.teamKey]) : personHtml(e.refId)) + (e.ranking ? ' <span class="badge">#' + esc(e.ranking) + '</span>' : '') + '</li>'; }).join('') + '</ol>' : '<p class="muted small">Nobody in this group.</p>') + '</div>';
-    }).join('') + '</div>', true) : '';
+    var pv = planView(x, pl), personHtml = pv.personHtml, teamHtml = pv.teamHtml, sideHtml = pv.sideHtml, groups = pv.groupsHtml(true);
     var teams = pl.teams.length ? section('Teams', pl.teams.length, table(['Team', 'Players', 'Group', 'From'], pl.teams.map(function (tm) { return '<tr>' + td(tm.name || '—') + '<td>' + tm.refIds.map(personHtml).join(' & ') + '</td>' + td(tm.group) + td(tm.source === 'document' ? 'named in the document' : 'a pair in the matches') + '</tr>'; }))) : '';
     var squads = pl.squads.length ? section('Squads', pl.squads.length, table(['Squad', 'Captain', 'Players'], pl.squads.map(function (q) { return '<tr>' + td(q.name) + '<td>' + (q.captainRef ? personHtml(q.captainRef) : '') + '</td><td>' + q.refIds.map(personHtml).join(', ') + '</td></tr>'; }))) : '';
     var cname = {}; r.courts.forEach(function (o) { cname[o.id] = o.name; });
@@ -324,7 +331,138 @@
     call('events/import/court', { importId: id, draftHash: st.draftHash, name: el.dataset.name, courtId: el.value }).then(function (r) {
       el.disabled = false;
       if (!r || !r.ok) { if (r && r.conflict) { loadImport(id, true); loadStructure(id, true); } return showErrors(r || {}); }
-      st.plan = r.plan; st.draftHash = r.draftHash; cur.draftHash = r.draftHash; UI.toast('Court saved.'); rerender();
+      st.plan = r.plan; st.draftHash = r.draftHash; cur.draftHash = r.draftHash; if (ev.val) delete ev.val[id]; UI.toast('Court saved.'); rerender();
+    });
+  };
+
+  // ------------------------------------------------------------ v26bv: step 6, validate, correct and approve
+  function loadValidation(id, force) {
+    ev.val = ev.val || {};
+    if ((ev.val[id] && !force) || ev.loading['v' + id]) return ev.val[id];
+    ev.loading['v' + id] = true;
+    call('events/import/validate', { importId: id }).then(function (r) { ev.loading['v' + id] = false; ev.val[id] = r && r.ok ? r : { error: (r && r.error) || 'Could not check the import.' }; rerender(); });
+    return ev.val[id];
+  }
+  function afterValidation(id, r) {
+    if (!r || !r.ok) { if (r && r.conflict) { loadImport(id, true); loadValidation(id, true); } showErrors(r || {}); return false; }
+    ev.val[id] = r; if (ev.str) delete ev.str[id];
+    var cur = ev.imp[id] && ev.imp[id].import; if (cur) { cur.draftHash = r.draftHash; cur.draft = Object.assign({}, cur.draft || {}, { event: r.event }); }
+    ev.imports = null; rerender(); return true;
+  }
+  var LEVELS = { error: ['To fix', 'bad'], warning: ['Check', 'warn'], info: ['Note', ''] };
+  var EV_FORM = [['name', 'text'], ['format', 'enum'], ['category', 'enum'], ['eventDate', 'date'], ['endDate', 'date'], ['startTime', 'time'], ['endTime', 'time'], ['venue', 'text'],
+    ['playersCount', 'num'], ['maxPlayers', 'num'], ['groupsCount', 'num'], ['teamsCount', 'num'], ['maxTeams', 'num'], ['courtsCount', 'num'], ['matchMinutes', 'num'], ['registrationDeadline', 'text'],
+    ['description', 'long'], ['matchFormat', 'long'], ['scoringRules', 'long'], ['rankingSystem', 'long'], ['rules', 'long'], ['specialInstructions', 'long'], ['notes', 'long']];
+  function eventFixForm(x, r, ro) {
+    var e = r.event || {}, lab = r.fieldLabels || {}, meta = ev.meta || {};
+    var opts = function (list, cur) { return '<option value="">Not set</option>' + UI.options((list || []).map(function (o) { return [o.key, o.label]; }), cur || ''); };
+    var fields = EV_FORM.map(function (f) {
+      var k = f[0], v = e[k] == null ? '' : e[k], name = (lab[k] || k) + (r.edited && r.edited[k] ? ' (corrected)' : ''), h;
+      if (f[1] === 'enum') h = '<select class="input" name="' + k + '">' + opts(k === 'format' ? meta.formats : meta.categories, v) + '</select>';
+      else if (f[1] === 'long') return field(name, area(k, v, 2, 8000), true);
+      else h = input(k, v, f[1] === 'num' ? 'number' : f[1] === 'date' ? 'date' : f[1] === 'time' ? 'time' : 'text', f[1] === 'num' ? ' min="0" step="1"' : '');
+      return field(name, h, false, k === 'matchMinutes' ? 'Used for the clash checks (60 when not set).' : k === 'registrationDeadline' ? 'YYYY-MM-DD, or YYYY-MM-DDTHH:MM' : '');
+    }).join('');
+    return '<details class="card ev-section"' + (ev.fixOpen === x.id ? ' open' : '') + '><summary><b>Correct the event information</b></summary>' +
+      '<p class="muted small">Your corrections are kept with the import and logged. The document itself is never changed.</p>' +
+      '<form class="form-grid" data-form="evFixEvent" data-id="' + esc(x.id) + '">' + fields + (ro ? '' : '<div class="row full"><button class="btn" type="submit">Save corrections</button></div>') + '</form></details>';
+  }
+  function matchEditRow(x, r, m) {
+    var pl = r.plan, names = [], seen = {};
+    pl.courts.map(function (c) { return c.name; }).concat(r.courts.map(function (c) { return c.name; })).forEach(function (n) { var k = n.toLowerCase(); if (!seen[k]) { seen[k] = 1; names.push(n); } });
+    var court = '<select class="input" name="court"><option value="">No court</option>' + names.map(function (n) { return '<option' + (n.toLowerCase() === String(m.court || '').toLowerCase() ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>';
+    var group = '<select class="input" name="group"><option value="">No group</option>' + pl.groups.map(function (g) { return '<option' + (g.name === m.group ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '</select>';
+    return '<tr><td colspan="8"><form class="form-grid" data-form="evFixMatch" data-id="' + esc(x.id) + '" data-index="' + esc(m.index) + '">' +
+      field('Match number', input('number', m.number)) + field('Group', group) + field('Date', input('date', m.date, 'date')) + field('Start', input('start', m.time, 'time')) + field('End', input('end', m.endTime, 'time')) + field('Court', court) +
+      '<div class="row wrap full"><button class="btn small" type="submit">Save match</button><button class="btn small ghost danger" type="button" data-act="ev-mt-remove" data-id="' + esc(x.id) + '" data-index="' + esc(m.index) + '">Remove this match</button><button class="btn small ghost" type="button" data-act="ev-mt-close">Cancel</button></div></form></td></tr>';
+  }
+  function validateStep(x) {
+    var r = loadValidation(x.id);
+    if (!r) return loading();
+    if (r.error) return errorBox(r.error);
+    var v = r.validation, o = v.overview, pl = r.plan, ro = r.status !== 'READY', ap = r.approval;
+    var acks = ev.acks[x.id] = ev.acks[x.id] || {};
+    if (ap && ap.current && !acks._seeded) { (ap.warnings || []).forEach(function (k) { acks[k] = true; }); acks._seeded = true; }
+    var pv = planView(x, pl), cname = {}; r.courts.forEach(function (c) { cname[c.id] = c.name; });
+    var base = BASE + '/import/' + encodeURIComponent(x.id);
+
+    var overview = '<section class="card stack-s"><h3>Event overview</h3>' +
+      UI.kv('Event', esc(o.name || '—')) + UI.kv('Date and location', esc(o.eventDate ? day(o.eventDate) : 'No date') + (o.endDate && o.endDate !== o.eventDate ? ' to ' + esc(day(o.endDate)) : '') + (o.startTime ? ' · ' + esc(E.timeLabel(o.startTime)) + (o.endTime ? '–' + esc(E.timeLabel(o.endTime)) : '') : '') + ' · ' + esc(o.venue || 'no location')) +
+      UI.kv('Category and format', esc(o.categoryLabel || 'Category not set') + ' · ' + esc(o.formatLabel || 'Format not set') + ' · ' + esc(o.kindLabel)) +
+      '<div class="row wrap ev-counts">' + [['Players', o.players], ['Enrolled', o.enrolled], ['Unresolved', o.unresolved], ['Groups', o.groups], ['Teams', o.teams], ['Matches', o.matches], ['Courts', o.courts]].map(function (k) { return '<div><b>' + esc(k[1]) + '</b><span class="muted small">' + esc(k[0]) + '</span></div>'; }).join('') + '</div></section>';
+
+    var chips = '<div class="row wrap ev-checks">' + v.byCheck.map(function (c) { return '<span class="pill ' + (c.error ? 'bad' : c.warning ? 'warn' : 'ok') + '">' + esc(c.label) + (c.error ? ' · ' + esc(c.error) + ' to fix' : '') + (c.warning ? ' · ' + esc(c.warning) + ' to check' : '') + (c.error || c.warning ? '' : ' ✓') + '</span>'; }).join('') + '</div>';
+    var fixLink = function (f) {
+      if (!f || ro) return '';
+      if (f.kind === 'players') return ' <a class="small" href="' + esc(base + '?step=players') + '">Match players</a>';
+      if (f.kind === 'courts') return ' <a class="small" href="' + esc(base + '?step=structure') + '">Pick the court</a>';
+      if (f.kind === 'match') return ' <button class="btn small ghost" data-act="ev-mt-edit" data-id="' + esc(x.id) + '" data-index="' + esc(f.index) + '">Correct the match</button>';
+      if (f.kind === 'event') return ' <button class="btn small ghost" data-act="ev-fix-open" data-id="' + esc(x.id) + '">Correct</button>';
+      return '';
+    };
+    var issueHtml = function (i) {
+      var lv = LEVELS[i.level];
+      var tick = i.level === 'warning' ? '<label class="choice ev-ack"><input type="checkbox" data-change="ev-ack" data-id="' + esc(x.id) + '" data-key="' + esc(i.key) + '"' + (acks[i.key] ? ' checked' : '') + (ro ? ' disabled' : '') + '><span>Checked</span></label>' : '';
+      return '<li class="ev-issue">' + UI.pill(lv[0], lv[1]) + ' <b' + (i.level === 'error' ? ' class="ev-bad"' : '') + '>' + esc(i.item) + '</b> <span' + (i.level === 'info' ? ' class="muted"' : '') + '>' + esc(i.message) + '</span>' + fixLink(i.fix) + tick + '</li>';
+    };
+    var report = '<section class="card stack-s"><h3>Validation report</h3>' +
+      '<p class="muted small">' + (v.counts.error ? esc(v.counts.error) + ' to fix (these block approval), ' : 'Nothing blocks approval. ') + esc(v.counts.warning) + ' to check, ' + esc(v.counts.info) + ' note' + (v.counts.info === 1 ? '' : 's') + '. ' +
+      (v.minutesKnown ? 'Clashes use ' + esc(v.minutes) + '-minute matches.' : 'The match length is not set, so clashes assume ' + esc(v.minutes) + ' minutes unless a match has an end time.') + '</p>' + chips +
+      (v.issues.length ? v.byCheck.filter(function (c) { return v.issues.some(function (i) { return i.check === c.check; }); }).map(function (c) {
+        return '<h4>' + esc(c.label) + '</h4><ul class="ev-list">' + v.issues.filter(function (i) { return i.check === c.check; }).map(issueHtml).join('') + '</ul>';
+      }).join('') : '<div class="banner ok">No problems found.</div>') + '</section>';
+
+    var editing = ev.mtEdit && ev.mtEdit.id === x.id ? ev.mtEdit.index : -1;
+    var schedule = pl.matches.length ? section('Match schedule', pl.matches.length, table(['Match', 'Group', 'Team 1', 'Team 2', 'Court', 'Date', 'Time', ''], pl.matches.map(function (m) {
+      var row = '<tr' + (m.edited ? ' class="ev-edited"' : '') + '>' + td(m.number || m.label.replace(/^Match /, '')) + td(m.group) + '<td>' + pv.sideHtml(m.home) + '</td><td>' + pv.sideHtml(m.away) + '</td>' +
+        '<td>' + (m.courtId ? esc(cname[m.courtId] || m.court) : m.court ? '<span class="ev-bad">' + esc(m.court) + '</span>' : '<span class="muted">—</span>') + '</td>' + td(m.date ? day(m.date) : '—') +
+        td(m.time ? E.timeLabel(m.time) + (m.endTime ? '–' + E.timeLabel(m.endTime) : '') : '—') + '<td>' + (ro ? '' : '<button class="btn small ghost" data-act="ev-mt-edit" data-id="' + esc(x.id) + '" data-index="' + esc(m.index) + '">Edit</button>') + (m.edited ? ' <span class="muted small">corrected</span>' : '') + '</td></tr>';
+      return row + (m.index === editing ? matchEditRow(x, r, m) : '');
+    })) + ((pl.removed || []).length ? '<h4>Removed by you</h4><ul class="ev-list">' + pl.removed.map(function (m) {
+      return '<li><s>' + esc(m.label) + ': ' + esc(m.side1.join(' & ')) + ' v ' + esc(m.side2.join(' & ')) + '</s>' + (ro ? '' : ' <button class="btn small ghost" data-act="ev-mt-restore" data-id="' + esc(x.id) + '" data-index="' + esc(m.index) + '">Put back</button>') + '</li>';
+    }).join('') + '</ul>' : ''), true) : '';
+
+    var unticked = v.issues.filter(function (i) { return i.level === 'warning' && !acks[i.key]; }).length;
+    var approve;
+    if (ro) approve = '<div class="banner">This import is ' + esc(String(r.status).toLowerCase()) + '.</div>';
+    else if (ap && ap.current) approve = '<section class="card stack-s"><div class="banner ok">Approved by ' + esc(ap.byName || 'you') + ' on ' + esc(when(ap.at)) + (ap.warnings && ap.warnings.length ? ', with ' + esc(ap.warnings.length) + ' warning' + (ap.warnings.length === 1 ? '' : 's') + ' checked' : '') + '.</div>' +
+      '<div class="row wrap"><button class="btn" disabled title="Arrives in the next update">Next: create the event and enrol players</button><span class="muted small">Any change to the import from now on cancels this approval.</span></div></section>';
+    else approve = '<section class="card stack-s"><h3>Approve the preview</h3>' + (ap && !ap.current ? '<div class="banner warn">Approved earlier by ' + esc(ap.byName || 'someone') + ', but the import has changed since. Check it and approve again.</div>' : '') +
+      '<p class="muted small">Approving confirms that this preview is what the event should be. ' + (isAdmin() ? '' : 'An admin still publishes the event. ') + 'Creating the event and enrolling the matched players is the next step.</p>' +
+      '<div class="row wrap"><button class="btn" data-act="ev-approve" data-id="' + esc(x.id) + '"' + (v.counts.error || unticked ? ' disabled' : '') + '>Approve this preview</button><span class="muted small">' +
+      (v.counts.error ? 'Fix the ' + esc(v.counts.error) + ' problem' + (v.counts.error === 1 ? '' : 's') + ' marked "To fix" first.' : unticked ? 'Tick each warning as checked first (' + esc(unticked) + ' left).' : 'Ready to approve.') + '</span></div></section>';
+
+    var nav = '<section class="card row wrap"><a class="btn ghost" href="' + esc(base + '?step=structure') + '">← Groups, teams and matches</a><span class="muted small">Nothing is created until the next step.</span></section>';
+    return overview + report + eventFixForm(x, r, ro) + schedule + pv.groupsHtml(false) + approve + nav;
+  }
+  C['ev-ack'] = function (el) { var a = ev.acks[el.dataset.id] = ev.acks[el.dataset.id] || {}; a[el.dataset.key] = el.checked; rerender(); };
+  A['ev-fix-open'] = function (el) { ev.fixOpen = el.dataset.id; rerender(); };
+  A['ev-mt-edit'] = function (el) { ev.mtEdit = { id: el.dataset.id, index: Number(el.dataset.index) }; rerender(); };
+  A['ev-mt-close'] = function () { ev.mtEdit = null; rerender(); };
+  function editImport(id, args, done) {
+    var st = ev.val && ev.val[id]; if (!st) return;
+    return call('events/import/edit', Object.assign({ importId: id, draftHash: st.draftHash }, args)).then(function (r) { if (afterValidation(id, r)) { if (done) done(); UI.toast('Correction saved.'); } });
+  }
+  F.evFixEvent = function (form, d) {
+    var f = {};
+    EV_FORM.forEach(function (x) { var k = x[0]; if (!(k in d)) return; if (x[1] === 'enum' && !d[k]) return; f[k] = x[1] === 'num' ? (d[k] === '' ? '' : Number(d[k])) : d[k]; });
+    return editImport(form.dataset.id, { event: f }, function () { ev.fixOpen = form.dataset.id; });
+  };
+  F.evFixMatch = function (form, d) {
+    return editImport(form.dataset.id, { match: { index: Number(form.dataset.index), number: d.number || '', group: d.group || '', date: d.date || '', start: d.start || '', end: d.end || '', court: d.court || '' } }, function () { ev.mtEdit = null; });
+  };
+  A['ev-mt-remove'] = function (el) {
+    if (!window.confirm('Remove this match from the import? You can put it back.')) return;
+    editImport(el.dataset.id, { match: { index: Number(el.dataset.index), remove: true } }, function () { ev.mtEdit = null; });
+  };
+  A['ev-mt-restore'] = function (el) { editImport(el.dataset.id, { match: { index: Number(el.dataset.index), restore: true } }); };
+  A['ev-approve'] = function (el) {
+    var id = el.dataset.id, st = ev.val && ev.val[id]; if (!st) return;
+    var acks = ev.acks[id] || {};
+    el.disabled = true;
+    call('events/import/approve', { importId: id, draftHash: st.draftHash, acks: Object.keys(acks).filter(function (k) { return acks[k] === true; }) }).then(function (r) {
+      el.disabled = false;
+      if (afterValidation(id, r)) UI.toast('Preview approved.');
     });
   };
 
@@ -422,7 +560,7 @@
     if (p) return eventPage(decodeURIComponent(p));
     return listPage();
   };
-  UI.eventsReset = function () { ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {}, pick: null }; };
+  UI.eventsReset = function () { ev = { uid: '', meta: null, metaErr: '', lists: {}, one: {}, err: {}, loading: {}, formKey: '', ai: { text: '', fileName: '', fileText: '', busy: false }, imports: null, imp: {}, pick: null, acks: {} }; };
 
   // ------------------------------------------------------------ handlers
   F.evSearch = function (form, d) { UI.go(BASE + '?' + (d.s && d.s !== 'all' ? 's=' + encodeURIComponent(d.s) + '&' : '') + 'q=' + encodeURIComponent(d.q || '')); };
@@ -478,7 +616,7 @@
     });
   };
   // v26bt: matching
-  function keepImport(id, imp) { if (ev.str) delete ev.str[id]; var old = ev.imp[id] && ev.imp[id].import; ev.imp[id] = Object.assign({}, ev.imp[id], { ok: true, import: Object.assign({}, old || {}, imp, { text: old ? old.text : imp.text }) }); ev.imports = null; }
+  function keepImport(id, imp) { if (ev.str) delete ev.str[id]; if (ev.val) delete ev.val[id]; var old = ev.imp[id] && ev.imp[id].import; ev.imp[id] = Object.assign({}, ev.imp[id], { ok: true, import: Object.assign({}, old || {}, imp, { text: old ? old.text : imp.text }) }); ev.imports = null; }
   function afterChange(id, r) {
     if (!r || !r.ok) { if (r && r.conflict) loadImport(id, true); showErrors(r || {}); return false; }
     keepImport(id, r.import); rerender(); return true;

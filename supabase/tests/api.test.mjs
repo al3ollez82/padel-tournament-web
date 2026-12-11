@@ -1230,6 +1230,65 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, Center Co
     assert.equal((await rows(`select status from event_imports where id = $1`, [imp.id]))[0].status, 'APPLIED');
   });
 }
+// ---------- v26bv: the validation report, corrections by hand and the approval of the preview (events/validate.js)
+{
+  const DOC = `# Pairs Cup II
+Sunday 24 January 2027 at JVT Padel Club, 6pm.
+Group A: Sara Ali & Maria José, Qamar Saleh & Qamar Hassan
+Match 1 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
+Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00`;
+  const m = (number) => ({ number, round: '', group: 'Group A', side1: ['Sara Ali', 'Maria José'], side2: ['Qamar Saleh', 'Qamar Hassan'], court: 'C1', date: '', start: '18:00', end: '', format: '', notes: '', quote: 'Match ' + number + ' Group A' });
+  const reply = { fields: [{ field: 'name', value: 'Pairs Cup II', quote: 'Pairs Cup II' }, { field: 'eventDate', value: '2027-01-24', quote: 'Sunday 24 January 2027' }, { field: 'venue', value: 'JVT Padel Club', quote: 'JVT Padel Club' }, { field: 'startTime', value: '18:00', quote: '6pm' }],
+    courts: [], groups: [{ name: 'Group A', quote: 'Group A' }], squads: [], missing: [],
+    players: ['Sara Ali', 'Maria José', 'Qamar Saleh', 'Qamar Hassan'].map((name) => ({ name, group: 'Group A', team: '', ranking: '', level: '', quote: '' })),
+    teams: [], matches: [m('1'), m('2')] };
+  const apiV = makeApi({ db, auth, storage, mailer, engine: E, eventsAi: { model: 'fake', async extract() { return { data: JSON.parse(JSON.stringify(reply)), model: 'fake' }; } } });
+  const sv = (b) => apiV.handle(b);
+  let imp, v;
+  await test('v26bv validate: the full preview with court and player clashes that block approval', async () => {
+    imp = (await sv({ action: 'events/analyze', token: org.token, source: 'PASTE', text: DOC })).import;
+    v = await sv({ action: 'events/import/validate', token: org.token, importId: imp.id }); assert.equal(v.ok, true, v.error);
+    const o = v.validation.overview;
+    assert.deepEqual([o.name, o.eventDate, o.players, o.enrolled, o.teams, o.matches, o.courts], ['Pairs Cup II', '2027-01-24', 4, 4, 2, 2, 1]);
+    const errs = v.validation.issues.filter((i) => i.level === 'error');
+    assert.ok(errs.some((i) => i.check === 'courts' && /Court 1: overlaps Match 1/.test(i.message)), JSON.stringify(errs));
+    assert.ok(errs.some((i) => i.check === 'schedule' && /Sara Ali and Maria José and Qamar Saleh and Qamar Hassan: overlaps/.test(i.message)) || errs.some((i) => i.check === 'matches' && /Repeats Match 1/.test(i.message)));
+    assert.equal(errs.find((i) => i.check === 'courts').fix.index, 1);
+    assert.equal(v.approval, null);
+    assert.match((await sv({ action: 'events/import/approve', token: org.token, importId: imp.id, draftHash: v.draftHash, acks: [] })).error, /^Fix the/);
+    assert.equal((await sv({ action: 'events/import/validate', token: player.token, importId: imp.id })).forbidden, true);
+  });
+  await test('v26bv edit: corrections are fingerprint-checked, checked like the event form, audited with before and after', async () => {
+    assert.equal((await sv({ action: 'events/import/edit', token: org.token, importId: imp.id, draftHash: 'old', match: { index: 1, start: '19:00' } })).conflict, true);
+    assert.match((await sv({ action: 'events/import/edit', token: org.token, importId: imp.id, draftHash: v.draftHash, match: { index: 1, court: 'Court 77' } })).error, /Choose one of the courts/);
+    assert.match((await sv({ action: 'events/import/edit', token: org.token, importId: imp.id, draftHash: v.draftHash, event: { endTime: '17:00' } })).error, /after the start time/);
+    let r = await sv({ action: 'events/import/edit', token: org.token, importId: imp.id, draftHash: v.draftHash, match: { index: 1, start: '7pm', court: 'Court 2' } }); assert.equal(r.ok, true, r.error);
+    assert.equal(r.validation.counts.error, 0, JSON.stringify(r.validation.issues));
+    assert.ok(r.plan.matches[1].edited && r.plan.matches[1].courtId === 'c2' && r.plan.matches[1].time === '19:00');
+    r = await sv({ action: 'events/import/edit', token: org.token, importId: imp.id, draftHash: r.draftHash, event: { venue: 'JVT Club', matchMinutes: 45 } }); assert.equal(r.ok, true, r.error);
+    assert.deepEqual([r.event.venue, r.event.matchMinutes, r.edited.venue], ['JVT Club', 45, true]);
+    const log = await rows(`select detail from event_audit where import_id = $1 and action = 'IMPORT_EDITED' order by seq`, [imp.id]);
+    assert.equal(log.length, 2); assert.deepEqual(log[1].detail.changes.venue, { from: 'JVT Padel Club', to: 'JVT Club' }); assert.equal(log[0].detail.label, 'Match 2');
+    assert.equal((await rows(`select source_text from event_imports where id = $1`, [imp.id]))[0].source_text, DOC, 'the document is never changed');
+    v = r;
+  });
+  await test('v26bv approve: every warning ticked; the approval is tied to the draft and any change makes it out of date', async () => {
+    const warns = v.validation.issues.filter((i) => i.level === 'warning');
+    assert.ok(warns.some((i) => /already play in Match 1/.test(i.message)), JSON.stringify(v.validation.issues));
+    assert.match((await sv({ action: 'events/import/approve', token: org.token, importId: imp.id, draftHash: v.draftHash, acks: [] })).error, /Tick each warning/);
+    let r = await sv({ action: 'events/import/approve', token: org.token, importId: imp.id, draftHash: v.draftHash, acks: warns.map((i) => i.key) }); assert.equal(r.ok, true, r.error);
+    assert.equal(r.approval.current, true); assert.equal(r.approval.warnings.length, warns.length); assert.equal(r.approval.totals.enrolled, 4);
+    assert.equal((await rows(`select count(*)::int c from event_audit where import_id = $1 and action = 'IMPORT_APPROVED'`, [imp.id]))[0].c, 1);
+    assert.equal((await sv({ action: 'events/import/list', token: org.token })).imports.find((x) => x.id === imp.id).approved, true);
+    r = await sv({ action: 'events/import/edit', token: org.token, importId: imp.id, draftHash: r.draftHash, match: { index: 0, number: '1A' } }); assert.equal(r.ok, true, r.error);
+    assert.equal(r.approval.current, false, 'a change after approval makes it out of date');
+    assert.equal((await sv({ action: 'events/import/list', token: org.token })).imports.find((x) => x.id === imp.id).approved, false);
+    r = await sv({ action: 'events/import/edit', token: org.token, importId: imp.id, draftHash: r.draftHash, match: { index: 1, remove: true } }); assert.equal(r.ok, true, r.error);
+    assert.equal(r.plan.matches.length, 1); assert.equal(r.plan.removed.length, 1);
+    r = await sv({ action: 'events/import/approve', token: adminTok, importId: imp.id, draftHash: r.draftHash, acks: r.validation.issues.filter((i) => i.level === 'warning').map((i) => i.key) }); assert.equal(r.ok, true, r.error);
+    assert.equal(r.approval.role, 'admin');
+  });
+}
 await test('unknown action', async () => { assert.equal((await call({ action: 'dropEverything' })).ok, false); });
 console.log(`\n${passed} server tests passed`);
 

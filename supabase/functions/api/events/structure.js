@@ -51,7 +51,8 @@ export function buildPlan(draft, courts, courtMap) {
   const courtNames = [];
   const addCourt = (n) => { if (n && !courtNames.some((x) => key(x) === key(n))) courtNames.push(n); };
   (d.courts || []).forEach((c) => addCourt(c.name));
-  (d.matches || []).forEach((m) => addCourt(m.court));
+  const live = (d.matches || []).map((m, i) => ({ m, i })).filter((x) => !x.m.removed);      // 26bv: a match the admin removed is left out
+  live.forEach((x) => addCourt(x.m.court));
   const map = courtMap || {};
   const planCourts = courtNames.map((n) => {
     const k = key(n);
@@ -85,13 +86,13 @@ export function buildPlan(draft, courts, courtMap) {
   // fixed pairs or changing partners? the same player with two different partners means changing partners
   const partners = new Map();
   let rotating = false;
-  for (const m of d.matches || []) for (const side of [m.side1, m.side2]) {
+  for (const { m } of live) for (const side of [m.side1, m.side2]) {
     if (side.length !== 2) continue;
     const [a, b] = side.map((n) => refKey(personOf(n)) || 'x:' + key(n));
     for (const [x, y] of [[a, b], [b, a]]) { if (partners.has(x) && partners.get(x) !== y) rotating = true; partners.set(x, y); }
   }
   const americanoWords = /americano|mexicano|rotating partners|changing partners/.test(key((ev.matchFormat || '') + ' ' + (ev.name || '') + ' ' + (ev.description || '') + ' ' + (ev.rules || '')));
-  const hasPlay = (d.matches || []).length > 0 || (d.groups || []).length > 0 || namedTeams > 0;
+  const hasPlay = live.length > 0 || (d.groups || []).length > 0 || namedTeams > 0;
   const kind = !hasPlay ? 'NONE' : namedTeams ? 'FIXED' : rotating || americanoWords ? 'ROTATING' : 'FIXED';
   if (namedTeams && rotating) issue('warning', 'Teams', 'The document names fixed teams, but some players play with different partners in its matches. Check the matches.');
 
@@ -106,14 +107,14 @@ export function buildPlan(draft, courts, courtMap) {
     }
     return { team: null, refs: refs.map((r) => (r ? r.id : '')) };
   };
-  const matches = (d.matches || []).map((m, i) => {
+  const matches = live.map(({ m, i }) => {
     const label = 'Match ' + (m.number || i + 1);
     const s1 = sideOf(m.side1, label), s2 = sideOf(m.side2, label);
     const date = m.date || ev.eventDate || '';
     if (!m.start) issue('warning', label, 'The document gives no start time for this match.');
     if (!date) issue('warning', label, 'No date: neither the match nor the event has one.');
     if (m.court && !courtIdOf(m.court)) { /* reported with the courts */ } else if (!m.court) issue('warning', label, 'The document gives no court for this match.');
-    return { key: 'mt' + (i + 1), label, number: m.number || '', round: m.round || '', group: m.group || '', date, time: m.start || '', endTime: m.end || '',
+    return { key: 'mt' + (i + 1), index: i, edited: !!m.edited, label, number: m.number || '', round: m.round || '', group: m.group || '', date, time: m.start || '', endTime: m.end || '',
       court: m.court || '', courtId: m.court ? courtIdOf(m.court) : '', home: s1, away: s2, format: m.format || '', notes: m.notes || '', quote: m.quote || '' };
   });
   // a team the matches use gets the group of its matches when the document gave it none
@@ -188,7 +189,8 @@ export function buildPlan(draft, courts, courtMap) {
 
   const counts = { courts: planCourts.length, groups: groups.length, teams: teams.length, squads: squads.length, matches: matches.length, players: players.length,
     errors: issues.filter((x) => x.level === 'error').length, warnings: issues.filter((x) => x.level === 'warning').length };
-  return { kind, kindLabel: KINDS[kind], tournament, courts: planCourts, groups, teams, squads, matches, players, issues, counts };
+  const removed = (d.matches || []).map((m, i) => ({ m, i })).filter((x) => x.m.removed).map(({ m, i }) => ({ index: i, label: 'Match ' + (m.number || i + 1), side1: m.side1, side2: m.side2, date: m.date || '', time: m.start || '' }));
+  return { kind, kindLabel: KINDS[kind], tournament, courts: planCourts, groups, teams, squads, matches, removed, players, issues, counts };
 }
 
 /**
