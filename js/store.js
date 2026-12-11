@@ -419,6 +419,18 @@
     return api({ action: 'whatsapp/prefs/set', token: store.session.token, enabled: !!on });
   };
   /**
+   * v26br: Events module. Admins and organizers (the server checks the role and the admin's per-organizer switch on every call);
+   * events/mine is for any signed-in player. Needs the Supabase server.
+   *   store.events(action, args)   actions: see ROUTES in supabase/functions/api/events/service.js
+   */
+  store.events = function (action, args) {
+    if (!store.session) return Promise.resolve({ ok: false, error: 'Please sign in again.' });
+    if (store.mode !== 'supabase') return Promise.resolve({ ok: false, error: 'Events need the Supabase server. They are not available in demo or Google Sheet mode.', unavailable: true });
+    var body = { action: String(action || ''), token: store.session.token };
+    Object.keys(args || {}).forEach(function (k) { body[k] = args[k]; });
+    return api(body);
+  };
+  /**
    * v26bg: Social Media Manager (Instagram). Admins and organizers only; the "smm" edge function checks the role on every call
    * and answers 401 / 403 itself. Needs the Supabase server: in demo and Google Sheet mode the module is not offered.
    *   store.smm(action, args)   actions: see PERMISSIONS in supabase/functions/smm/core.js

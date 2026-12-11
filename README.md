@@ -1076,3 +1076,29 @@ Also fixed: publish attempts started in the same second could be listed in the w
 Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Deploy: run it, then
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
+
+## Update 26br — Events module, core (phase 2 of the AI Events plan)
+
+A new **Events** section for admins and organizers (bottom bar and More menu, `#/coach/events`). The bottom-bar tab that
+used to say "Events" and open Tournaments is called **Tournaments** again. Phase 1 (the design) was approved on 2026-12-11.
+- **Lists:** All Events, Upcoming, Active, Completed, History, search by name, Event ID or venue.
+- **Create Event:** a form with every standard field (all optional except the name). A new event is a **Draft** with a
+  generated Event ID (`EV-0001`). A double click creates one event. The AI importer (upload .md or paste) comes in 26bs.
+- **Event page:** Overview, Players, Settings (edit, managers, delete) and Activity Log. The other tabs (Groups, Teams,
+  Rankings, Schedule, Courts, Results, Standings, AI Assistant) arrive with their phases.
+- **Status flow:** an organizer sends a draft **for approval**; only an **admin publishes**, sends it back, or cancels
+  (with a reason). Managers mark it active or completed. Completed and cancelled events are read-only. Admins can delete
+  a draft or cancelled event; its activity log is kept.
+- **Access:** admins see every event; an organizer sees the events they organize, created or were added to as a manager.
+  **Organizer access** (admins) switches Events off for one organizer. Players have no access to the module.
+- **Drafts stay hidden:** an event with matches is backed by a normal tournament that starts with `isDraft = true`. A draft
+  tournament is hidden from players (engine and database read policies), is in no tournament list, history or enrolment,
+  and creates no alert or WhatsApp message. Publishing the event shows it. Existing tournaments are not affected.
+- **Safety:** `events_commit` writes a whole event in one transaction and refuses a second submission or a changed
+  preview; `event_audit` is append-only; every change is logged with the fields that changed; edits use a version check.
+
+Database: `supabase/51_events.sql` (new tables `events`, `event_players`, `event_squads`, `event_match_meta`,
+`event_imports`, `event_staff`, `event_access`, `event_updates`, `event_audit`; tournaments gain `eventId` and `isDraft`;
+the read policies of tournaments, teams, groups, matches, draws and waiting lists hide drafts). If you ever run
+`04_rls.sql` again, run 51 again afterwards. Apps Script `SCHEMA_VERSION` is now '31'.
+Deploy: run 51, then `supabase functions deploy api`, then upload the site.

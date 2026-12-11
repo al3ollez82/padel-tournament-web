@@ -10,7 +10,8 @@
 
 const KO_LABEL = { ROUND128: 'Round of 128', ROUND64: 'Round of 64', ROUND32: 'Round of 32', ROUND16: 'Round of 16', QUARTER: 'quarter final', SEMI: 'semi final', FINAL: 'final' };
 const byId = (list) => new Map((list || []).map((r) => [r.id, r]));
-const isTestT = (t) => !!t && (t.isTestTournament === true || String(t.isTestTournament).toLowerCase() === 'true');
+// v26br: a tournament behind an unpublished event (isDraft) is as quiet as a test tournament: no message to anyone
+const isTestT = (t) => !!t && (t.isTestTournament === true || String(t.isTestTournament).toLowerCase() === 'true' || t.isDraft === true || String(t.isDraft).toLowerCase() === 'true');
 const scored = (m) => m.homeScore !== null && m.homeScore !== undefined && m.homeScore !== '' && m.awayScore !== null && m.awayScore !== undefined && m.awayScore !== '';
 const timeOf = (m) => String(m.date || '') + ' ' + String(m.time || '') + ' ' + String(1e6 + (Number(m.slot) || 0));
 

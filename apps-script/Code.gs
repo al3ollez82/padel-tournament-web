@@ -29,7 +29,7 @@ var ADMIN_PASSWORD = 'change-me-now';   // CHANGE THIS before sharing the site
 // paste the sheet's ID (the long text between /d/ and /edit in its address).
 var SPREADSHEET_ID = '';
 var TOKEN_DAYS = 7;
-var SCHEMA_VERSION = '30';
+var SCHEMA_VERSION = '31';
 var IMAGE_FOLDER = 'JVT Padel Community Images';   // Google Drive folder that receives uploaded pictures
 var MAX_IMAGE_BYTES = 2000000;
 
@@ -44,7 +44,7 @@ var TABLES = {
   Tournaments: [['id', 's'], ['name', 's'], ['level', 's'], ['date', 's'], ['location', 's'], ['fixedPairs', 'b'],
     ['capacity', 'n'], ['isActive', 'b'], ['fees', 'n'], ['stage', 's'],
     ['type', 's'], ['scoringMode', 's'], ['scoringTarget', 'n'], ['drawOption', 's'], ['imageUrl', 's'], ['status', 's'], ['closedAt', 's'], ['whatsappGroupLink', 's'],
-    ['category', 's'], ['leagueId', 's'], ['waitingList', 'b'], ['isTestTournament', 'b'], ['drawMethod', 's'], ['partnerPicks', 'l'], ['partnerRequests', 'l'], ['platePartnerMode', 's'], ['platePicks', 'l'], ['rankingType', 's'], ['enrollmentType', 's'], ['theme', 's'], ['knockoutSize', 's'], ['bracketConfirmed', 's'], ['bracketMap', 's'], ['koRecorders', 's'], ['koFormats', 's'], ['qualSeeding', 's'], ['poolConfig', 's'], ['rankOverrides', 's']],   // v11: category = MEN | LADIES | MIX (Tournament Type); leagueId links a tournament to a league
+    ['category', 's'], ['leagueId', 's'], ['waitingList', 'b'], ['isTestTournament', 'b'], ['drawMethod', 's'], ['partnerPicks', 'l'], ['partnerRequests', 'l'], ['platePartnerMode', 's'], ['platePicks', 'l'], ['rankingType', 's'], ['enrollmentType', 's'], ['theme', 's'], ['knockoutSize', 's'], ['bracketConfirmed', 's'], ['bracketMap', 's'], ['koRecorders', 's'], ['koFormats', 's'], ['qualSeeding', 's'], ['poolConfig', 's'], ['rankOverrides', 's'], ['eventId', 's'], ['isDraft', 'b']],   // v11: category = MEN | LADIES | MIX (Tournament Type); leagueId links a tournament to a league
   // v11/v12: leagues. League A / League B / Ladies Beginners, each with divisions of 8, weekly league days, a confirmation list
   // per day, Americano matches and a ranking stored per week and division. weekday: 0 = Sunday ... 6 = Saturday.
   Leagues: [['id', 's'], ['name', 's'], ['season', 's'], ['status', 's'], ['createdAt', 's'],
@@ -106,7 +106,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26bq-1';
+  var APP_VERSION = '26br-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -375,6 +375,8 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
       if (t.leagueId == null) t.leagueId = '';
       if (THEME_KEYS.indexOf(t.theme) < 0) t.theme = 'default';
       t.isTestTournament = t.isTestTournament === true || String(t.isTestTournament).toUpperCase() === 'TRUE';
+      t.isDraft = t.isDraft === true || String(t.isDraft).toUpperCase() === 'TRUE';      // v26br: the tournament behind an Events draft: hidden from players, no messages, not in tournament lists
+      if (t.eventId == null) t.eventId = '';                                                 // v26br: the event (Events module) this tournament belongs to ('' = none)
       if (t.stage === 'ROUND128' || t.stage === 'ROUND64' || t.stage === 'ROUND32' || t.stage === 'ROUND16' || t.stage === 'QUARTER' || t.stage === 'SEMI' || t.stage === 'FINAL') t.stage = 'KNOCKOUT';
       t.knockoutSize = '';           // v26ag, retired in v26al (the bracket map decides the size)
       if (t.bracketConfirmed == null) t.bracketConfirmed = '';
@@ -552,7 +554,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
     if (!isAmericano(t)) return '';
     return SCORING_LABEL[t.scoringMode] + ' mode, ' + t.scoringTarget + ' ' + (t.scoringMode === 'POINTS' ? 'points' : 'games') + ' per match';
   }
-  function isOpenForEnrollment(t) { return !!t.isActive && t.stage === 'REGISTRATION' && !t.isTestTournament; }   // a test tournament never takes self-enrolment
+  function isOpenForEnrollment(t) { return !!t.isActive && t.stage === 'REGISTRATION' && !t.isTestTournament && !t.isDraft; }   // a test tournament never takes self-enrolment
   function isClosed(t) { return !!t && (t.status === 'closed' || t.status === 'cancelled' || t.stage === 'FINISHED'); }      // v26ad: a cancelled event leaves the dashboard like a closed one
   var CLOSED_MSG = 'This tournament is closed. It is read-only.';
   function categoryOf(t) { return t && CATEGORIES.indexOf(t.category) >= 0 ? t.category : 'MIX'; }
@@ -567,7 +569,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
     return list.indexOf(gender) >= 0 || GENDERS.indexOf(gender) < 0 || gender === 'OTHER';
   }
   /** Tournaments a player may browse and enrol in: active only (closed, finished and not-yet-open ones are hidden). */
-  function browsableTournaments(s) { return s.tournaments.filter(function (t) { return !!t.isActive && !isClosed(t); }); }
+  function browsableTournaments(s) { return s.tournaments.filter(function (t) { return !!t.isActive && !isClosed(t) && !t.isDraft; }); }
   /** Day-window for what a player sees: matches show from one day before the tournament day until the end of that day. */
   function matchWindow(t, today) {
     today = today || todayIso();
@@ -1725,6 +1727,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
   function alertAlive(a, nowMs) { var t = Date.parse(a.at); return isNaN(t) || nowMs - t < ALERT_TTL_MS; }
   function liveAlerts(list) { var n = clock().getTime(); return (list || []).filter(function (a) { return alertAlive(a, n); }); }
   function pushAlert(s, audience, userId, kind, title, body, tournamentId, matchId) {
+    if (audience === 'PLAYER' && tournamentId) { var dt = tournamentById(s, tournamentId); if (dt && dt.isDraft) return; }      // v26br: nothing about an unpublished event reaches players
     s.alerts = liveAlerts(s.alerts);
     s.alerts.push({
       id: newId('al'), audience: audience, userId: userId || '', kind: kind, title: title, body: body,
@@ -7643,6 +7646,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
   /** A test tournament is visible to organizers and to the players an organizer entered; nobody else sees it anywhere. */
   function tournamentVisible(s, t, userId, role) {
     if (!t) return false;
+    if (t.isDraft) return isOrganizerRole(role);      // v26br: an unpublished event's tournament: organizers and admins only
     if (!t.isTestTournament) return true;
     return isOrganizerRole(role) || (!!userId && (isEnrolled(s, t.id, userId) || s.groups.some(function (g) { return g.tournamentId === t.id && g.organizerId === userId; })));
   }
@@ -7665,7 +7669,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
    * closed = the final result is submitted. Newest first for closed, soonest first for active.
    */
   function tournamentsByStatus(s, status, viewer) {
-    var all = s.tournaments.filter(function (t) { return !viewer || tournamentVisible(s, t, viewer.userId, viewer.role); });
+    var all = s.tournaments.filter(function (t) { return !t.isDraft && (!viewer || tournamentVisible(s, t, viewer.userId, viewer.role)); });      // v26br: drafts are listed in Events only
     if (status === 'closed') return all.filter(isClosed).sort(function (a, b) { return cmpStr(b.date, a.date) || cmpStr(a.name, b.name); });
     return all.filter(function (t) { return tournamentStatus(t) === 'active' && !!t.isActive; }).sort(function (a, b) { return cmpStr(a.date, b.date) || cmpStr(a.name, b.name); });
   }
@@ -7706,6 +7710,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
   function activeTournaments(s, viewer) {
     var today = todayIso(), out = { active: [], coming: [] }, staff = !!viewer && isOrganizerRole(viewer.role);
     s.tournaments.forEach(function (t) {
+      if (t.isDraft) return;      // v26br: an unpublished event's tournament is listed in Events only
       var ph = tournamentPhase(t, today, s);
       if (ph === 'closed') return;
       if (viewer && !tournamentVisible(s, t, viewer.userId, viewer.role)) return;
@@ -7758,7 +7763,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
     f = f || {};
     var items = [], norm = function (x) { return String(x == null ? '' : x).trim().toLowerCase(); };
     if (f.kind !== 'league') s.tournaments.forEach(function (t) {
-      if (!isClosed(t) || !tournamentVisible(s, t, viewer && viewer.userId, viewer && viewer.role)) return;
+      if (t.isDraft || !isClosed(t) || !tournamentVisible(s, t, viewer && viewer.userId, viewer && viewer.role)) return;
       items.push(historyRowOf(s, 'tournament', t, viewer));
     });
     if (f.kind !== 'tournament') (s.leagues || []).forEach(function (l) { if (leaguePhase(s, l) === 'closed') items.push(historyRowOf(s, 'league', l, viewer)); });

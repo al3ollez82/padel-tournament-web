@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -71,7 +71,15 @@ function builder(table) {
   }
   return b;
 }
-const db = { from: builder };
+const db = { from: builder,
+  // v26br: supabase.rpc(fn, { arg: value }) -> select public.fn(arg => $1); objects go in as jsonb
+  async rpc(fn, args) {
+    try {
+      const keys = Object.keys(args || {}), params = keys.map((k) => (args[k] && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k]));
+      const r = await db0.query(`select public.${q(fn)}(${keys.map((k, i) => `${q(k)} => $${i + 1}` + (args[k] && typeof args[k] === 'object' ? '::jsonb' : '')).join(', ')}) as out`, params);
+      return { data: r.rows[0] ? r.rows[0].out : null, error: null };
+    } catch (e) { return { data: null, error: { message: e.message } }; }
+  } };
 
 // ---------- fake Supabase Auth + Storage ----------
 const users = new Map();      // email -> { id, password }
@@ -884,6 +892,124 @@ await test('v26g: residency, the create-match switch, draw method, re-pairing an
   await rows(`update tournaments set "partnerPicks" = '{a>b,c>d}' where id = $1`, [amId]);
   assert.deepEqual((await call({ action: 'snapshot', token: org.token })).state.tournaments.find((x) => x.id === amId).partnerPicks, ['a>b', 'c>d']);
 });
+// ---------- v26br: Events module core (supabase/functions/api/events)
+{
+  const ev = (body) => call(body);
+  let org2, evId, evVersion;
+  await test('v26br events: players are refused; admins and organizers get the module', async () => {
+    const f = { username: 'evorg2', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'Eve', lastName: 'Organizer', gender: 'FEMALE', level: 'C', phone: '+971500001234', address: 'Dubai', preferredSide: 'LEFT' };
+    assert.equal((await call({ action: 'register', fields: f })).ok, true);
+    await db0.query(`update players set role = 'organizer' where username = 'evorg2'`);
+    org2 = await call({ action: 'login', username: 'evorg2', password: 'abcd12' }); assert.equal(org2.ok, true, org2.error);
+    for (const action of ['events/meta', 'events/list', 'events/create', 'events/get', 'events/update', 'events/status', 'events/access/list']) {
+      const r = await ev({ action, token: player.token, id: 'x', fields: { name: 'x' } }); assert.equal(r.ok, false, action); assert.equal(r.forbidden, true, action);
+    }
+    assert.equal((await ev({ action: 'events/meta' })).auth, true);
+    assert.equal((await ev({ action: 'events/drop', token: adminTok })).ok, false);
+    const m = await ev({ action: 'events/meta', token: org.token }); assert.equal(m.ok, true, m.error);
+    assert.equal(m.canCreate, true); assert.equal(m.isAdmin, false); assert.equal(m.formats.length, 6); assert.equal(m.statuses.length, 6);
+    assert.ok(m.courts.some((c) => c.id === 'c1')); assert.ok(m.organizers.some((o) => o.role === 'admin'));
+  });
+  await test('v26br events: create validates every field and makes a Draft with an Event ID; a double click creates one event', async () => {
+    const bad = await ev({ action: 'events/create', token: org.token, fields: { name: '', eventDate: '2027-02-30', startTime: '25:00', format: 'PARTY', playersCount: -1 } });
+    assert.equal(bad.ok, false); assert.ok(bad.errors.length >= 4, JSON.stringify(bad.errors));
+    assert.equal((await ev({ action: 'events/create', token: org.token, fields: { name: 'X', courtIds: ['nope'] } })).ok, false);
+    assert.match((await ev({ action: 'events/create', token: org.token, fields: { name: 'X', organizerId: player.id } })).error, /organizer must be/);
+    assert.match((await ev({ action: 'events/create', token: org.token, fields: { name: 'X', eventDate: '2027-01-10', startTime: '20:00', endTime: '19:00' } })).error, /end time/);
+    assert.match((await ev({ action: 'events/create', token: org.token, fields: { name: 'X', playersCount: 20, maxPlayers: 16 } })).error, /higher than the maximum/);
+    const fields = { name: '  Friday   Night Padel ', description: 'Social evening', format: 'social', category: 'MIXED', eventDate: '2027-01-15', startTime: '7:30 pm', endTime: '22:00', venue: 'JVT Courts', playersCount: 16, maxPlayers: 24, courtsCount: 2, courtIds: ['c1', 'c2'], registrationDeadline: '2027-01-12', rules: 'Be on time.', imageUrl: PNG };
+    const r = await ev({ action: 'events/create', token: org.token, key: 'form-1', fields }); assert.equal(r.ok, true, r.error);
+    assert.equal(r.event.name, 'Friday Night Padel'); assert.equal(r.event.status, 'DRAFT'); assert.equal(r.event.format, 'SOCIAL'); assert.equal(r.event.startTime, '19:30');
+    assert.match(r.event.code, /^EV-\d{4}$/); assert.match(r.event.imageUrl, /^https:\/\/files\.test\//); assert.deepEqual(r.event.tabs, ['overview', 'players', 'settings', 'assistant', 'activity']);
+    const again = await ev({ action: 'events/create', token: org.token, key: 'form-1', fields }); assert.equal(again.ok, true); assert.equal(again.duplicate, true); assert.equal(again.event.id, r.event.id);
+    assert.equal((await rows(`select count(*)::int c from events where name = 'Friday Night Padel'`))[0].c, 1);
+    evId = r.event.id; evVersion = r.event.version;
+    const orgId = (await rows(`select organizer_id, created_by from events where id = $1`, [evId]))[0];
+    assert.equal(orgId.organizer_id, orgId.created_by, 'the creator is the organizer by default');
+    assert.equal((await rows(`select action from event_audit where event_id = $1`, [evId]))[0].action, 'EVENT_CREATED');
+  });
+  await test('v26br events: lists by scope; organizers see only the events they manage', async () => {
+    const all = await ev({ action: 'events/list', token: org.token, scope: 'all' }); assert.equal(all.ok, true, all.error);
+    assert.ok(all.events.some((e) => e.id === evId)); assert.equal(all.counts.upcoming >= 1, true);
+    assert.ok((await ev({ action: 'events/list', token: org.token, scope: 'upcoming' })).events.some((e) => e.id === evId));
+    assert.equal((await ev({ action: 'events/list', token: org.token, scope: 'history' })).events.some((e) => e.id === evId), false);
+    assert.equal((await ev({ action: 'events/list', token: org2.token })).events.some((e) => e.id === evId), false, 'another organizer does not see it');
+    assert.equal((await ev({ action: 'events/get', token: org2.token, id: evId })).forbidden, true);
+    assert.ok((await ev({ action: 'events/list', token: adminTok })).events.some((e) => e.id === evId), 'admins see every event');
+    assert.equal((await ev({ action: 'events/list', token: org.token, q: 'friday' })).events.length >= 1, true);
+    assert.equal((await ev({ action: 'events/get', token: adminTok, id: 'nope' })).notFound, true);
+  });
+  await test('v26br events: edit with version check, audit of the changed fields, read-only once completed', async () => {
+    const u = await ev({ action: 'events/update', token: org.token, id: evId, version: evVersion, fields: { venue: 'JVT Court 1 & 2', maxPlayers: 32 } });
+    assert.equal(u.ok, true, u.error); assert.equal(u.event.venue, 'JVT Court 1 & 2'); assert.equal(u.event.version, evVersion + 1);
+    assert.deepEqual(u.changes.maxPlayers, { from: 24, to: 32 });
+    const stale = await ev({ action: 'events/update', token: org.token, id: evId, version: evVersion, fields: { venue: 'Old' } });
+    assert.equal(stale.ok, false); assert.equal(stale.conflict, true);
+    assert.match((await ev({ action: 'events/update', token: org.token, id: evId, version: evVersion + 1, fields: { endDate: '2027-01-01' } })).error, /end date is before/);
+    const same = await ev({ action: 'events/update', token: org.token, id: evId, version: evVersion + 1, fields: { venue: 'JVT Court 1 & 2' } }); assert.equal(same.unchanged, true);
+    evVersion += 1;
+    const log = await ev({ action: 'events/audit', token: org.token, id: evId }); assert.equal(log.ok, true);
+    assert.equal(log.activity[0].action, 'EVENT_UPDATED'); assert.ok(log.activity[0].detail.changes.venue);
+  });
+  await test('v26br events: staff and per-organizer access are admin switches', async () => {
+    assert.equal((await ev({ action: 'events/staff/set', token: org.token, id: evId, playerIds: [org2.userId] })).forbidden, true);
+    assert.match((await ev({ action: 'events/staff/set', token: adminTok, id: evId, playerIds: [player.id] })).error, /organizer or admin/);
+    assert.equal((await ev({ action: 'events/staff/set', token: adminTok, id: evId, playerIds: [org2.userId] })).ok, true);
+    assert.equal((await ev({ action: 'events/get', token: org2.token, id: evId })).ok, true, 'staff can open it');
+    const acc = await ev({ action: 'events/access/list', token: adminTok }); assert.ok(acc.organizers.some((o) => o.playerId === org2.userId && o.enabled));
+    assert.equal((await ev({ action: 'events/access/set', token: adminTok, playerId: org2.userId, enabled: false })).ok, true);
+    const off = await ev({ action: 'events/get', token: org2.token, id: evId }); assert.equal(off.forbidden, true); assert.match(off.error, /switched off/);
+    assert.equal((await ev({ action: 'events/create', token: org2.token, fields: { name: 'Nope' } })).forbidden, true);
+    assert.equal((await ev({ action: 'events/access/set', token: adminTok, playerId: org2.userId, enabled: true })).ok, true);
+    assert.equal((await ev({ action: 'events/access/set', token: adminTok, playerId: player.id, enabled: false })).ok, false);
+  });
+  await test('v26br events: status flow: organizer submits, only an admin publishes or cancels, completed is read-only', async () => {
+    const g = await ev({ action: 'events/get', token: org.token, id: evId }); assert.deepEqual(g.can.transitions, ['submit'], 'an organizer may only send a draft for approval');
+    assert.match((await ev({ action: 'events/status', token: org.token, id: evId, change: 'publish' })).error, /Only an admin/);
+    assert.equal((await ev({ action: 'events/status', token: org.token, id: evId, change: 'submit' })).event.status, 'PENDING_APPROVAL');
+    assert.equal((await ev({ action: 'events/status', token: adminTok, id: evId, change: 'return' })).event.status, 'DRAFT');
+    await ev({ action: 'events/status', token: org.token, id: evId, change: 'submit' });
+    const pub = await ev({ action: 'events/status', token: adminTok, id: evId, change: 'publish' }); assert.equal(pub.event.status, 'PUBLISHED'); assert.ok(pub.event.publishedAt);
+    assert.equal((await ev({ action: 'events/delete', token: adminTok, id: evId })).ok, false, 'a published event cannot be deleted');
+    assert.match((await ev({ action: 'events/status', token: adminTok, id: evId, change: 'cancel' })).error, /why/);
+    assert.equal((await ev({ action: 'events/status', token: org.token, id: evId, change: 'complete' })).event.status, 'COMPLETED');
+    assert.match((await ev({ action: 'events/update', token: org.token, id: evId, version: 99, fields: { venue: 'x' } })).error, /cannot be edited/);
+    assert.equal((await ev({ action: 'events/list', token: org.token, scope: 'completed' })).events.some((e) => e.id === evId), true);
+    const acts = (await rows(`select action from event_audit where event_id = $1 order by seq`, [evId])).map((r) => r.action);
+    assert.deepEqual(acts.slice(-5), ['EVENT_SUBMITTED', 'EVENT_RETURNED', 'EVENT_SUBMITTED', 'EVENT_PUBLISHED', 'EVENT_COMPLETED']);
+    assert.ok(['EVENT_SUBMITTED', 'EVENT_RETURNED', 'EVENT_PUBLISHED', 'EVENT_COMPLETED'].every((a) => acts.includes(a)));
+  });
+  await test('v26br events: a draft event tournament is hidden from players, sends no alert, and publish shows it', async () => {
+    const pid = (await rows(`select id from players where role = 'player' and id <> $1 order by id limit 1`, [player.id]))[0].id;
+    const res = await db.rpc('events_commit', { p: { commitKey: 'api-test-1', actorId: 'u_admin', actorRole: 'admin', event: { id: 'ev_api1', name: 'Imported Cup', format: 'TOURNAMENT', event_date: '2027-02-01' },
+      tournament: { id: 't_ev_api1', name: 'Imported Cup', type: 'GROUP_STAGE', date: '2027-02-01', category: 'MIX', fixedPairs: true, enrollmentType: 'TEAM' },
+      teams: [{ id: 'tm_ev1', playerIds: [player.id, pid] }], groups: [{ id: 'g_ev1', name: 'Group A', teamIds: ['tm_ev1'] }], matches: [],
+      players: [{ id: 'ep_a1', player_id: player.id, match_kind: 'MATCHED' }, { id: 'ep_a2', player_id: pid, match_kind: 'MATCHED' }] } });
+    assert.equal(res.error, null, res.error && res.error.message);
+    const ps = (await call({ action: 'snapshot', token: player.token })).state;
+    assert.equal(ps.tournaments.some((t) => t.id === 't_ev_api1'), false, 'not in the player snapshot');
+    assert.equal(ps.teams.some((t) => t.tournamentId === 't_ev_api1'), false);
+    const os = (await call({ action: 'snapshot', token: org.token })).state;
+    assert.equal(os.tournaments.find((t) => t.id === 't_ev_api1').isDraft, true, 'organizers have it');
+    assert.equal((await call({ action: 'tournaments/active', token: org.token })).active.concat((await call({ action: 'tournaments/active', token: org.token })).coming).some((t) => t.id === 't_ev_api1'), false, 'not in the tournament lists');
+    assert.equal((await ev({ action: 'events/mine', token: player.token })).events.some((e) => e.id === 'ev_api1'), false, 'a draft is not in My Events');
+    const pub = await ev({ action: 'events/status', token: adminTok, id: 'ev_api1', change: 'publish' }); assert.equal(pub.ok, true, pub.error);
+    assert.equal((await rows(`select "isDraft" from tournaments where id = 't_ev_api1'`))[0].isDraft, false);
+    assert.equal((await call({ action: 'snapshot', token: player.token })).state.tournaments.some((t) => t.id === 't_ev_api1'), true, 'published: the player sees it');
+    const mine = await ev({ action: 'events/mine', token: player.token }); assert.ok(mine.events.some((e) => e.id === 'ev_api1' && e.statusLabel === 'Published'));
+    const can = await ev({ action: 'events/status', token: adminTok, id: 'ev_api1', change: 'cancel', reason: 'Rain' }); assert.equal(can.ok, true, can.error);
+    assert.equal((await rows(`select status from tournaments where id = 't_ev_api1'`))[0].status, 'cancelled', 'cancelling the event cancels its tournament');
+    assert.equal((await ev({ action: 'events/delete', token: org.token, id: 'ev_api1' })).forbidden, true);
+    assert.equal((await ev({ action: 'events/delete', token: adminTok, id: 'ev_api1' })).ok, true);
+    assert.equal((await rows(`select "eventId" from tournaments where id = 't_ev_api1'`))[0].eventId, '', 'a published tournament stays in History, unlinked');
+  });
+  await test('v26br events: the new tables are closed to browsers', async () => {
+    for (const t of ['events', 'event_players', 'event_squads', 'event_match_meta', 'event_imports', 'event_staff', 'event_access', 'event_updates', 'event_audit']) {
+      assert.equal((await rows(`select relrowsecurity r from pg_class where relname = $1`, [t]))[0].r, true, t);
+      assert.equal((await rows(`select count(*)::int c from information_schema.role_table_grants where table_name = $1 and grantee in ('anon', 'authenticated')`, [t]))[0].c, 0, t);
+    }
+  });
+}
 await test('unknown action', async () => { assert.equal((await call({ action: 'dropEverything' })).ok, false); });
 console.log(`\n${passed} server tests passed`);
 

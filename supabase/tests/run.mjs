@@ -31,7 +31,7 @@ const MOCK = `
   grant select on storage.buckets to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 `;
-const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql'];
+const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql'];
 
 const U = { admin: '00000000-0000-0000-0000-0000000000a1', org: '00000000-0000-0000-0000-0000000000a2',
             p3: '00000000-0000-0000-0000-000000000003', p4: '00000000-0000-0000-0000-000000000004', p5: '00000000-0000-0000-0000-000000000005' };
@@ -427,6 +427,77 @@ console.log('== upgrade of tables that ALREADY have real types (integer, boolean
   ok(rq[0].timestamp instanceof Date || typeof rq[0].timestamp === 'string', 'partner_requests view: timestamp');
   const ps = await q(db, `select player_id, partner_status, partner_id from player_partner_status order by player_id`);
   ok(ps.length === 3 && ps.find((x) => x.player_id === 'p1').partner_status === 'none' && ps.find((x) => x.player_id === 'p2').partner_status === 'confirmed' && ps.find((x) => x.player_id === 'p2').partner_id === 'p3', 'player_partner_status view: none vs confirmed');
+}
+
+
+// ---- 26br: Events module core (51_events.sql)
+{
+  const db = new PGlite();
+  await db.exec(MOCK);
+  for (const f of FILES) await db.exec(sql(f)); await legacyDefaults(db);
+  await db.exec(sql('51_events.sql'));      // safe to run twice
+  await seed(db);
+  const r = (s, p) => q(db, s, p);
+  const cols = (await r(`select column_name from information_schema.columns where table_name = 'tournaments' and column_name in ('eventId', 'isDraft')`)).map((x) => x.column_name).sort();
+  ok(cols.join() === 'eventId,isDraft', 'tournaments gain eventId and isDraft');
+  ok((await r(`select count(*)::int n from tournaments where "isDraft"`))[0].n === 0, 'existing tournaments are not drafts');
+  const tables = ['events', 'event_players', 'event_squads', 'event_match_meta', 'event_imports', 'event_staff', 'event_access', 'event_updates', 'event_audit'];
+  for (const t of tables) await throws(as(db, 'p3', (d) => d.query(`select * from ${t}`)), /permission denied/, t + ': players cannot read it');
+  await throws(as(db, 'admin', (d) => d.query(`select * from events`)), /permission denied/, 'events: even an admin browser session cannot read it (server only)');
+
+  const P = (o) => JSON.stringify(Object.assign({ commitKey: 'ck1', actorId: 'u_admin', actorRole: 'admin',
+    event: { id: 'ev1', name: 'Friday Night Padel', format: 'TOURNAMENT', category: 'MIXED', event_date: '2027-01-08', start_time: '19:00', venue: 'JVT' },
+    tournament: { id: 'tev1', name: 'Friday Night Padel', type: 'GROUP_STAGE', date: '2027-01-08', category: 'MIX', fixedPairs: true, enrollmentType: 'TEAM' },
+    teams: [{ id: 'etm1', playerIds: ['p3', 'p4'] }, { id: 'etm2', playerIds: ['p5', 'p1'] }],
+    groups: [{ id: 'eg1', name: 'Group A', teamIds: ['etm1', 'etm2'] }],
+    matches: [{ id: 'em1', stage: 'GROUP', groupId: 'eg1', homeTeamId: 'etm1', awayTeamId: 'etm2', date: '2027-01-08', time: '19:30', courtId: 'c1', homePlayerIds: [], awayPlayerIds: [] }],
+    matchMeta: [{ match_id: 'em1', match_no: '1', end_time: '20:15' }],
+    players: [{ id: 'ep1', player_id: 'p3', source_name: 'Sara A.', match_kind: 'MATCHED', group_name: 'Group A', team_id: 'etm1', ranking: '1' },
+              { id: 'ep2', player_id: null, source_name: 'Unknown Guy', status: 'UNRESOLVED' }],
+    audit: [{ action: 'EVENT_CREATED', detail: { via: 'test' } }] }, o || {}));
+  const res = (await r(`select public.events_commit($1::jsonb) j`, [P()]))[0].j;
+  ok(res.ok && !res.duplicate && res.eventId === 'ev1', 'events_commit creates the event');
+  const ev = (await r(`select * from events where id = 'ev1'`))[0];
+  ok(ev.status === 'DRAFT' && /^EV-\d{4}$/.test(ev.code) && ev.tournament_id === 'tev1' && ev.created_by === 'u_admin', 'event: DRAFT, Event ID generated, linked to its tournament');
+  const t = (await r(`select * from tournaments where id = 'tev1'`))[0];
+  ok(t.isDraft === true && t.eventId === 'ev1', 'backing tournament starts as a hidden draft that points back');
+  ok((await r(`select "playerIds" from teams where id = 'etm1'`))[0].playerIds.join() === 'p3,p4', 'teams written with their players');
+  ok((await r(`select "teamIds" from groups where id = 'eg1'`))[0].teamIds.length === 2 && (await r(`select "courtId", time from matches where id = 'em1'`))[0].time === '19:30', 'groups and matches written');
+  ok((await r(`select count(*)::int n from event_players where event_id = 'ev1'`))[0].n === 2 && (await r(`select status from event_players where id = 'ep2'`))[0].status === 'UNRESOLVED', 'enrolment and unresolved names written');
+  ok((await r(`select action from event_audit where event_id = 'ev1'`))[0].action === 'EVENT_CREATED', 'audit row written');
+  const again = (await r(`select public.events_commit($1::jsonb) j`, [P({ event: { id: 'ev1b', name: 'X' } })]))[0].j;
+  ok(again.ok && again.duplicate && again.eventId === 'ev1' && (await r(`select count(*)::int n from events`))[0].n === 1, 'the same commitKey twice creates nothing new');
+  await throws(r(`select public.events_commit($1::jsonb)`, [P({ commitKey: 'ck2', event: { id: 'ev2', name: 'Bad' }, tournament: { id: 'tev2', name: 'Bad' }, matches: [{ id: 'em1', groupId: 'x' }], teams: [], groups: [], matchMeta: [], players: [] })]), /duplicate key/, 'a failing row rolls the whole event back');
+  ok((await r(`select count(*)::int n from events where id = 'ev2'`))[0].n === 0 && (await r(`select count(*)::int n from tournaments where id = 'tev2'`))[0].n === 0, 'nothing of the failed event is left');
+  await throws(r(`select public.events_commit($1::jsonb)`, [P({ commitKey: 'ck3', event: { id: 'ev3', name: 'Dup', status: 'PUBLISHED' }, tournament: null, players: [{ id: 'ep3', player_id: 'p3' }, { id: 'ep4', player_id: 'p3' }] })]), /duplicate key/, 'the same player twice in one event is refused');
+
+  // imports: only a READY import with an unchanged draft can be applied, and only once
+  await r(`insert into event_imports (id, draft_hash) values ('im1', 'h1')`);
+  await throws(r(`select public.events_commit($1::jsonb)`, [P({ commitKey: 'ck4', importId: 'im1', draftHash: 'old', event: { id: 'ev4', name: 'I' }, tournament: null, players: [], matchMeta: [] })]), /preview changed/, 'a changed draft is refused');
+  const ri = (await r(`select public.events_commit($1::jsonb) j`, [P({ commitKey: 'ck5', importId: 'im1', draftHash: 'h1', event: { id: 'ev5', name: 'I' }, tournament: null, players: [], matchMeta: [] })]))[0].j;
+  const im = (await r(`select status, event_id from event_imports where id = 'im1'`))[0];
+  ok(ri.ok && im.status === 'APPLIED' && im.event_id === 'ev5', 'import applied and linked');
+  await throws(r(`select public.events_commit($1::jsonb)`, [P({ commitKey: 'ck6', importId: 'im1', draftHash: 'h1', event: { id: 'ev6', name: 'I' }, tournament: null, players: [], matchMeta: [] })]), /already applied/, 'an applied import cannot be applied again');
+
+  // audit is append-only
+  await throws(r(`update event_audit set action = 'X'`), /append-only/, 'audit rows cannot be changed');
+  await throws(r(`delete from event_audit`), /append-only/, 'audit rows cannot be deleted');
+  await throws(r(`select public._events_insert_row('players', '{"id":"x"}'::jsonb)`), /not allowed/, 'the insert helper only writes event tables');
+
+  // draft visibility through the public read policies
+  const seen = async (who) => (await as(db, who, (d) => d.query(`select (select count(*)::int from tournaments where id = 'tev1') t, (select count(*)::int from teams where "tournamentId" = 'tev1') tm, (select count(*)::int from groups where "tournamentId" = 'tev1') g, (select count(*)::int from matches where "tournamentId" = 'tev1') m`))).rows[0];
+  const pl = await seen('p3'), an = await seen('anon'), og = await seen('org');
+  ok(pl.t + pl.tm + pl.g + pl.m === 0 && an.t + an.tm + an.g + an.m === 0, 'a draft tournament and its rows are invisible to players and anon');
+  ok(og.t === 1 && og.tm === 2 && og.g === 1 && og.m === 1, 'organizers see the draft');
+  ok((await as(db, 'p3', (d) => d.query(`select count(*)::int n from tournaments`))).rows[0].n === (await r(`select count(*)::int n from tournaments where not "isDraft"`))[0].n, 'every other tournament stays visible');
+  await r(`update tournaments set "isDraft" = false where id = 'tev1'`);
+  ok((await seen('p3')).m === 1, 'published: players see it');
+  await r(`update tournaments set "isDraft" = true where id = 'tev1'`);
+
+  // delete
+  await throws(r(`select public.events_delete('ev1', 'u_admin', 'admin')`).then(async () => { await r(`update events set status = 'PUBLISHED' where id = 'ev5'`); return r(`select public.events_delete('ev5', 'u_admin', 'admin')`); }), /only a draft or cancelled/, 'a published event cannot be deleted');
+  ok((await r(`select count(*)::int n from events where id = 'ev1'`))[0].n === 0 && (await r(`select count(*)::int n from tournaments where id = 'tev1'`))[0].n === 0 && (await r(`select count(*)::int n from matches where id = 'em1'`))[0].n === 0, 'deleting a draft removes its draft tournament, teams and matches');
+  ok((await r(`select count(*)::int n from event_audit where event_id = 'ev1'`))[0].n === 2, 'the audit history of a deleted event is kept');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
