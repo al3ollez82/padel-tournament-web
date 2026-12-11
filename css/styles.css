@@ -1439,3 +1439,4 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .ev-table th, .ev-table td { text-align: left; vertical-align: top; }
 .ev-ops { display: flex; flex-direction: column; gap: 6px; align-items: stretch; min-width: 150px; }
 .ev-ops .btn { white-space: nowrap; }
+.ev-bad { color: var(--bad); font-weight: 600; }
