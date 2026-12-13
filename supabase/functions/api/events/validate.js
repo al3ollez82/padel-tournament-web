@@ -74,25 +74,7 @@ export function validate(draft, plan, opts = {}) {
     else inGroup(who(e.refId), g.name, e.name);
   }
   for (const { label, groups } of groupsOf.values()) if (groups.size > 1) add('error', 'groups', label, 'Is in more than one group (' + [...groups].join(', ') + '). A player belongs to one group.');
-  const listedGroup = new Map();
-  for (const p of d.players || []) if (p.group) { const r = people.find((x) => (x.spellings || [x.name]).some((n) => key(n) === key(p.name))); if (r) listedGroup.set(who(r.id), { name: p.name, group: p.group }); }
-  for (const m of plan.matches) {
-    if (!m.group) continue;
-    for (const r of m.home.refs.concat(m.away.refs)) { const l = listedGroup.get(who(r)); if (l && key(l.group) !== key(m.group)) add('warning', 'groups', m.label, l.name + ' is listed in ' + l.group + ' but plays this ' + m.group + ' match.', matchFix(m)); }
-    const tg = [m.home.team, m.away.team].map((t) => (t ? (teamByKey.get(t.key) || t).group : '')).filter(Boolean);
-    if (tg.length === 2 && key(tg[0]) !== key(tg[1])) add('warning', 'groups', m.label, 'The two teams are in different groups (' + tg.join(' and ') + ').', matchFix(m));
-  }
-
-  // ---- rankings: some ranked and some not in one group; the same ranking twice; a ranking system but no rankings
-  let anyRank = false;
-  for (const g of plan.groups) {
-    const ranked = g.entries.filter((e) => e.ranking), un = g.entries.filter((e) => !e.ranking);
-    if (ranked.length) anyRank = true;
-    if (ranked.length && un.length) add('warning', 'rankings', g.name, 'No ranking for ' + un.map((e) => e.name).join(', ') + ' (the others in the group have one).');
-    const seen = new Map();
-    for (const e of ranked) { const r = key(e.ranking); if (seen.has(r)) add('warning', 'rankings', g.name, seen.get(r) + ' and ' + e.name + ' have the same ranking (' + e.ranking + ').'); else seen.set(r, e.name); }
-  }
-  if (!anyRank && ev.rankingSystem && plan.groups.length) add('warning', 'rankings', 'Rankings', 'The document describes a ranking system, but gives no player rankings.');
+  // 26ca: a match's two sides and their groups are checked by the structure step (a pair from one group, two different groups)
 
   // ---- matches: empty sides, a player twice in one match, the same match twice, the same match number twice
   const sideKey = (s) => s.refs.map(who).sort().join('+');
@@ -164,7 +146,7 @@ export function validate(draft, plan, opts = {}) {
   for (const e of errors) add('error', 'event', M.FIELD_LABEL[e.field] || e.field, e.message, { kind: 'event', field: e.field });
   if (ev.format === 'SOCIAL' && plan.matches.length) add('warning', 'event', 'Event format', 'A Social event, but the document lists ' + plural(plan.matches.length, 'match') + '. They are kept.', { kind: 'event', field: 'format' });
   if (['TOURNAMENT', 'LEAGUE', 'TEAM_CHALLENGE'].includes(ev.format) && plan.kind === 'NONE') add('warning', 'event', 'Event format', 'A ' + M.FORMAT_LABEL[ev.format] + ', but the document lists no groups or matches.', { kind: 'event', field: 'format' });
-  if (ev.format === 'TEAM_CHALLENGE' && !plan.squads.length) add('warning', 'event', 'Event format', 'A Team Challenge, but the document names no squads.', { kind: 'event', field: 'format' });
+  if (ev.format === 'TEAM_CHALLENGE' && plan.kind !== 'GROUPS') add('warning', 'event', 'Event format', 'A Team Challenge, but the document names no squads or groups that play each other.', { kind: 'event', field: 'format' });
   for (const e of (opts.report && opts.report.fieldErrors) || []) if (!(e.field in ev)) add('warning', 'event', M.FIELD_LABEL[e.field] || e.field, 'The document\'s value was not usable (' + e.message + ') Set it here if it is needed.', { kind: 'event', field: e.field });
 
   // ---- totals the document states, compared with what will be created

@@ -15,7 +15,7 @@ const COURTS = [{ id: 'c1', name: 'Court 1', isActive: true }, { id: 'c2', name:
   const T = await import(path.join(root, 'supabase/functions/api/events/structure.js'));
   const X = await import(path.join(root, 'supabase/functions/api/events/matching.js'));
   const V = await import(path.join(root, 'supabase/functions/api/events/validate.js'));
-  assert.ok(/^26b[v-z]-1$/.test(E.APP_VERSION), 'version 26bv-1 or later'); ok();
+  assert.ok(/^26(b[v-z]|c[a-z])-1$/.test(E.APP_VERSION), 'version 26bv-1 or later'); ok();
 
   const A = ['Sara Ali', 'Maria Jose', 'Hana Khan', 'Noor Saleh', 'Lea Dupont', 'Zainab Omar', 'Amal Aziz', 'Rana Sami'].map((nm, i) => acct('a' + i, ...nm.split(' ')));
   A.push(acct('m1', 'Omar', 'Faris', 'MALE'));
@@ -34,14 +34,17 @@ const COURTS = [{ id: 'c1', name: 'Court 1', isActive: true }, { id: 'c2', name:
     ],
   });
   const c = run(base());
-  assert.deepStrictEqual(c.v.counts, { error: 0, warning: 0, info: 0 }, JSON.stringify(c.v.issues));
+  // 26ca: the pairs of a pool are each their own group; that is the one note to tick
+  assert.deepStrictEqual(c.v.counts, { error: 0, warning: 1, info: 0 }, JSON.stringify(c.v.issues));
+  assert.match(c.v.issues[0].message, /Each pair is ranked as its own group/);
+  const pairsAck = c.v.issues.map((i) => i.key);
   assert.ok(find(c.v, 'schedule', /Falcons|Sara Ali/).length === 0, 'back to back is not a clash');
   assert.strictEqual(c.v.overview.matches, 3); assert.strictEqual(c.v.overview.teams, 3); assert.strictEqual(c.v.overview.enrolled, 6);
   assert.strictEqual(c.v.minutes, 30); assert.strictEqual(c.v.minutesKnown, true);
-  assert.strictEqual(V.approvalError(c.v, []), '');
+  assert.strictEqual(V.approvalError(c.v, pairsAck), '');
   const w = base(); w.matches[0].court = ''; const cw = run(w).v;
-  assert.deepStrictEqual(cw.counts, { error: 0, warning: 1, info: 0 }, JSON.stringify(cw.issues));
-  assert.strictEqual(V.approvalError(cw, []), 'Tick each warning as checked first (1 left).');
+  assert.deepStrictEqual(cw.counts, { error: 0, warning: 2, info: 0 }, JSON.stringify(cw.issues));
+  assert.strictEqual(V.approvalError(cw, pairsAck), 'Tick each warning as checked first (1 left).');
   assert.strictEqual(V.approvalError(cw, cw.issues.map((i) => i.key)), '');
   assert.deepStrictEqual(run(w).v.issues.map((i) => i.key), cw.issues.map((i) => i.key), 'the same problem keeps the same key');
   ok();
@@ -89,17 +92,16 @@ const COURTS = [{ id: 'c1', name: 'Court 1', isActive: true }, { id: 'c2', name:
     groups: [{ name: 'A' }, { name: 'B' }], players: [{ name: 'Sara Ali', group: 'A', ranking: '1' }, { name: 'Maria Jose', group: 'A', ranking: '1' }, { name: 'Hana Khan', group: 'A' }, { name: 'Noor Saleh', group: 'B' }],
     matches: [{ number: '1', group: 'B', side1: ['Sara Ali', 'Noor Saleh'], side2: ['Maria Jose', 'Hana Khan'], court: '', start: '' }, { number: '2', group: 'A', side1: ['Sara Ali', 'Hana Khan'], side2: ['Maria Jose', 'Noor Saleh'], court: '', start: '' }] };
   const r6 = run(d6, { report: { fieldErrors: [{ field: 'endTime', message: 'End time must be a time such as 19:30.' }], missing: [{ what: 'Scoring', detail: 'not stated', by: 'AI' }] } });
-  assert.ok(find(r6.v, 'groups', /in more than one group/).some((i) => i.level === 'error'));
-  assert.ok(find(r6.v, 'groups', /is listed in A but plays this B match/).length);
-  assert.ok(find(r6.v, 'rankings', /No ranking for Hana Khan/).length);
-  assert.ok(find(r6.v, 'rankings', /same ranking \(1\)/).length);
+  assert.ok(find(r6.v, 'matches', /two players of a pair are in different groups/).some((i) => i.level === 'error'), 'a pair plays for one group');
+  assert.ok(find(r6.v, 'players', /rankings .* not used/).length, 'individual rankings are ignored');
+  assert.strictEqual(r6.v.issues.filter((i) => i.check === 'rankings').length, 0, '26ca: events never use player rankings');
   assert.ok(find(r6.v, 'counts', /says 10, but 4 players/).length);
   assert.ok(find(r6.v, 'event', /in the past/).length && find(r6.v, 'event', /no location/).length && find(r6.v, 'event', /not usable/).length);
   assert.ok(find(r6.v, 'event', /AI noted/).every((i) => i.level === 'info'));
   ok();
 
   // ---- corrections by hand
-  const d7 = base();
+  const d7 = base(); d7.people = X.matchDraft(d7, A);
   const e1 = V.editEvent(d7, { venue: 'JVT Club', matchMinutes: '', name: 'Pairs Cup' });
   assert.deepStrictEqual(e1.changes, { venue: { from: 'JVT', to: 'JVT Club' }, matchMinutes: { from: 30, to: '' } });
   assert.ok(!('matchMinutes' in e1.event) && e1.event.name === 'Pairs Cup' && d7.event.venue === 'JVT', 'the draft itself is untouched');
@@ -121,7 +123,7 @@ const COURTS = [{ id: 'c1', name: 'Court 1', isActive: true }, { id: 'c2', name:
   assert.strictEqual(p7.matches.length, 2); assert.deepStrictEqual(p7.matches.map((m) => m.index), [0, 2], 'indexes stay those of the document');
   assert.strictEqual(p7.removed[0].label, 'Match 2');
   assert.strictEqual(V.editMatch(d7, p7, 1, { restore: true }, names).match.removed, undefined);
-  assert.ok(T.toCommit(p7, { tournamentId: 't', newId: (p) => p + Math.random() }).matches.length === 2, 'a removed match is not created');
+  assert.ok(T.toCommit(p7, { newId: (p) => p + Math.random() }).ops.filter((o) => o.table === 'event_matches').length === 2, 'a removed match is not created');
   ok();
 
   // ---- wiring

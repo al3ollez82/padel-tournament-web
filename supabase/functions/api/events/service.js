@@ -36,7 +36,7 @@
 //                                            change to the draft makes the approval out of date. Creating the event is phase 7.             its author, admin
 // 26bw-1 (phase 7), create and enrol:
 //   events/import/create { importId, draftHash }   the approved preview becomes the event (Draft), its hidden draft tournament, groups,
-//                                            teams, matches, courts and the event's players, in one transaction (events_commit, once per
+//                                            teams, matches, courts and the event's players, in one transaction (26ca: events_write, once per
 //                                            import). Matched players are enrolled; the rest stay on the unresolved list.              its author, admin
 // 26by-1 (phase 9), watching the event and revised documents (events/monitor.js, events/changes.js):
 //   events/monitor { id }          the event's problems now (missing assignments, group problems, court and player clashes, missing
@@ -51,6 +51,10 @@
 //   affected player once (their lines only); events/announce { id, title, body, audience } posts an announcement (manager)
 //   and messages its players when the event is published. A test, draft or pending event never messages anyone.
 //   events/health                  the setup check after a deploy: tables, SQL functions, AI, WhatsApp              admin
+// 26ca-1: Events are independent of Tournaments. An event never creates or reads a tournament: its groups, members, courts,
+//   rounds, fixtures, matches, pairs, results, group standings and final live in its own tables (supabase/53_event_groups.sql) and
+//   are written only by the SQL functions events_write and events_result. The routes are in events/play.js (listed below).
+//   Ranking is by GROUP only (events/groups.js). Events made before 26ca (model LEGACY, backed by a tournament) are read only.
 
 import * as M from './model.js';
 import * as I from './importer.js';
@@ -60,6 +64,8 @@ import * as V from './validate.js';
 import * as Mon from './monitor.js';
 import * as C from './changes.js';
 import * as N from './notify.js';
+import * as G from './groups.js';
+import { makePlay } from './play.js';
 
 const AUDIT_LIMIT = 200;
 const ASK_MAX = 500;
@@ -71,7 +77,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   const rid = (p) => p + '_' + globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 16);
   const rpc = async (fn, args) => {
     const { data, error } = await db.rpc(fn, args);
-    if (error) { const m = String(error.message || error); throw Object.assign(new Error(m.replace(/^.*?events_(commit|delete|apply): /, '')), { user: /events_(commit|delete|apply): /.test(m) }); }
+    if (error) { const m = String(error.message || error); throw Object.assign(new Error(m.replace(/^.*?events_(commit|delete|apply|write|result): /, '')), { user: /events_(commit|delete|apply|write|result): /.test(m) }); }
     return data;
   };
 
@@ -139,7 +145,19 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   const invalid = (errors) => fail(errors[0].message + (errors.length > 1 ? ' (+' + (errors.length - 1) + ' more)' : ''), { errors });
 
   // ------------------------------------------------------------ routes
-  const R = {};
+  // 26ca: an organizer moved, re-courted or re-paired one match of a published event: its players hear it once
+  async function notifyMatch(e, x, cur, afterRow, who) {
+    if (!notify || !LOUD.includes(e.status) || e.is_test) return null;
+    const side = (k) => cur.players.filter((s) => s.side === k).map((s) => s.player_id);
+    const before = { date: cur.match_date, start: cur.start_time, end: cur.end_time, court: cur.court_id, pairA: side('A'), pairB: side('B') };
+    const people = await playersByIds(before.pairA.concat(before.pairB, afterRow.pairA, afterRow.pairB));
+    const gname = (id) => (x.groups.find((g) => g.id === id) || {}).name || '';
+    const ctx = { eventName: e.name, label: (cur.stage === 'FINAL' ? 'The final' : 'Match ' + cur.match_no) + ' (' + gname(cur.group_a_id) + ' v ' + gname(cur.group_b_id) + ')', version: cur.version + 1,
+      courtName: (id) => (x.appCourts.find((c) => c.id === id) || {}).name || '', nameOf: (id) => nameOf(people.get(id)) };
+    return tell(e, N.matchChanged(cur.id, before, afterRow, ctx, fmt), who);
+  }
+  const PL = makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, loadEvent, staffOf, managesWith, accessOf, tell, notifyMatch });
+  const R = Object.assign({}, PL.R);
   R['events/meta'] = async (req, who, access) => ok({
     formats: M.FORMATS.map((k) => ({ key: k, label: M.FORMAT_LABEL[k] })), categories: M.CATEGORIES.map((k) => ({ key: k, label: M.CATEGORY_LABEL[k] })),
     statuses: M.STATUSES.map((k) => ({ key: k, label: M.STATUS_LABEL[k] })), scopes: M.SCOPES.map((k) => ({ key: k, label: M.SCOPE_LABEL[k] })),
@@ -158,11 +176,12 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     const counts = Object.fromEntries(M.SCOPES.map((s) => [s, rows.filter((e) => M.inScope(e, s, today)).length]));
     rows = rows.filter((e) => M.inScope(e, scope, today) && (!q || (e.name + ' ' + e.code + ' ' + e.venue).toLowerCase().includes(q)));
     const enrolled = rows.length ? must(await db.from('event_players').select('event_id,status').in('event_id', rows.map((e) => e.id))) : [];
+    const members = rows.length ? must(await db.from('event_group_members').select('event_id').in('event_id', rows.map((e) => e.id))) : [];
     const orgs = await playersByIds(rows.map((e) => e.organizer_id));
     rows.sort((a, b) => (scope === 'history' || scope === 'completed' ? -1 : 1) * String(a.event_date || '9999').localeCompare(String(b.event_date || '9999')) || a.name.localeCompare(b.name));
     return ok({ scope, counts, today, events: rows.map((e) => Object.assign(M.eventOut(e), {
       phase: M.phaseOf(e, today), organizerName: nameOf(orgs.get(e.organizer_id)),
-      enrolledCount: enrolled.filter((x) => x.event_id === e.id && x.status === 'ENROLLED').length,
+      enrolledCount: e.model === 'LEGACY' ? enrolled.filter((x) => x.event_id === e.id && x.status === 'ENROLLED').length : members.filter((x) => x.event_id === e.id).length,
       unresolvedCount: enrolled.filter((x) => x.event_id === e.id && x.status === 'UNRESOLVED').length,
     })) });
   };
@@ -176,7 +195,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     ]);
     const people = await playersByIds([e.organizer_id, e.created_by, e.published_by].concat(players.map((p) => p.player_id), staff.map((s) => s.player_id), log.map((a) => a.actor_id)));
     let tournament = null;
-    if (e.tournament_id) {
+    if (e.tournament_id && e.model === 'LEGACY') {
       const t = must(await db.from('tournaments').select('id,name,type,stage,status,isDraft').eq('id', e.tournament_id).maybeSingle());
       if (t) tournament = { id: t.id, name: t.name, type: t.type, stage: t.stage, status: t.status, isDraft: !!t.isDraft };
     }
@@ -189,7 +208,9 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
       updates: updates.map((u) => ({ id: u.id, title: u.title, body: u.body, at: u.at, by: u.by_id })),
       activity: log.map((a) => ({ seq: a.seq, action: a.action, at: a.at, actor: nameOf(people.get(a.actor_id)) || a.actor_id, detail: a.detail })),
       tournament,
-      can: { edit: M.editable(e), delete: who.role === 'admin' && M.deletable(e), staff: who.role === 'admin', transitions: M.allowedTransitions(e, who.role, access, manages) },
+      play: e.model === 'LEGACY' ? null : await PL.modelOut(await PL.loadModel(e), who.userId),
+      appCourts: must(await db.from('courts').select('id,name,isActive')).filter((c) => c.isActive !== false).map((c) => ({ id: c.id, name: c.name })),
+      can: { edit: M.editable(e) && e.model !== 'LEGACY', play: M.editable(e) && e.model !== 'LEGACY', results: e.model !== 'LEGACY' && (['PUBLISHED', 'ACTIVE'].includes(e.status) || (e.status === 'COMPLETED' && who.role === 'admin')), delete: who.role === 'admin' && M.deletable(e), staff: who.role === 'admin', transitions: M.allowedTransitions(e, who.role, access, manages) },
     });
   };
 
@@ -201,13 +222,14 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     if (!row.organizer_id) row.organizer_id = who.userId;
     const key = String(req.key || '').trim().slice(0, 80) || rid('key');
     const id = rid('ev');
-    const res = await rpc('events_commit', { p: { commitKey: who.userId + ':' + key, actorId: who.userId, actorRole: who.role, event: Object.assign({ id }, row),
+    const res = await rpc('events_write', { p: { eventId: id, actorId: who.userId, actorRole: who.role, create: { commitKey: who.userId + ':' + key, event: row }, ops: [],
       audit: [{ action: 'EVENT_CREATED', detail: { via: 'form', name: row.name } }] } });
     const e = await loadEvent(res.eventId);
     return ok({ event: M.eventOut(e), duplicate: !!res.duplicate });
   };
 
   R['events/update'] = async (req, who, access, e) => {
+    if (e.model === 'LEGACY') return fail(PL.LEGACY_MSG);
     if (!M.editable(e)) return fail('A ' + M.STATUS_LABEL[e.status].toLowerCase() + ' event cannot be edited.');
     const version = Number(req.version);
     if (!Number.isInteger(version)) return fail('Reload the event and try again.');
@@ -228,6 +250,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     const change = String(req.change || ''), t = M.TRANSITIONS[change];
     const err = M.transitionError(change, e, who.role, access, managesWith(e, who, staff));
     if (err) return fail(err);
+    if (e.model === 'LEGACY' && change !== 'cancel') return fail(PL.LEGACY_MSG);
     const at = now().toISOString(), reason = String(req.reason || '').trim().slice(0, 500);
     if (change === 'cancel' && !reason) return fail('Say why the event is cancelled. Players will see the reason.');
     const set = { status: t.to, version: e.version + 1, updated_by: who.userId, updated_at: at };
@@ -246,10 +269,8 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     await audit(who, e.id, t.audit, { from: e.status, to: t.to, reason: reason || undefined });
     const after = await loadEvent(e.id);
     let notified = null;
-    if (change === 'publish') {      // 26bz: every enrolled player hears once that they are in the event
-      const { L } = await liveOf(after);
-      const eps = must(await db.from('event_players').select('*').eq('event_id', e.id));
-      notified = await tell(after, N.published(L, eps, fmt), who);
+    if (change === 'publish' && after.model !== 'LEGACY') {      // 26bz/26ca: every group member hears once that they are in the event
+      notified = await tell(after, N.published(await PL.modelOut(await PL.loadModel(after)), after, fmt), who);
     }
     return ok({ event: M.eventOut(after), notified });
   };
@@ -292,77 +313,26 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     return ok({ activity: log.map((a) => ({ seq: a.seq, action: a.action, at: a.at, actor: nameOf(people.get(a.actor_id)) || a.actor_id, role: a.actor_role, detail: a.detail })) });
   };
 
+  // ---- 26bx/26ca: the events the signed-in player is a member of (published, active, completed; a published event that was
+  // cancelled stays, marked; never a test event unless they are a test player), with their group and the champion
   R['events/mine'] = async (req, who) => {
-    const mine = must(await db.from('event_players').select('event_id,group_name,team_id,ranking').eq('player_id', who.userId).eq('status', 'ENROLLED'));
+    const mine = must(await db.from('event_group_members').select('event_id,group_id').eq('player_id', who.userId));
     if (!mine.length) return ok({ events: [] });
-    const rows = must(await db.from('events').select('*').in('id', mine.map((m) => m.event_id))).filter((e) => (['PUBLISHED', 'ACTIVE', 'COMPLETED'].includes(e.status) || (e.status === 'CANCELLED' && e.published_at)) && !e.is_test);      // 26bx: a published event that was cancelled stays, marked
+    const meRow = must(await db.from('players').select('is_test_player').eq('id', who.userId).maybeSingle());
+    const rows = must(await db.from('events').select('*').in('id', mine.map((m) => m.event_id)))
+      .filter((e) => e.model !== 'LEGACY' && (['PUBLISHED', 'ACTIVE', 'COMPLETED'].includes(e.status) || (e.status === 'CANCELLED' && e.published_at)) && (!e.is_test || (meRow && meRow.is_test_player)));
+    const gids = mine.map((m) => m.group_id).concat(rows.map((e) => e.champion_group_id).filter(Boolean));
+    const groups = gids.length ? must(await db.from('event_groups').select('id,name').in('id', gids)) : [];
+    const table = rows.length ? must(await db.from('event_group_standings').select('event_id,group_id,rank,points').in('event_id', rows.map((e) => e.id))) : [];
+    const gn = (id) => (groups.find((g) => g.id === id) || {}).name || '';
     const today = M.dubaiToday(now());
-    return ok({ events: rows.map((e) => { const me = mine.find((m) => m.event_id === e.id); return { id: e.id, code: e.code, name: e.name, format: e.format, formatLabel: M.FORMAT_LABEL[e.format], category: e.category, categoryLabel: M.CATEGORY_LABEL[e.category], eventDate: e.event_date, startTime: e.start_time, endTime: e.end_time, venue: e.venue, imageUrl: e.image_url, status: e.status, statusLabel: M.STATUS_LABEL[e.status], phase: M.phaseOf(e, today), group: me.group_name, ranking: me.ranking }; })
+    return ok({ events: rows.map((e) => { const me = mine.find((m) => m.event_id === e.id); const st = table.find((r) => r.event_id === e.id && r.group_id === me.group_id);
+      return { id: e.id, code: e.code, name: e.name, format: e.format, formatLabel: M.FORMAT_LABEL[e.format], category: e.category, categoryLabel: M.CATEGORY_LABEL[e.category], eventDate: e.event_date, startTime: e.start_time, endTime: e.end_time, venue: e.venue, imageUrl: e.image_url, status: e.status, statusLabel: M.STATUS_LABEL[e.status], phase: M.phaseOf(e, today),
+        group: gn(me.group_id), groupRank: st ? st.rank : null, groupPoints: st ? st.points : null, champion: gn(e.champion_group_id), championIsMine: !!e.champion_group_id && e.champion_group_id === me.group_id }; })
       .sort((a, b) => String(a.eventDate).localeCompare(String(b.eventDate))) });
   };
-
-  // ---- 26bx: the player's own view of one event they are enrolled in (published, active or completed; never a test event).
-  // Names only, never contact details; their matches, opponents, times and courts; their group's standings; announcements.
-  const SHOWN = ['PUBLISHED', 'ACTIVE', 'COMPLETED'];
-  R['events/mine/get'] = async (req, who) => {
-    const id = String(req.id || '');
-    const me = id ? must(await db.from('event_players').select('*').eq('event_id', id).eq('player_id', who.userId).eq('status', 'ENROLLED').maybeSingle()) : null;
-    const e = me ? await loadEvent(id) : null;
-    if (!e || !(SHOWN.includes(e.status) || (e.status === 'CANCELLED' && e.published_at)) || e.is_test) return fail('Event not found.', { notFound: true });
-    const today = M.dubaiToday(now());
-    const [updates, squads, meta] = await Promise.all([
-      db.from('event_updates').select('id,title,body,at,audience').eq('event_id', e.id).order('at', { ascending: false }).limit(30).then(must),
-      db.from('event_squads').select('*').eq('event_id', e.id).order('sort').then(must),
-      db.from('event_match_meta').select('match_id,match_no,end_time').eq('event_id', e.id).then(must),
-    ]);
-    const s = e.tournament_id && readState ? await readState(['tournaments', 'courts', 'teams', 'groups', 'matches']) : null;
-    const t = s ? s.tournaments.find((x) => x.id === e.tournament_id && !x.isDraft) : null;
-    const name = (pid) => E.fullName(E.playerById(s || { players: [] }, pid)) || 'Player';
-    const names = (ids) => (ids || []).map(name);
-    let team = null, group = null, matches = [], standings = [];
-    if (t) {
-      const amer = E.isAmericano(t);
-      const tm = s.teams.find((x) => x.tournamentId === t.id && (x.playerIds || []).includes(who.userId));
-      if (tm && !amer) team = { id: tm.id, partners: names(tm.playerIds.filter((p) => p !== who.userId)) };
-      const groups = s.groups.filter((g) => g.tournamentId === t.id);
-      const g = groups.find((x) => (tm && (x.teamIds || []).includes(tm.id)) || (x.playerIds || []).includes(who.userId));
-      if (g) group = { id: g.id, name: g.name };
-      const metaOf = new Map(meta.map((x) => [x.match_id, x]));
-      const sideIds = (m, side) => {
-        if (m[side + 'TeamId']) { const x = s.teams.find((y) => y.id === m[side + 'TeamId']); return x ? x.playerIds : []; }
-        return m[side + 'PlayerIds'] || [];
-      };
-      const groupName = new Map(groups.map((x) => [x.id, x.name]));
-      matches = s.matches.filter((m) => m.tournamentId === t.id).map((m) => {
-        const home = sideIds(m, 'home'), away = sideIds(m, 'away');
-        const mine = home.includes(who.userId) ? 'home' : away.includes(who.userId) ? 'away' : '';
-        if (!mine) return null;
-        const st = E.matchStatus(m), played = st === 'FINISHED' && E.hasScore(m);
-        const my = mine === 'home' ? m.homeScore : m.awayScore, their = mine === 'home' ? m.awayScore : m.homeScore;
-        const mm = metaOf.get(m.id) || {};
-        return { id: m.id, number: mm.match_no || '', group: groupName.get(m.groupId) || '', stage: m.stage, date: m.date || '', time: m.time || '', endTime: mm.end_time || '',
-          court: m.courtId ? E.courtName(s, m.courtId) : '', partners: names((mine === 'home' ? home : away).filter((p) => p !== who.userId)), opponents: names(mine === 'home' ? away : home),
-          status: st, myScore: played ? my : null, theirScore: played ? their : null, result: played ? (my > their ? 'WON' : my < their ? 'LOST' : 'TIED') : '' };
-      }).filter(Boolean).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time) || String(a.number).localeCompare(String(b.number), undefined, { numeric: true }));
-      if (g) {
-        standings = amer
-          ? E.americanoRanking(s, g.id).map((r, i) => ({ rank: r.rank || i + 1, name: name(r.playerId), mine: r.playerId === who.userId, played: r.played, wins: r.wins, losses: r.losses, points: r.points, diff: r.difference }))
-          : E.standings(s, g.id).map((r, i) => { const x = s.teams.find((y) => y.id === r.teamId); return { rank: i + 1, name: names(x && x.playerIds).join(' & '), mine: !!(x && x.playerIds.includes(who.userId)), played: r.played, wins: r.wins, losses: r.losses, points: r.matchPoints, diff: r.gamesDifference }; });
-      }
-    }
-    const squad = squads.find((q) => q.id === me.squad_id || (q.player_ids || []).includes(who.userId) || q.captain_id === who.userId);
-    const squadOut = squad ? { name: squad.name, captain: squad.captain_id ? name(squad.captain_id) : '', members: names(squad.player_ids) } : null;
-    return ok({
-      event: { id: e.id, code: e.code, name: e.name, description: e.description, format: e.format, formatLabel: M.FORMAT_LABEL[e.format], category: e.category, categoryLabel: M.CATEGORY_LABEL[e.category],
-        status: e.status, statusLabel: M.STATUS_LABEL[e.status], phase: M.phaseOf(e, today), eventDate: e.event_date, endDate: e.end_date, startTime: e.start_time, endTime: e.end_time, venue: e.venue,
-        imageUrl: e.image_url, matchFormat: e.match_format, scoringRules: e.scoring_rules, rankingSystem: e.ranking_system, rules: e.rules, specialInstructions: e.special_instructions,
-        cancelReason: e.cancel_reason },
-      me: { group: (group && group.name) || me.group_name, ranking: me.ranking, level: me.level, partners: team ? team.partners : [] },
-      squad: squadOut, matches, standings, standingsKind: t && E.isAmericano(t) ? 'PLAYERS' : 'TEAMS', groupName: group ? group.name : me.group_name,
-      tournamentId: t ? t.id : '', updates: updates.filter((u) => !(u.audience || []).length || u.audience.includes(who.userId) || u.audience.includes(me.group_name))      // an announcement for some players only
-        .map((u) => ({ id: u.id, title: u.title, body: u.body, at: u.at })),
-    });
-  };
+  // ---- 26bx/26ca: one event as players see it (same as events/view)
+  R['events/mine/get'] = async (req, who) => PL.R['events/view'](req, who);
 
   // ---- 26bs-1: the AI importer. The AI reads the document only; importer.js checks its answer; nothing is written to events yet.
   const importOut = (r, withText) => Object.assign({
@@ -544,43 +514,29 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     const { row, errors } = M.cleanEventFields(imp.draft.event || {}, { partial: true });
     if (!row.name) errors.push({ field: 'name', message: 'The event needs a name.' });
     if (errors.length) return invalid(errors);
-    const eid = rid('ev'), tid = plan.tournament ? rid('t') : '';
-    const rows = T.toCommit(plan, { tournamentId: tid, newId: rid, today: M.dubaiToday(now()) });
-    const courtIds = [...new Set(plan.courts.map((c) => c.courtId).filter(Boolean))];
-    const event = Object.assign({ id: eid }, row, { organizer_id: who.userId, court_ids: courtIds, is_test: !!imp.draft.isTest });
-    const enrolled = rows.players.filter((p) => p.status === 'ENROLLED').length, unresolved = rows.players.length - enrolled;
-    const totals = { players: rows.players.length, enrolled, unresolved, groups: rows.groups.length, teams: rows.teams.length, matches: rows.matches.length, squads: rows.squads.length, courts: courtIds.length };
+    // 26ca: the event's own groups, members, courts, rounds, fixtures, matches and pairs; never a tournament
+    const eid = rid('ev');
+    const rows = T.toCommit(plan, { newId: rid });
+    const event = Object.assign({}, row, { organizer_id: who.userId, court_ids: rows.courtIds, is_test: !!imp.draft.isTest });
+    const totals = rows.totals;
     let res;
     try {
-      res = await rpc('events_commit', { p: Object.assign({ commitKey: 'import:' + imp.id, importId: imp.id, draftHash: imp.draft_hash, actorId: who.userId, actorRole: who.role, event }, rows, {
-        audit: [{ action: 'EVENT_CREATED', detail: { via: 'import', importId: imp.id, name: row.name, tournamentId: tid, kind: plan.kind, approvedBy: a.by, approvedAt: a.at } },
-          { action: 'PLAYERS_ENROLLED', detail: { importId: imp.id, enrolled, unresolved, names: rows.players.filter((p) => p.status !== 'ENROLLED').map((p) => p.source_name).slice(0, 50) } }] }) });
+      res = await rpc('events_write', { p: { eventId: eid, actorId: who.userId, actorRole: who.role, create: { commitKey: 'import:' + imp.id, importId: imp.id, draftHash: imp.draft_hash, event }, ops: rows.ops,
+        audit: [{ action: 'EVENT_CREATED', detail: { via: 'import', importId: imp.id, name: row.name, kind: plan.kind, approvedBy: a.by, approvedAt: a.at, totals } },
+          { action: 'PLAYERS_ENROLLED', detail: { importId: imp.id, enrolled: totals.enrolled, unresolved: totals.unresolved, members: totals.members, names: plan.players.filter((p) => p.status !== 'ENROLLED').map((p) => p.name).slice(0, 50) } }] } });
     } catch (e) {
       if (e.user) return fail('The event was not created: ' + e.message + '.', { conflict: /changed/.test(e.message) });
       throw e;
     }
-    return ok({ eventId: res.eventId, duplicate: !!res.duplicate, totals, tournamentId: tid });
+    return ok({ eventId: res.eventId, duplicate: !!res.duplicate, totals });
   };
-  // ---- 26by: the event as it stands, its problems, and the AI Assistant
+  // ---- 26by/26ca: the event as it stands (its own tables), its problems, and the AI Assistant
+  const legacyFail = () => fail(PL.LEGACY_MSG);
   async function liveOf(e) {
-    const [eps, meta] = await Promise.all([
-      db.from('event_players').select('*').eq('event_id', e.id).then(must),
-      db.from('event_match_meta').select('*').eq('event_id', e.id).then(must),
-    ]);
-    const s = e.tournament_id && readState ? await readState(['tournaments', 'courts', 'teams', 'groups', 'matches']) : { players: must(await db.from('players').select('id,firstName,lastName,username')) };
-    return { L: Mon.live(e, eps, meta, s), s };
-  }
-  function standingsOf(L, s) {
-    const out = {};
-    if (!L.tournament) return out;
-    for (const g of L.groups) {
-      try {
-        out[g.id] = L.rotating
-          ? E.americanoRanking(s, g.id).map((r, i) => ({ rank: r.rank || i + 1, name: L.nameOf(r.playerId), played: r.played, wins: r.wins, losses: r.losses, points: r.points, diff: r.difference }))
-          : E.standings(s, g.id).map((r, i) => ({ rank: i + 1, name: ((L.teams.find((x) => x.id === r.teamId) || { names: [] }).names).join(' & '), played: r.played, wins: r.wins, losses: r.losses, points: r.matchPoints, diff: r.gamesDifference }));
-      } catch (err) { out[g.id] = []; }
-    }
-    return out;
+    const play = await PL.modelOut(await PL.loadModel(e));
+    const eps = must(await db.from('event_players').select('*').eq('event_id', e.id));
+    const people = await playersByIds(eps.map((p) => p.player_id));
+    return Mon.live(e, play, eps.map((p) => Object.assign({}, p, { name: p.player_id ? nameOf(people.get(p.player_id)) : '' })));
   }
   async function questionsOf(e, limit) {
     const rows = must(await db.from('event_audit').select('*').eq('event_id', e.id).eq('action', 'AI_QUESTION').order('seq', { ascending: false }).limit(limit || 10));
@@ -588,13 +544,16 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     return rows.map((a) => ({ at: a.at, by: nameOf(people.get(a.actor_id)) || a.actor_id, question: (a.detail || {}).question || '', answer: (a.detail || {}).answer || '', answered: (a.detail || {}).answered !== false }));
   }
   R['events/monitor'] = async (req, who, access, e) => {
-    const { L } = await liveOf(e);
+    if (e.model === 'LEGACY') return legacyFail();
+    const L = await liveOf(e);
     const mon = Mon.monitor(L, { nowLocal: Mon.dubaiNow(now()) });
+    const gm = L.matches.filter((m) => m.stage === 'GROUP' && m.status !== 'CANCELLED');
     return ok({ monitor: mon, checks: Mon.CHECK_LABEL, questions: await questionsOf(e), aiReady: !!ai,
-      totals: { players: L.players.length, enrolled: L.players.filter((p) => p.status === 'ENROLLED').length, groups: L.groups.length, teams: L.rotating ? 0 : L.teams.length,
-        matches: L.matches.length, played: L.matches.filter((m) => m.status === 'FINISHED').length, live: L.matches.filter((m) => m.status === 'LIVE').length } });
+      totals: { players: L.players.length, enrolled: L.players.filter((p) => p.status === 'ENROLLED').length, groups: L.groups.length, members: L.groups.reduce((n, g) => n + g.members.length, 0),
+        matches: gm.length, confirmed: gm.filter((m) => m.status === 'CONFIRMED').length, live: gm.filter((m) => m.status === 'LIVE').length } });
   };
   R['events/ask'] = async (req, who, access, e) => {
+    if (e.model === 'LEGACY') return legacyFail();
     const question = String(req.question || '').replace(/\s+/g, ' ').trim();
     if (!question) return fail('Type a question about this event.');
     if (question.length > ASK_MAX) return fail('Keep the question under ' + ASK_MAX + ' characters.');
@@ -602,10 +561,10 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     const since = new Date(now().getTime() - 3600 * 1000).toISOString();
     const asked = must(await db.from('event_audit').select('seq').eq('actor_id', who.userId).eq('action', 'AI_QUESTION').gte('at', since));
     if (asked.length >= askPerHour) return fail('You have asked ' + askPerHour + ' questions in the last hour. Please wait a little.');
-    const { L, s } = await liveOf(e);
+    const L = await liveOf(e);
     const mon = Mon.monitor(L, { nowLocal: Mon.dubaiNow(now()) });
     let res;
-    try { res = await ai.extract({ system: Mon.ASK_SYSTEM, user: Mon.askMessage(Mon.facts(L, mon, standingsOf(L, s)), question), schema: Mon.ASK_SCHEMA }); }
+    try { res = await ai.extract({ system: Mon.ASK_SYSTEM, user: Mon.askMessage(Mon.facts(L, mon), question), schema: Mon.ASK_SCHEMA }); }
     catch (err) { return fail(err && err.refusal ? 'The AI declined to answer this question.' : 'The AI service did not answer (' + String((err && err.message) || err).slice(0, 200) + '). Try again in a moment.'); }
     const data = (res && res.data) || {};
     const answer = String(data.answer || '').trim().slice(0, 4000) || 'The AI gave no answer.';
@@ -614,28 +573,19 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     return ok({ answer, answered, questions: await questionsOf(e) });
   };
 
-  // ---- 26by: a revised document against the event: the change report, and applying the accepted changes
+  // ---- 26by/26ca: a revised document against the event: the change report, and applying the accepted changes
   async function currentOf(e) {
-    const tid = e.tournament_id || '';
-    const [players, meta, courts, t, teams, groups, matches] = await Promise.all([
-      db.from('event_players').select('*').eq('event_id', e.id).then(must),
-      db.from('event_match_meta').select('*').eq('event_id', e.id).then(must),
-      courtsList(),
-      tid ? db.from('tournaments').select('id,type,stage,isDraft').eq('id', tid).maybeSingle().then(must) : null,
-      tid ? db.from('teams').select('*').eq('tournamentId', tid).then(must) : [],
-      tid ? db.from('groups').select('*').eq('tournamentId', tid).then(must) : [],
-      tid ? db.from('matches').select('*').eq('tournamentId', tid).then(must) : [],
-    ]);
-    const ids = players.map((p) => p.player_id).concat(teams.flatMap((x) => x.playerIds || []), matches.flatMap((m) => (m.homePlayerIds || []).concat(m.awayPlayerIds || [])));
-    const people = await playersByIds(ids);
+    const x = await PL.loadModel(e);
+    const players = must(await db.from('event_players').select('*').eq('event_id', e.id));
+    const people = await playersByIds(players.map((p) => p.player_id).concat(x.members.map((m) => m.player_id), x.groups.map((g) => g.captain_id)));
     const names = new Map([...people].map(([id, p]) => [id, nameOf(p)]));
-    return { event: e, players, meta, courts, tournament: t || null, teams, groups,
-      matches: matches.filter((m) => (m.stage || 'GROUP') === 'GROUP' && !m.draw).sort((a, b) => (Number(a.slot) || 0) - (Number(b.slot) || 0)), names };
+    return { event: e, players, groups: x.groups, members: x.members, matches: x.matches, fixtures: x.fixtures, courts: x.appCourts, names };
   }
   async function changeReport(imp, who, access) {
     const e = await loadEvent(imp.event_id);
     if (!e) return { error: 'The event of this import no longer exists.' };
     if (!M.canManage(who.role, access, managesWith(e, who, await staffOf(e.id)))) return { error: 'You no longer manage this event.', forbidden: true };      // 26bz: checked again, not only when the import was made
+    if (e.model === 'LEGACY') return { error: PL.LEGACY_MSG };
     const cur = await currentOf(e);
     const plan = T.buildPlan(imp.draft, cur.courts, imp.draft.courtMap);
     const r = C.diff(cur, imp.draft, plan);
@@ -671,29 +621,39 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     if (open.length) return fail('Accept or reject every change first (' + open.length + ' still open).', { open: open.map((c) => c.key) });
     const lockedOk = x.r.changes.filter((c) => c.locked && accept.has(c.key));
     if (lockedOk.length) return fail(lockedOk[0].item + ': ' + lockedOk[0].locked);
-    const sim = C.simulate(x.cur, x.r.changes, [...accept], { newId: rid, today: M.dubaiToday(now()) });
+    const sim = C.simulate(x.cur, x.r.changes, [...accept], { newId: rid });
     if (sim.errors.length) return fail(sim.errors[0] + (sim.errors.length > 1 ? ' (+' + (sim.errors.length - 1) + ' more)' : ''), { errors: sim.errors });
     const brief = (c) => ({ key: c.key, kind: c.kind, item: c.item, from: c.from, to: c.to });
     const accepted = x.r.changes.filter((c) => accept.has(c.key)).map(brief);
     const rejected = x.r.changes.filter((c) => !accept.has(c.key)).map((c) => Object.assign(brief(c), c.locked ? { locked: c.locked } : {}));
-    const res = await rpc('events_apply', { p: { importId: imp.id, draftHash: imp.draft_hash, eventId: x.e.id, version: x.e.version, actorId: who.userId, actorRole: who.role, ops: sim.ops,
-      audit: [{ action: 'EVENT_REIMPORT_APPLIED', detail: { importId: imp.id, fileName: imp.file_name, accepted, rejected, rows: sim.ops.length } }] } });
+    let res;
+    try {
+      res = await rpc('events_write', { p: { eventId: x.e.id, version: x.e.version, bump: true, actorId: who.userId, actorRole: who.role, apply: { importId: imp.id, draftHash: imp.draft_hash }, ops: sim.ops,
+        audit: [{ action: 'EVENT_REIMPORT_APPLIED', detail: { importId: imp.id, fileName: imp.file_name, accepted, rejected, rows: sim.ops.length } }] } });
+    } catch (err) {
+      if (err.user) return fail(err.message.charAt(0).toUpperCase() + err.message.slice(1) + '.', { conflict: /changed/.test(err.message) });
+      const m = String(err.message || err);
+      if (/events: |foreign key|duplicate key/.test(m)) return fail('These changes cannot be applied together: ' + m.replace(/^.*events: /, '') + '. Nothing was changed.');
+      throw err;
+    }
     // 26bz: on a published or active event, each affected player hears once what changed for them
-    const enrolledAfter = must(await db.from('event_players').select('player_id,status').eq('event_id', x.e.id)).filter((p) => p.status === 'ENROLLED' && p.player_id).map((p) => p.player_id);
-    const notified = await tell(x.e, N.changed(x.cur, x.r.changes, [...accept], { importId: imp.id, enrolledAfter }, fmt), who);
-    return ok({ eventId: x.e.id, accepted: accepted.length, rejected: rejected.length, rows: res.rows, version: res.version, notified });
+    const membersAfter = must(await db.from('event_group_members').select('player_id').eq('event_id', x.e.id)).map((m) => m.player_id);
+    const notified = await tell(x.e, N.changed(x.cur, x.r.changes, [...accept], { importId: imp.id, membersAfter }, fmt), who);
+    return ok({ eventId: x.e.id, accepted: accepted.length, rejected: rejected.length, rows: sim.ops.length, version: res.version, notified });
   };
-  // ---- 26bz: announcements, and the setup check after a deploy
+  // ---- 26bz: announcements (26ca: the audience is everyone, or some of the event's groups), and the setup check after a deploy
   R['events/announce'] = async (req, who, access, e) => {
+    if (e.model === 'LEGACY') return legacyFail();
     if (!M.editable(e)) return fail('A ' + M.STATUS_LABEL[e.status].toLowerCase() + ' event cannot get new announcements.');
     const title = String(req.title || '').replace(/\s+/g, ' ').trim().slice(0, 120), body = String(req.body || '').trim().slice(0, 2000);
     if (!title) return fail('Give the announcement a title.');
-    const eps = must(await db.from('event_players').select('*').eq('event_id', e.id));
-    const groups = [...new Set(eps.map((p) => p.group_name).filter(Boolean))];
+    const x = await PL.loadModel(e);
+    const groups = [...new Set(x.groups.map((g) => g.name).concat(x.groups.map((g) => g.pool || '').filter(Boolean)))];      // a group, or a pool of pair-groups
     const audience = [...new Set((Array.isArray(req.audience) ? req.audience : []).map(String))].filter((g) => groups.includes(g));
     const row = { id: rid('eu'), event_id: e.id, title, body, audience, by_id: who.userId, notified: false };
     must(await db.from('event_updates').insert(row));
-    const notified = await tell(e, N.announced(Object.assign({ eventName: e.name }, row), eps), who);
+    const members = x.members.map((m) => { const g = x.groups.find((y) => y.id === m.group_id) || {}; return { playerId: m.player_id, group: g.name || '', pool: g.pool || '' }; });
+    const notified = await tell(e, N.announced(Object.assign({ eventName: e.name }, row), members), who);
     if (notified.queued || notified.duplicates) must(await db.from('event_updates').update({ notified: true }).eq('id', row.id));
     await audit(who, e.id, 'ANNOUNCEMENT_POSTED', { updateId: row.id, title, audience, notified: notified.queued });
     return ok({ update: { id: row.id, title, body, audience }, notified, groups });
@@ -701,10 +661,9 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   R['events/health'] = async () => {
     const checks = [];
     const probe = async (name, fn) => { try { const why = await fn(); checks.push({ name, ok: !why, detail: why || '' }); } catch (err) { checks.push({ name, ok: false, detail: String((err && err.message) || err).slice(0, 200) }); } };
-    for (const t of ['events', 'event_players', 'event_imports', 'event_match_meta', 'event_updates', 'event_audit']) await probe('Table ' + t, async () => { const { error } = await db.from(t).select('*').limit(1); return error ? error.message : ''; });
-    await probe('Tournament columns eventId and isDraft', async () => { const { error } = await db.from('tournaments').select('id,eventId,isDraft').limit(1); return error ? 'Run supabase/51_events.sql: ' + error.message : ''; });
-    await probe('SQL function events_commit (51_events.sql)', async () => { const { error } = await db.rpc('events_commit', { p: {} }); return error && /commitKey is required/.test(error.message) ? '' : 'Run supabase/51_events.sql' + (error ? ': ' + error.message : ''); });
-    await probe('SQL function events_apply (52_events_apply.sql)', async () => { const { error } = await db.rpc('events_apply', { p: {} }); return error && /event not found/.test(error.message) ? '' : 'Run supabase/52_events_apply.sql' + (error ? ': ' + error.message : ''); });
+    for (const t of ['events', 'event_players', 'event_imports', 'event_updates', 'event_audit', 'event_groups', 'event_group_members', 'event_matches', 'event_match_players', 'event_match_results', 'event_group_standings', 'event_finals']) await probe('Table ' + t, async () => { const { error } = await db.from(t).select('*').limit(1); return error ? error.message : ''; });
+    await probe('SQL function events_write (53_event_groups.sql)', async () => { const { error } = await db.rpc('events_write', { p: {} }); return error && /event id is required/.test(error.message) ? '' : 'Run supabase/53_event_groups.sql' + (error ? ': ' + error.message : ''); });
+    await probe('SQL function events_result (53_event_groups.sql)', async () => { const { error } = await db.rpc('events_result', { p: {} }); return error && /event not found/.test(error.message) ? '' : 'Run supabase/53_event_groups.sql' + (error ? ': ' + error.message : ''); });
     await probe('AI (ANTHROPIC_API_KEY)', async () => (ai ? '' : 'Set the ANTHROPIC_API_KEY secret, then deploy the api function again.'));
     await probe('WhatsApp notifications', async () => {
       if (!notify) return 'The WhatsApp service is not set up on this server (docs/WHATSAPP.md).';
@@ -733,6 +692,11 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     'events/import/validate': 'IMPORT', 'events/import/edit': 'IMPORT', 'events/import/approve': 'IMPORT', 'events/import/create': 'IMPORT',
     'events/monitor': 'MANAGER', 'events/ask': 'MANAGER', 'events/import/changes': 'IMPORT', 'events/import/apply': 'IMPORT',
     'events/announce': 'MANAGER', 'events/health': 'ADMIN',
+    // 26ca: the event's own groups, schedule, results, standings and final (events/play.js)
+    'events/groups/save': 'MANAGER', 'events/groups/delete': 'MANAGER', 'events/members/add': 'MANAGER', 'events/members/remove': 'MANAGER', 'events/captain': 'MANAGER',
+    'events/courts/set': 'MANAGER', 'events/schedule/generate': 'MANAGER', 'events/match/save': 'MANAGER', 'events/match/status': 'MANAGER', 'events/match/delete': 'MANAGER',
+    'events/result': 'MANAGER', 'events/tie/set': 'MANAGER', 'events/final/open': 'MANAGER', 'events/final/reset': 'MANAGER', 'events/history': 'MANAGER',
+    'events/final/pick': 'ANY', 'events/view': 'ANY', 'events/browse': 'ANY',
   };
 
   async function handle(req) {

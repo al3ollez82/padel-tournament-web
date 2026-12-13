@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -920,7 +920,7 @@ await test('v26g: residency, the create-match switch, draw method, re-pairing an
     const fields = { name: '  Friday   Night Padel ', description: 'Social evening', format: 'social', category: 'MIXED', eventDate: '2027-01-15', startTime: '7:30 pm', endTime: '22:00', venue: 'JVT Courts', playersCount: 16, maxPlayers: 24, courtsCount: 2, courtIds: ['c1', 'c2'], registrationDeadline: '2027-01-12', rules: 'Be on time.', imageUrl: PNG };
     const r = await ev({ action: 'events/create', token: org.token, key: 'form-1', fields }); assert.equal(r.ok, true, r.error);
     assert.equal(r.event.name, 'Friday Night Padel'); assert.equal(r.event.status, 'DRAFT'); assert.equal(r.event.format, 'SOCIAL'); assert.equal(r.event.startTime, '19:30');
-    assert.match(r.event.code, /^EV-\d{4}$/); assert.match(r.event.imageUrl, /^https:\/\/files\.test\//); assert.deepEqual(r.event.tabs, ['overview', 'players', 'settings', 'assistant', 'activity']);
+    assert.match(r.event.code, /^EV-\d{4}$/); assert.match(r.event.imageUrl, /^https:\/\/files\.test\//); assert.deepEqual(r.event.tabs, ['overview', 'groups', 'players', 'history', 'settings', 'assistant', 'activity']);
     const again = await ev({ action: 'events/create', token: org.token, key: 'form-1', fields }); assert.equal(again.ok, true); assert.equal(again.duplicate, true); assert.equal(again.event.id, r.event.id);
     assert.equal((await rows(`select count(*)::int c from events where name = 'Friday Night Padel'`))[0].c, 1);
     evId = r.event.id; evVersion = r.event.version;
@@ -979,32 +979,32 @@ await test('v26g: residency, the create-match switch, draw method, re-pairing an
     assert.deepEqual(acts.slice(-5), ['EVENT_SUBMITTED', 'EVENT_RETURNED', 'EVENT_SUBMITTED', 'EVENT_PUBLISHED', 'EVENT_COMPLETED']);
     assert.ok(['EVENT_SUBMITTED', 'EVENT_RETURNED', 'EVENT_PUBLISHED', 'EVENT_COMPLETED'].every((a) => acts.includes(a)));
   });
-  await test('v26br events: a draft event tournament is hidden from players, sends no alert, and publish shows it', async () => {
+  await test('v26br/26ca events: an event made on the old model (backed by a tournament) is LEGACY: hidden, read only, can be cancelled and deleted', async () => {
     const pid = (await rows(`select id from players where role = 'player' and id <> $1 order by id limit 1`, [player.id]))[0].id;
     const res = await db.rpc('events_commit', { p: { commitKey: 'api-test-1', actorId: 'u_admin', actorRole: 'admin', event: { id: 'ev_api1', name: 'Imported Cup', format: 'TOURNAMENT', event_date: '2027-02-01' },
       tournament: { id: 't_ev_api1', name: 'Imported Cup', type: 'GROUP_STAGE', date: '2027-02-01', category: 'MIX', fixedPairs: true, enrollmentType: 'TEAM' },
       teams: [{ id: 'tm_ev1', playerIds: [player.id, pid] }], groups: [{ id: 'g_ev1', name: 'Group A', teamIds: ['tm_ev1'] }], matches: [],
       players: [{ id: 'ep_a1', player_id: player.id, match_kind: 'MATCHED' }, { id: 'ep_a2', player_id: pid, match_kind: 'MATCHED' }] } });
     assert.equal(res.error, null, res.error && res.error.message);
+    assert.equal((await rows(`select model from events where id = 'ev_api1'`))[0].model, 'LEGACY');
     const ps = (await call({ action: 'snapshot', token: player.token })).state;
     assert.equal(ps.tournaments.some((t) => t.id === 't_ev_api1'), false, 'not in the player snapshot');
     assert.equal(ps.teams.some((t) => t.tournamentId === 't_ev_api1'), false);
-    const os = (await call({ action: 'snapshot', token: org.token })).state;
-    assert.equal(os.tournaments.find((t) => t.id === 't_ev_api1').isDraft, true, 'organizers have it');
     assert.equal((await call({ action: 'tournaments/active', token: org.token })).active.concat((await call({ action: 'tournaments/active', token: org.token })).coming).some((t) => t.id === 't_ev_api1'), false, 'not in the tournament lists');
-    assert.equal((await ev({ action: 'events/mine', token: player.token })).events.some((e) => e.id === 'ev_api1'), false, 'a draft is not in My Events');
-    const pub = await ev({ action: 'events/status', token: adminTok, id: 'ev_api1', change: 'publish' }); assert.equal(pub.ok, true, pub.error);
-    assert.equal((await rows(`select "isDraft" from tournaments where id = 't_ev_api1'`))[0].isDraft, false);
-    assert.equal((await call({ action: 'snapshot', token: player.token })).state.tournaments.some((t) => t.id === 't_ev_api1'), true, 'published: the player sees it');
-    const mine = await ev({ action: 'events/mine', token: player.token }); assert.ok(mine.events.some((e) => e.id === 'ev_api1' && e.statusLabel === 'Published'));
-    const can = await ev({ action: 'events/status', token: adminTok, id: 'ev_api1', change: 'cancel', reason: 'Rain' }); assert.equal(can.ok, true, can.error);
-    assert.equal((await rows(`select status from tournaments where id = 't_ev_api1'`))[0].status, 'cancelled', 'cancelling the event cancels its tournament');
+    const g = await ev({ action: 'events/get', token: adminTok, id: 'ev_api1' }); assert.equal(g.ok, true, g.error);
+    assert.deepEqual([g.event.legacy, g.can.edit, g.can.play, g.play], [true, false, false, null]);
+    assert.match((await ev({ action: 'events/status', token: adminTok, id: 'ev_api1', change: 'publish' })).error, /old format/);
+    assert.match((await ev({ action: 'events/update', token: adminTok, id: 'ev_api1', version: 1, fields: { name: 'Y' } })).error, /old format/);
+    assert.match((await ev({ action: 'events/groups/save', token: adminTok, id: 'ev_api1', version: 1, name: 'Six' })).error, /old format/);
+    assert.equal((await ev({ action: 'events/view', token: player.token, id: 'ev_api1' })).notFound, true);
+    assert.equal((await ev({ action: 'events/mine', token: player.token })).events.some((e) => e.id === 'ev_api1'), false);
+    const can = await ev({ action: 'events/status', token: adminTok, id: 'ev_api1', change: 'cancel', reason: 'Old format' }); assert.equal(can.ok, true, can.error);
     assert.equal((await ev({ action: 'events/delete', token: org.token, id: 'ev_api1' })).forbidden, true);
     assert.equal((await ev({ action: 'events/delete', token: adminTok, id: 'ev_api1' })).ok, true);
-    assert.equal((await rows(`select "eventId" from tournaments where id = 't_ev_api1'`))[0].eventId, '', 'a published tournament stays in History, unlinked');
+    assert.equal((await rows(`select count(*)::int c from tournaments where id = 't_ev_api1'`))[0].c, 0, 'its hidden draft tournament goes with it');
   });
   await test('v26br events: the new tables are closed to browsers', async () => {
-    for (const t of ['events', 'event_players', 'event_squads', 'event_match_meta', 'event_imports', 'event_staff', 'event_access', 'event_updates', 'event_audit']) {
+    for (const t of ['events', 'event_players', 'event_squads', 'event_match_meta', 'event_imports', 'event_staff', 'event_access', 'event_updates', 'event_audit', 'event_groups', 'event_group_members', 'event_rounds', 'event_courts', 'event_fixtures', 'event_matches', 'event_match_players', 'event_match_results', 'event_group_standings', 'event_finals']) {
       assert.equal((await rows(`select relrowsecurity r from pg_class where relname = $1`, [t]))[0].r, true, t);
       assert.equal((await rows(`select count(*)::int c from information_schema.role_table_grants where table_name = $1 and grantee in ('anon', 'authenticated')`, [t]))[0].c, 0, t);
     }
@@ -1198,10 +1198,14 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, Center Co
     assert.ok(imp.draft.people.every((p) => p.status === 'MATCHED'), JSON.stringify(imp.draft.people.map((p) => [p.name, p.status])));
     const r = await sv({ action: 'events/import/structure', token: org.token, importId: imp.id }); assert.equal(r.ok, true, r.error);
     const pl = r.plan;
-    assert.equal(pl.kind, 'FIXED'); assert.equal(pl.tournament.type, 'GROUP_STAGE'); assert.equal(pl.tournament.capacity, 2);
+    // 26ca: the document's Group A is a pool of pairs (both sides of every match are in it), so each pair is its own group
+    assert.equal(pl.kind, 'PAIRS'); assert.equal(pl.tournament, null);
     assert.equal(pl.teams.length, 2, 'the pairs in the matches are the named teams, not new ones');
     assert.deepEqual(pl.teams[0].playerIds, [ids['sara.ali'], ids.mjose]);
-    assert.equal(pl.groups[0].entries[0].ranking, '1');
+    assert.deepEqual(pl.groups.map((g) => [g.name, g.pool, g.entries.length]), [['Sara Ali & Maria José', 'Group A', 2], ['Qamar Saleh & Qamar Hassan', 'Group A', 2]]);
+    assert.ok(pl.groups.every((g) => g.entries.every((e) => e.ranking === '')), 'no individual ranking');
+    assert.ok(pl.issues.some((i) => i.item === 'Rankings' && /rank groups only/.test(i.message)));
+    assert.deepEqual(pl.matches.map((x) => [x.groupAName, x.groupBName]), [['Sara Ali & Maria José', 'Qamar Saleh & Qamar Hassan'], ['Sara Ali & Maria José', 'Qamar Saleh & Qamar Hassan']]);
     assert.deepEqual(pl.courts.map((c) => [c.name, c.courtId, c.how]), [['C1', 'c1', 'NUMBER'], ['Center Court', '', '']]);
     assert.ok(pl.issues.some((i) => i.level === 'error' && i.item === 'Center Court'));
     assert.equal((await sv({ action: 'events/import/structure', token: player.token, importId: imp.id })).forbidden, true);
@@ -1213,20 +1217,18 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, Center Co
     const c = await sv({ action: 'events/import/court', token: org.token, importId: imp.id, draftHash: imp.draftHash, name: 'Center Court', courtId: 'c2' }); assert.equal(c.ok, true, c.error);
     assert.equal(c.plan.courts[1].courtId, 'c2'); assert.equal(c.plan.counts.errors, 0, JSON.stringify(c.plan.issues));
     assert.equal((await rows(`select count(*)::int c from event_audit where import_id = $1 and action = 'IMPORT_COURT_SET'`, [imp.id]))[0].c, 1);
-    // phase 7 will do this through a route; here the rows are checked against the real tables
-    let n = 0; const rowsOut = T.toCommit(c.plan, { tournamentId: 't_evs1', newId: (p) => p + '_evs' + (++n) });
-    const res = await db.rpc('events_commit', { p: Object.assign({ commitKey: 'test:bu1', importId: imp.id, draftHash: c.draftHash, actorId: 'x', actorRole: 'admin',
-      event: { id: 'ev_bu1', name: 'Pairs Cup', format: 'TOURNAMENT', event_date: '2027-01-23', tournament_id: 't_evs1' } }, rowsOut) });
+    // the plan's rows fit the event's own tables (events_write), and nothing reaches a tournament
+    const before = (await rows(`select count(*)::int c from tournaments`))[0].c;
+    let n = 0; const out = T.toCommit(c.plan, { newId: (p) => p + '_evs' + (++n) });
+    const res = await db.rpc('events_write', { p: { eventId: 'ev_bu1', actorId: 'x', actorRole: 'admin', create: { commitKey: 'test:bu1', importId: imp.id, draftHash: c.draftHash, event: { name: 'Pairs Cup', format: 'TOURNAMENT', event_date: '2027-01-23' } }, ops: out.ops } });
     assert.equal(res.error, null, res.error && res.error.message);
-    const t = (await rows(`select type, "isDraft", "eventId", capacity, stage from tournaments where id = 't_evs1'`))[0];
-    assert.deepEqual(t, { type: 'GROUP_STAGE', isDraft: true, eventId: 'ev_bu1', capacity: 2, stage: 'GROUP' });
-    assert.equal((await rows(`select count(*)::int c from matches where "tournamentId" = 't_evs1' and "homeTeamId" <> '' and "courtId" in ('c1','c2')`))[0].c, 2);
-    assert.equal((await rows(`select count(*)::int c from event_match_meta where event_id = 'ev_bu1'`))[0].c, 2);
-    assert.equal((await rows(`select count(*)::int c from event_players where event_id = 'ev_bu1' and status = 'ENROLLED' and team_id <> ''`))[0].c, 4);
-    const snap = (await call({ action: 'snapshot', token: org.token })).state;
-    const g = snap.groups.find((x) => x.tournamentId === 't_evs1'); assert.equal(g.teamIds.length, 2);
-    assert.ok(E.standings(snap, g.id).length === 2, 'the engine reads the imported group');
-    assert.equal((await call({ action: 'snapshot', token: player.token })).state.tournaments.some((x) => x.id === 't_evs1'), false, 'hidden from players while a draft');
+    assert.equal((await rows(`select count(*)::int c from tournaments`))[0].c, before, 'no tournament');
+    assert.deepEqual(out.totals, { groups: 2, members: 4, matches: 2, pairs: 4, rounds: 0, courts: 2, players: 4, enrolled: 4, unresolved: 0 });
+    assert.equal((await rows(`select model from events where id = 'ev_bu1'`))[0].model, 'GROUPS');
+    assert.equal((await rows(`select count(*)::int c from event_matches where event_id = 'ev_bu1' and court_id in ('c1','c2')`))[0].c, 2);
+    assert.equal((await rows(`select count(*)::int c from event_match_players where event_id = 'ev_bu1'`))[0].c, 8);
+    assert.equal((await rows(`select count(*)::int c from event_group_standings where event_id = 'ev_bu1'`))[0].c, 2, 'one standings row per group');
+    assert.equal((await rows(`select count(*)::int c from event_players where event_id = 'ev_bu1' and status = 'ENROLLED'`))[0].c, 4);
     assert.equal((await rows(`select status from event_imports where id = $1`, [imp.id]))[0].status, 'APPLIED');
   });
 }
@@ -1289,231 +1291,283 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
     assert.equal(r.approval.role, 'admin');
   });
 }
-// ---------- v26bw: create the event from the approved preview and enrol the matched players (one transaction)
+// ---------- v26ca: Events independent of Tournaments, ranked by GROUP (supabase/53_event_groups.sql, events/play.js, events/groups.js)
 {
-  const ids = Object.fromEntries((await rows(`select username, id from players where username in ('sara.ali','mjose','qamar.s','qamar.h')`)).map((r) => [r.username, r.id]));
-  const mk = (title, matches, players, teams) => ({
-    fields: [{ field: 'name', value: title, quote: title }, { field: 'eventDate', value: '2027-02-06', quote: 'Saturday 6 February 2027' }, { field: 'venue', value: 'JVT Padel Club', quote: 'JVT Padel Club' }, { field: 'startTime', value: '18:00', quote: '6pm' }, { field: 'format', value: 'TOURNAMENT', quote: title }, { field: 'category', value: 'OPEN', quote: title }, { field: 'matchMinutes', value: '30', quote: '30 minutes' }],
-    courts: [], groups: [{ name: 'Group A', quote: 'Group A' }], squads: [], missing: [], players, teams, matches });
-  const P = (name, ranking) => ({ name, group: 'Group A', team: '', ranking: ranking || '', level: '', quote: ranking === '1' ? 'Falcons: Sara Ali & Maria José (seed 1)' : ranking === '2' ? 'Eagles: Qamar Saleh & Qamar Hassan (seed 2)' : '' });
-  const M1 = (number, s1, s2, start) => ({ number, round: '', group: 'Group A', side1: s1, side2: s2, court: 'C1', date: '', start, end: '', format: '', notes: '', quote: 'Match ' + number });
-  let reply;
-  const apiW = makeApi({ db, auth, storage, mailer, engine: E, eventsAi: { model: 'fake', async extract() { return { data: JSON.parse(JSON.stringify(reply)), model: 'fake' }; } } });
-  const sv = (b) => apiW.handle(b);
-  const approveAll = async (token, impId) => {
-    const v = await sv({ action: 'events/import/validate', token, importId: impId }); assert.equal(v.ok, true, v.error);
-    assert.equal(v.validation.counts.error, 0, JSON.stringify(v.validation.issues.filter((i) => i.level === 'error')));
-    const a = await sv({ action: 'events/import/approve', token, importId: impId, draftHash: v.draftHash, acks: v.validation.issues.filter((i) => i.level === 'warning').map((i) => i.key) }); assert.equal(a.ok, true, a.error);
-    return a;
-  };
-  let impF, evF;
-  await test('v26bw create: refused without a current approval; the approved preview becomes a Draft event with its hidden tournament, teams, matches and enrolments', async () => {
-    reply = mk('Pairs Cup III', [M1('1', ['Sara Ali', 'Maria José'], ['Qamar Saleh', 'Qamar Hassan'], '18:00'), M1('2', ['Ghosty McNoname', 'Sara Ali'], ['Qamar Saleh', 'Qamar Hassan'], '18:30')],
-      [P('Sara Ali', '1'), P('Maria José', '1'), P('Qamar Saleh', '2'), P('Qamar Hassan', '2'), P('Ghosty McNoname')],
-      [{ name: 'Falcons', group: 'Group A', players: ['Sara Ali', 'Maria José'], quote: '' }, { name: 'Eagles', group: 'Group A', players: ['Qamar Saleh', 'Qamar Hassan'], quote: '' }]);
-    reply.matches.pop();      // the not-found name stays in the player list only
-    impF = (await sv({ action: 'events/analyze', token: org.token, source: 'PASTE', text: '# Pairs Cup III\nSaturday 6 February 2027 at JVT Padel Club, 6pm, 30 minutes.\nGroup A: Falcons: Sara Ali & Maria José (seed 1), Eagles: Qamar Saleh & Qamar Hassan (seed 2), Ghosty McNoname\nMatch 1 Falcons vs Eagles, C1, 18:00' })).import;
-    assert.equal(impF.draft.people.find((p) => p.name === 'Ghosty McNoname').status, 'NOT_FOUND');
-    assert.equal((await sv({ action: 'events/import/create', token: org.token, importId: impF.id, draftHash: impF.draftHash })).needsApproval, true);
-    const a = await approveAll(org.token, impF.id);
-    assert.equal((await sv({ action: 'events/import/create', token: player.token, importId: impF.id, draftHash: a.draftHash })).forbidden, true);
-    assert.equal((await sv({ action: 'events/import/create', token: org.token, importId: impF.id, draftHash: 'old' })).conflict, true);
-    const c = await sv({ action: 'events/import/create', token: org.token, importId: impF.id, draftHash: a.draftHash }); assert.equal(c.ok, true, c.error);
-    assert.deepEqual([c.totals.enrolled, c.totals.unresolved, c.totals.teams, c.totals.matches, c.totals.groups], [4, 1, 2, 1, 1]);
-    evF = c.eventId;
-    const e = (await rows(`select status, name, format, category, venue, match_minutes, tournament_id, source_import_id, organizer_id, court_ids, created_by from events where id = $1`, [evF]))[0];
-    assert.deepEqual([e.status, e.name, e.format, e.category, e.venue, e.match_minutes, e.source_import_id, e.court_ids], ['DRAFT', 'Pairs Cup III', 'TOURNAMENT', 'OPEN', 'JVT Padel Club', 30, impF.id, ['c1']]);
-    assert.equal(e.organizer_id, e.created_by);
-    const t = (await rows(`select type, "isDraft", "eventId", "fixedPairs", date from tournaments where id = $1`, [e.tournament_id]))[0];
-    assert.deepEqual(t, { type: 'GROUP_STAGE', isDraft: true, eventId: evF, fixedPairs: true, date: '2027-02-06' });
-    const ep = await rows(`select player_id, source_name, status, group_name, team_id, ranking, match_kind from event_players where event_id = $1 order by source_name`, [evF]);
-    assert.equal(ep.length, 5);
-    const sara = ep.find((p) => p.source_name === 'Sara Ali');
-    assert.deepEqual([sara.player_id, sara.status, sara.group_name, sara.ranking, sara.match_kind], [ids['sara.ali'], 'ENROLLED', 'Group A', '1', 'MATCHED']);
-    assert.ok(sara.team_id && (await rows(`select "playerIds" from teams where id = $1`, [sara.team_id]))[0].playerIds.includes(ids.mjose), 'enrolled with her partner');
-    const ghost = ep.find((p) => p.source_name === 'Ghosty McNoname'); assert.deepEqual([ghost.player_id, ghost.status], [null, 'UNRESOLVED']);
-    assert.equal((await rows(`select status from event_imports where id = $1`, [impF.id]))[0].status, 'APPLIED');
-    const log = (await rows(`select action from event_audit where event_id = $1 order by seq`, [evF])).map((r) => r.action);
-    assert.ok(log.includes('EVENT_CREATED') && log.includes('PLAYERS_ENROLLED'), log.join());
-  });
-  await test('v26bw create: once per import; the event shows on the dashboard; players see nothing until it is published', async () => {
-    const again = await sv({ action: 'events/import/create', token: org.token, importId: impF.id, draftHash: 'anything' });
-    assert.deepEqual([again.ok, again.duplicate, again.eventId], [true, true, evF]);
-    assert.equal((await rows(`select count(*)::int c from events where source_import_id = $1`, [impF.id]))[0].c, 1);
-    const g = await sv({ action: 'events/get', token: org.token, id: evF }); assert.equal(g.ok, true, g.error);
-    assert.equal(g.players.filter((p) => p.status === 'ENROLLED').length, 4); assert.equal(g.tournament.isDraft, true);
-    const tid = g.tournament.id;
-    const snapO = (await call({ action: 'snapshot', token: org.token })).state;
-    assert.equal(snapO.teams.filter((x) => x.tournamentId === tid).length, 2);
-    assert.equal(snapO.matches.filter((x) => x.tournamentId === tid && x.courtId === 'c1' && x.time === '18:00').length, 1);
-    const sara = await call({ action: 'login', username: 'sara.ali', password: 'padel123' });
-    if (sara.ok) assert.equal((await call({ action: 'snapshot', token: sara.token })).state.tournaments.some((x) => x.id === tid), false, 'a draft is hidden even from its players');
-    assert.equal((await sv({ action: 'events/mine', token: player.token })).events.some((x) => x.id === evF), false);
-  });
-  await test('v26bw create: an Americano enrols each player as a one-player entry; a change after approval or an account blocked since is refused', async () => {
-    reply = mk('Americano Night', [M1('1', ['Sara Ali', 'Maria José'], ['Qamar Saleh', 'Qamar Hassan'], '19:00'), M1('2', ['Sara Ali', 'Qamar Saleh'], ['Maria José', 'Qamar Hassan'], '19:30')],
-      [P('Sara Ali'), P('Maria José'), P('Qamar Saleh'), P('Qamar Hassan')], []);
-    reply.fields.push({ field: 'scoringRules', value: '16 points per match', quote: '16 points per match' });
-    const imp = (await sv({ action: 'events/analyze', token: adminTok, source: 'PASTE', text: '# Americano Night\nSaturday 6 February 2027 at JVT Padel Club, 6pm, 30 minutes, 16 points per match.\nGroup A: Sara Ali, Maria José, Qamar Saleh, Qamar Hassan\nMatch 1 Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 19:00\nMatch 2 Sara Ali & Qamar Saleh vs Maria José & Qamar Hassan, C1, 19:30' })).import;
-    let a = await approveAll(adminTok, imp.id);
-    const ed = await sv({ action: 'events/import/edit', token: adminTok, importId: imp.id, draftHash: a.draftHash, event: { venue: 'JVT Club' } }); assert.equal(ed.ok, true, ed.error);
-    assert.equal((await sv({ action: 'events/import/create', token: adminTok, importId: imp.id, draftHash: ed.draftHash })).needsApproval, true, 'the approval is out of date');
-    a = await approveAll(adminTok, imp.id);
-    await db.from('players').update({ blocked: true }).eq('id', ids['qamar.h']);
-    const blocked = await sv({ action: 'events/import/create', token: adminTok, importId: imp.id, draftHash: a.draftHash });
-    await db.from('players').update({ blocked: false }).eq('id', ids['qamar.h']);
-    assert.match(blocked.error || '', /no longer active/);
-    const c = await sv({ action: 'events/import/create', token: adminTok, importId: imp.id, draftHash: a.draftHash }); assert.equal(c.ok, true, c.error);
-    const tid = c.tournamentId;
-    assert.equal((await rows(`select type from tournaments where id = $1`, [tid]))[0].type, 'AMERICANO');
-    const teams = await rows(`select "playerIds" from teams where "tournamentId" = $1`, [tid]);
-    assert.equal(teams.length, 4); assert.ok(teams.every((x) => x.playerIds.length === 1));
-    assert.equal((await rows(`select count(*)::int c from matches where "tournamentId" = $1 and cardinality("homePlayerIds") = 2`, [tid]))[0].c, 2);
-    const g = (await call({ action: 'snapshot', token: adminTok })).state.groups.find((x) => x.tournamentId === tid);
-    assert.equal(g.playerIds.length, 4);
-  });
-}
-// ---------- v26bx: My Events: a player sees the published events they are enrolled in, as they concern them
-{
-  const ev = (await rows(`select id, tournament_id from events where name = 'Pairs Cup III'`))[0];
-  const sara = await call({ action: 'login', username: 'sara.ali', password: 'abcd12' }); assert.equal(sara.ok, true, sara.error);
-  const qh = await call({ action: 'login', username: 'qamar.h', password: 'abcd12' }); assert.equal(qh.ok, true, qh.error);
-  await test('v26bx my events: nothing while the event is a draft; after publishing, the player sees their group, partner, ranking, match, result and standings', async () => {
-    assert.equal((await call({ action: 'events/mine', token: sara.token })).events.some((x) => x.id === ev.id), false);
-    assert.equal((await call({ action: 'events/mine/get', token: sara.token, id: ev.id })).notFound, true);
-    const p = await call({ action: 'events/status', token: adminTok, id: ev.id, change: 'publish' }); assert.equal(p.ok, true, p.error);
-    await rows(`update matches set "homeScore" = 6, "awayScore" = 3, status = 'FINISHED' where "tournamentId" = $1`, [ev.tournament_id]);
-    await rows(`insert into event_updates (id, event_id, title, body) values ('eu_bx1', $1, 'Courts change', 'Bring water.'), ('eu_bx2', $1, 'For one player', 'Only Qamar.')`, [ev.id]);
-    await rows(`update event_updates set audience = array[(select id from players where username = 'qamar.h')] where id = 'eu_bx2'`);
-    const list = await call({ action: 'events/mine', token: sara.token });
-    const card = list.events.find((x) => x.id === ev.id);
-    assert.deepEqual([card.name, card.group, card.ranking, card.status], ['Pairs Cup III', 'Group A', '1', 'PUBLISHED']);
-    const g = await call({ action: 'events/mine/get', token: sara.token, id: ev.id }); assert.equal(g.ok, true, g.error);
-    assert.deepEqual([g.me.group, g.me.ranking, g.me.partners], ['Group A', '1', ['Maria José']]);
-    assert.equal(g.matches.length, 1);
-    const m = g.matches[0];
-    assert.deepEqual([m.number, m.time, m.court, m.partners, m.opponents, m.result, m.myScore, m.theirScore], ['1', '18:00', 'Court 1', ['Maria José'], ['Qamar Saleh', 'Qamar Hassan'], 'WON', 6, 3]);
-    assert.equal(g.standingsKind, 'TEAMS'); assert.deepEqual(g.standings.map((r) => [r.rank, r.name, r.mine, r.points > 0]), [[1, 'Sara Ali & Maria José', true, true], [2, 'Qamar Saleh & Qamar Hassan', false, false]]);
-    assert.deepEqual(g.updates.map((u) => u.title), ['Courts change'], 'an announcement for someone else is not shown');
-    assert.ok(!/\+9715/.test(JSON.stringify(g)), 'no contact details');
-    const q = await call({ action: 'events/mine/get', token: qh.token, id: ev.id });
-    assert.equal(q.matches[0].result, 'LOST'); assert.equal(q.updates.length, 2);
-    assert.equal((await call({ action: 'snapshot', token: sara.token })).state.tournaments.some((x) => x.id === ev.tournament_id), true, 'the published tournament is visible');
-  });
-  await test('v26bx my events: someone not enrolled sees nothing; a published event that is cancelled stays, marked cancelled', async () => {
-    assert.equal((await call({ action: 'events/mine/get', token: player.token, id: ev.id })).notFound, true);
-    assert.equal((await call({ action: 'events/mine/get', token: sara.token, id: 'ev_nope' })).notFound, true);
-    const c = await call({ action: 'events/status', token: adminTok, id: ev.id, change: 'cancel', reason: 'Rain' }); assert.equal(c.ok, true, c.error);
-    const g = await call({ action: 'events/mine/get', token: sara.token, id: ev.id });
-    assert.deepEqual([g.event.status, g.event.cancelReason, g.event.phase], ['CANCELLED', 'Rain', 'cancelled']);
-    assert.equal((await call({ action: 'events/mine', token: sara.token })).events.find((x) => x.id === ev.id).status, 'CANCELLED');
-  });
-}
-// ---------- v26by: monitoring, the AI Assistant, and a revised document with a change report (accept or reject each change)
-{
-  const ev = (await rows(`select id, tournament_id, version from events where name = 'Americano Night'`))[0];
-  const mk = (title, venue, matches) => ({
-    fields: [{ field: 'name', value: title, quote: title }, { field: 'eventDate', value: '2027-02-06', quote: 'Saturday 6 February 2027' }, { field: 'venue', value: venue, quote: venue }, { field: 'matchMinutes', value: '30', quote: '30 minutes' }],
-    courts: [], groups: [{ name: 'Group A', quote: 'Group A' }], squads: [], missing: [], teams: [], matches,
-    players: ['Sara Ali', 'Maria José', 'Qamar Saleh', 'Qamar Hassan'].map((name) => ({ name, group: 'Group A', team: '', ranking: '', level: '', quote: '' })) });
-  const M1 = (number, s1, s2, start) => ({ number, round: '', group: 'Group A', side1: s1, side2: s2, court: 'C1', date: '', start, end: '', format: '', notes: '', quote: 'Match ' + number });
-  let reply, asked = [];
-  const apiY = makeApi({ db, auth, storage, mailer, engine: E, eventsAi: { model: 'fake', async extract(x) {
-    if (x.schema && x.schema.properties && x.schema.properties.answered) { asked.push(x); return { data: { answer: 'Sara Ali plays Match 1 at 7:00 PM on Court 1.', answered: true }, model: 'fake' }; }
+  const G = await import('../functions/api/events/groups.js');
+  let reply; const asked = [];
+  const apiC = makeApi({ db, auth, storage, mailer, engine: E, eventsAi: { model: 'fake', async extract(x) {
+    if (x.schema && x.schema.properties && x.schema.properties.answered) { asked.push(x); return { data: { answer: 'Six on Fire lead the table.', answered: true }, model: 'fake' }; }
     return { data: JSON.parse(JSON.stringify(reply)), model: 'fake' };
   } } });
-  const sv = (b) => apiY.handle(b);
-  const doc = (venue, extra) => '# Americano Night\nSaturday 6 February 2027 at ' + venue + ', 30 minutes.\nGroup A: Sara Ali, Maria José, Qamar Saleh, Qamar Hassan\n' + extra;
+  const sv = (b) => apiC.handle(b);
+  const good = (r, what) => { assert.equal(r.ok, true, (what ? what + ': ' : '') + r.error); return r; };
+  // 24 approved player accounts for the example of the spec (not hard-coded in the app: the tests also use 2, 3 and 5 groups)
+  const FIRST = ['Natasha', 'Rima', 'Elena', 'Viktoria', 'Zahra', 'Mona'];
+  const NAMES = ['Six on Fire', 'Beauty & Bandeja', 'Padel Phoenix', 'Belles & Balls'];
+  const people = [];
+  for (let g = 0; g < 6; g++) for (let k = 0; k < 6; k++) people.push({ id: 'u_ca' + g + k, username: 'ca' + g + k, first: FIRST[k], last: 'G' + g });
+  for (const p of people) await rows(`insert into players (id, username, "firstName", "lastName", role, is_approved, approval_status, phone) values ($1, $2, $3, $4, 'player', true, 'APPROVED', '+97150000' || $5)`, [p.id, p.username, p.first, p.last, p.id.slice(-2)]);
+  const of = (g) => people.filter((p) => p.id.startsWith('u_ca' + g)).map((p) => p.id);
+  const fingerprint = async (tables) => { const out = {}; for (const t of tables) out[t] = (await rows(`select coalesce(md5(string_agg(x::text, '|' order by x::text)), '') h from ${t} x`))[0].h; return out; };
+  const TOURNAMENT_TABLES = ['tournaments', 'teams', 'groups', 'matches', 'draws', '"drawTeams"', '"waitingList"', 'leagues'];
+  const playerRanks = async () => JSON.stringify(await rows(`select id, ranking from players order by id`));
+  const snapState = async () => { const s = (await call({ action: 'snapshot', token: adminTok })).state; return JSON.stringify({ t: s.tournaments, tm: s.teams, g: s.groups, m: s.matches, r: s.players.map((p) => [p.id, p.ranking]) }); };
 
-  await test('v26by monitor: managers only; finds a court clash and a player clash; nothing is changed', async () => {
-    assert.equal((await sv({ action: 'events/monitor', token: player.token, id: ev.id })).forbidden, true);
-    const m0 = await sv({ action: 'events/monitor', token: adminTok, id: ev.id }); assert.equal(m0.ok, true, m0.error);
-    assert.equal(m0.monitor.issues.filter((i) => i.check === 'courts' || i.check === 'clashes').length, 0, JSON.stringify(m0.monitor.issues));
-    assert.equal(m0.totals.matches, 2);
-    await rows(`update matches set time = '19:00' where "tournamentId" = $1`, [ev.tournament_id]);
-    const m1 = await sv({ action: 'events/monitor', token: adminTok, id: ev.id });
-    await rows(`update matches set time = case when slot = 0 then '19:00' else '19:30' end where "tournamentId" = $1`, [ev.tournament_id]);
-    assert.ok(m1.monitor.issues.some((i) => i.check === 'courts' && i.level === 'error'), JSON.stringify(m1.monitor.issues));
-    assert.ok(m1.monitor.issues.some((i) => i.check === 'clashes' && /Sara Ali/.test(i.message)));
-    assert.equal((await rows(`select version from events where id = $1`, [ev.id]))[0].version, ev.version);
+  /** A whole event by hand: n groups of the given players, courts, a schedule (perFixture matches per meeting), published. */
+  async function makeEvent(name, groups, perFixture, token) {
+    token = token || adminTok;
+    const c = good(await sv({ action: 'events/create', token, key: 'k-' + name, fields: { name, format: 'TEAM_CHALLENGE', category: 'LADIES', eventDate: '2027-04-10', startTime: '09:00', venue: 'JVT', matchMinutes: 30 } }), 'create');
+    const id = c.event.id; let v = c.event.version, r;
+    for (let i = 0; i < groups.length; i++) { r = good(await sv({ action: 'events/groups/save', token, id, version: v, name: groups[i].name }), 'group'); v = r.version; }
+    for (let i = 0; i < groups.length; i++) {
+      const gid = r.play.groups.find((g) => g.name === groups[i].name).id;
+      r = good(await sv({ action: 'events/members/add', token, id, version: v, groupId: gid, playerIds: groups[i].members }), 'members'); v = r.version;
+      r = good(await sv({ action: 'events/captain', token, id, version: v, groupId: gid, playerId: groups[i].members[0] }), 'captain'); v = r.version;
+    }
+    r = good(await sv({ action: 'events/courts/set', token, id, version: v, courtIds: ['c1', 'c2'] }), 'courts'); v = r.version;
+    r = good(await sv({ action: 'events/schedule/generate', token, id, version: v, perFixture, autoPairs: true }), 'schedule'); v = r.version;
+    good(await sv({ action: 'events/status', token: adminTok, id, change: 'publish' }), 'publish');
+    return { id, play: r.play };
+  }
+  async function enterAll(id, score) {
+    let g = good(await sv({ action: 'events/get', token: adminTok, id }));
+    for (const m of g.play.matches.filter((x) => x.stage === 'GROUP')) {
+      const [a, b] = score(m);
+      good(await sv({ action: 'events/result', token: adminTok, id, matchId: m.id, version: m.version, step: 'ENTER', scoreA: a, scoreB: b, confirm: true }), 'result ' + m.no);
+    }
+    g = good(await sv({ action: 'events/get', token: adminTok, id }));
+    return g;
+  }
+
+  let ev4, before4;
+  await test('v26ca test A: four groups of six players, 18 matches, results entered: the ranking table has exactly four rows, one per group', async () => {
+    before4 = { ranks: await playerRanks(), state: await snapState(), tables: await fingerprint(TOURNAMENT_TABLES) };
+    ev4 = await makeEvent('Ladies Team Challenge', NAMES.map((name, g) => ({ name, members: of(g) })), 3);
+    assert.equal(ev4.play.groups.length, 4); assert.ok(ev4.play.groups.every((g) => g.members.length === 6 && g.captainId));
+    const gm = ev4.play.matches.filter((m) => m.stage === 'GROUP');
+    assert.equal(gm.length, 18, '4 groups meet once: 6 fixtures x 3 matches');
+    for (const g of ev4.play.groups) assert.equal(gm.filter((m) => m.groupA.id === g.id || m.groupB.id === g.id).length, 9, g.name + ' plays 9 matches');
+    assert.ok(gm.every((m) => m.pairA.length === 2 && m.pairB.length === 2 && m.courtId && m.start), 'pairs, courts and times');
+    assert.equal(G.clashes(gm.map((m) => ({ id: m.id, status: m.status, match_date: m.date, start_time: m.start, end_time: m.end, court_id: m.courtId, players: m.pairA.concat(m.pairB).map((p) => ({ player_id: p.playerId })) })), 30).length, 0, 'no court or player clash');
+    const g = await enterAll(ev4.id, (m) => [(m.no * 5) % 7, (m.no * 3) % 7]);
+    assert.equal(g.play.standings.length, 4, 'exactly four rows');
+    assert.deepEqual(g.play.standings.map((r) => r.name).sort(), NAMES.slice().sort());
+    assert.equal((await rows(`select count(*)::int c from event_group_standings where event_id = $1`, [ev4.id]))[0].c, 4);
+    for (const r of g.play.standings) {
+      assert.equal(r.points, r.won * 3 + r.tied, 'points = wins x 3 + ties');
+      assert.equal(r.played, 9); assert.equal(r.won + r.tied + r.lost, 9); assert.equal(r.diff, r.gamesWon - r.gamesLost);
+    }
+    assert.deepEqual(g.play.standings.map((r) => r.medal), ['GOLD', 'SILVER', 'BRONZE', '']);
+    // the stored table (SQL) and the pure rules (JS) agree, row for row
+    const dbG = await rows(`select * from event_groups where event_id = $1`, [ev4.id]), dbM = await rows(`select * from event_matches where event_id = $1`, [ev4.id]);
+    const js = G.standings(dbG, dbM);
+    assert.deepEqual(js.map((r) => [r.groupId, r.rank, r.points, r.gamesWon, r.gamesLost, r.tieFlag]), g.play.standings.map((r) => [r.groupId, r.rank, r.points, r.gamesWon, r.gamesLost, r.tieFlag]));
+    // ordered by points, then games won, then difference
+    for (let i = 1; i < 4; i++) { const a = g.play.standings[i - 1], b = g.play.standings[i]; assert.ok(a.points > b.points || (a.points === b.points && (a.gamesWon > b.gamesWon || (a.gamesWon === b.gamesWon && a.diff >= b.diff)))); }
   });
-  await test('v26by ask: the AI gets the event facts (names, matches, no contact details) and the question; the answer is audited; nothing changes', async () => {
-    assert.equal((await sv({ action: 'events/ask', token: adminTok, id: ev.id, question: '  ' })).ok, false);
-    assert.equal((await sv({ action: 'events/ask', token: player.token, id: ev.id, question: 'When?' })).forbidden, true);
-    const a = await sv({ action: 'events/ask', token: adminTok, id: ev.id, question: 'When does Sara Ali play?' }); assert.equal(a.ok, true, a.error);
-    assert.match(a.answer, /Sara Ali/); assert.equal(a.questions[0].question, 'When does Sara Ali play?');
-    assert.equal(asked.length, 1);
-    assert.match(asked[0].user, /Americano Night/); assert.match(asked[0].user, /Qamar Hassan/); assert.ok(!/\+9715|@/.test(asked[0].user.replace(/"/g, '')), 'no phone numbers or emails');
-    assert.match(asked[0].system, /ONLY/);
-    const log = await rows(`select detail from event_audit where event_id = $1 and action = 'AI_QUESTION'`, [ev.id]);
-    assert.equal(log.length, 1); assert.equal(log[0].detail.question, 'When does Sara Ali play?');
-    const noAi = makeApi({ db, auth, storage, mailer, engine: E });
-    assert.match((await noAi.handle({ action: 'events/ask', token: adminTok, id: ev.id, question: 'Hi' })).error, /not switched on/);
+  await test('v26ca test B: three different pairs represent Six on Fire; every result adds up under Six on Fire', async () => {
+    const g = good(await sv({ action: 'events/get', token: adminTok, id: ev4.id }));
+    const six = g.play.groups.find((x) => x.name === 'Six on Fire');
+    const mine = g.play.matches.filter((m) => m.stage === 'GROUP' && (m.groupA.id === six.id || m.groupB.id === six.id));
+    const pairs = new Set(mine.map((m) => (m.groupA.id === six.id ? m.pairA : m.pairB).map((p) => p.playerId).sort().join('+')));
+    assert.equal(pairs.size, 3, 'three different pairs played for the group');
+    const exp = { won: 0, tied: 0, lost: 0, gw: 0, gl: 0 };
+    for (const m of mine) { const a = m.groupA.id === six.id; const f = a ? m.scoreA : m.scoreB, ag = a ? m.scoreB : m.scoreA; exp.gw += f; exp.gl += ag; if (f > ag) exp.won++; else if (f === ag) exp.tied++; else exp.lost++; }
+    const row = g.play.standings.find((r) => r.groupId === six.id);
+    assert.deepEqual([row.won, row.tied, row.lost, row.points, row.gamesWon, row.gamesLost, row.diff], [exp.won, exp.tied, exp.lost, exp.won * 3 + exp.tied, exp.gw, exp.gl, exp.gw - exp.gl]);
+    // one more result for one pair changes only Six on Fire and its opponent
+    const m = mine[0], other = m.groupA.id === six.id ? m.groupB.id : m.groupA.id;
+    const before = Object.fromEntries(g.play.standings.map((r) => [r.groupId, r.points + ':' + r.gamesWon]));
+    const sixA = m.groupA.id === six.id;
+    const e2 = good(await sv({ action: 'events/result', token: adminTok, id: ev4.id, matchId: m.id, version: m.version, step: 'EDIT', scoreA: sixA ? 9 : 0, scoreB: sixA ? 0 : 9, confirm: true, reason: 'Score sheet' }));
+    const after = Object.fromEntries(e2.play.standings.map((r) => [r.groupId, r.points + ':' + r.gamesWon]));
+    for (const gid of Object.keys(before)) if (gid !== six.id && gid !== other) assert.equal(after[gid], before[gid], 'a group that did not play is unchanged');
+    assert.notEqual(after[six.id], before[six.id]);
   });
-  let imp, rep;
-  await test('v26by revised document: an UPDATE import of the event; the change report lists each difference', async () => {
-    reply = mk('Americano Night', 'JVT Padel Club', [M1('1', ['Sara Ali', 'Maria José'], ['Qamar Saleh', 'Qamar Hassan'], '19:00'), M1('2', ['Sara Ali', 'Qamar Saleh'], ['Maria José', 'Qamar Hassan'], '20:00'),
-      M1('3', ['Sara Ali', 'Qamar Hassan'], ['Maria José', 'Qamar Saleh'], '20:30')]);
-    assert.equal((await sv({ action: 'events/analyze', token: player.token, eventId: ev.id, source: 'PASTE', text: 'x' })).forbidden, true);
-    const r = await sv({ action: 'events/analyze', token: adminTok, eventId: ev.id, source: 'PASTE',
-      text: doc('JVT Padel Club', 'Match 1 Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 19:00\nMatch 2 Sara Ali & Qamar Saleh vs Maria José & Qamar Hassan, C1, 20:00\nMatch 3 Sara Ali & Qamar Hassan vs Maria José & Qamar Saleh, C1, 20:30') });
-    assert.equal(r.ok, true, r.error); imp = r.import;
-    assert.deepEqual([imp.kind, imp.eventId], ['UPDATE', ev.id]);
-    assert.match((await sv({ action: 'events/import/create', token: adminTok, importId: imp.id, draftHash: imp.draftHash })).error, /updates an existing event/);
-    rep = await sv({ action: 'events/import/changes', token: adminTok, importId: imp.id }); assert.equal(rep.ok, true, rep.error);
-    assert.deepEqual(rep.blocked, []);
-    const kinds = rep.changes.map((c) => c.kind + ':' + c.item).sort();
-    assert.deepEqual(kinds, ['EVENT_FIELD:Location / venue', 'MATCH_ADDED:Match 3', 'MATCH_TIME:Match 2'], JSON.stringify(rep.changes));
-    const venue = rep.changes.find((c) => c.kind === 'EVENT_FIELD'); assert.deepEqual([venue.from, venue.to], ['JVT Club', 'JVT Padel Club']);
-    assert.equal(rep.canApply, true);
+  await test('v26ca test C: no individual ranking: no player row in the table, nothing about player positions, tournament rankings unchanged', async () => {
+    const g = good(await sv({ action: 'events/get', token: adminTok, id: ev4.id }));
+    const ids = new Set(people.map((p) => p.id));
+    const tableJson = JSON.stringify(g.play.standings);
+    assert.ok(![...ids].some((id) => tableJson.includes(id)), 'no player id in the ranking table');
+    assert.ok(g.play.standings.every((r) => Object.keys(r).sort().join() === 'color,diff,gamesLost,gamesWon,groupId,lost,medal,name,played,points,pool,rank,tieFlag,tied,won'));
+    assert.ok(g.play.groups.every((x) => x.members.every((m) => Object.keys(m).sort().join() === 'captain,name,playerId')), 'members have no position or points');
+    const cols = (await rows(`select column_name from information_schema.columns where table_name like 'event%' and (column_name like '%rank%' or column_name like '%points%')`)).map((r) => r.column_name).sort();
+    assert.deepEqual(cols, ['points', 'rank', 'ranking', 'ranking_system'], 'only the group table has rank and points (event_players.ranking stays empty: ' + cols + ')');
+    assert.equal((await rows(`select count(*)::int c from event_players where event_id = $1 and ranking <> ''`, [ev4.id]))[0].c, 0);
+    assert.equal(await playerRanks(), before4.ranks, 'players.ranking unchanged');
+    assert.equal(await snapState(), before4.state, 'tournaments, teams, groups, matches and player rankings unchanged');
+    assert.deepEqual(await fingerprint(TOURNAMENT_TABLES), before4.tables, 'no tournament table was touched');
   });
-  await test('v26by apply: every change must be decided; only accepted changes are written, in one transaction, with the history', async () => {
-    const base = { action: 'events/import/apply', token: adminTok, importId: imp.id, draftHash: rep.draftHash, version: rep.event.version };
-    const keyOf = (k) => rep.changes.find((c) => c.kind === k).key;
-    assert.match((await sv(Object.assign({}, base, { accept: [keyOf('MATCH_TIME')] }))).error, /every change/);
-    assert.equal((await sv(Object.assign({}, base, { version: rep.event.version - 1, accept: [keyOf('MATCH_TIME'), keyOf('MATCH_ADDED')], reject: [keyOf('EVENT_FIELD')] }))).conflict, true);
-    assert.equal((await sv(Object.assign({}, base, { accept: ['MATCH_TIME:nope'], reject: [] }))).conflict, true);
-    const a = await sv(Object.assign({}, base, { accept: [keyOf('MATCH_TIME'), keyOf('MATCH_ADDED')], reject: [keyOf('EVENT_FIELD')] })); assert.equal(a.ok, true, a.error);
-    assert.deepEqual([a.accepted, a.rejected], [2, 1]);
-    const ms = await rows(`select m.time, m."homePlayerIds", mm.match_no from matches m left join event_match_meta mm on mm.match_id = m.id where m."tournamentId" = $1 order by m.time`, [ev.tournament_id]);
-    assert.deepEqual(ms.map((m) => [m.match_no, m.time]), [['1', '19:00'], ['2', '20:00'], ['3', '20:30']]);
-    assert.equal(ms[2].homePlayerIds.length, 2);
-    const e = (await rows(`select venue, version from events where id = $1`, [ev.id]))[0];
-    assert.deepEqual([e.venue, e.version], ['JVT Club', rep.event.version + 1], 'the rejected venue change is not written');
-    assert.equal((await rows(`select status from event_imports where id = $1`, [imp.id]))[0].status, 'APPLIED');
-    const log = (await rows(`select detail from event_audit where event_id = $1 and action = 'EVENT_REIMPORT_APPLIED'`, [ev.id]))[0].detail;
-    assert.deepEqual([log.accepted.length, log.rejected.length, log.rejected[0].item], [2, 1, 'Location / venue']);
-    assert.equal(log.accepted.find((c) => c.kind === 'MATCH_TIME').from, '2027-02-06 19:30');
-    assert.equal((await sv(Object.assign({}, base, { accept: [], reject: [] }))).ok, false, 'an import is applied once');
+  await test('v26ca test D: a completed tournament and a completed event never change each other', async () => {
+    const mk = good(await call({ action: 'act', token: adminTok, name: 'createTournament', args: { type: 'GROUP_STAGE', name: 'Independence Cup', category: 'MIX', level: 'OPEN', date: '2027-04-01', location: 'JVT', capacity: 8, fees: 0, isActive: true, fixedPairs: true } }));
+    good(await call({ action: 'act', token: adminTok, name: 'finishTournament', args: { tid: mk.result.tournamentId } }));
+    const tBefore = { tables: await fingerprint(TOURNAMENT_TABLES), ranks: await playerRanks() };
+    // the event: final, champion, completed
+    const g = good(await sv({ action: 'events/get', token: adminTok, id: ev4.id }));
+    const o = good(await sv({ action: 'events/final/open', token: adminTok, id: ev4.id, version: g.event.version }));
+    const fin = o.play.final; const [first, second] = o.play.standings;
+    assert.deepEqual([fin.groupA.id, fin.groupB.id], [first.groupId, second.groupId], '1st against 2nd');
+    const capA = o.play.groups.find((x) => x.id === fin.groupA.id), capB = o.play.groups.find((x) => x.id === fin.groupB.id);
+    const pairA = capA.members.slice(0, 2).map((m) => m.playerId), pairB = capB.members.slice(2, 4).map((m) => m.playerId);
+    good(await sv({ action: 'events/final/pick', token: adminTok, id: ev4.id, side: 'A', playerIds: pairA }));
+    const p2 = good(await sv({ action: 'events/final/pick', token: adminTok, id: ev4.id, side: 'B', playerIds: pairB }));
+    assert.equal(p2.play.final.status, 'READY');
+    const fm = p2.play.matches.find((m) => m.stage === 'FINAL');
+    assert.match((await sv({ action: 'events/result', token: adminTok, id: ev4.id, matchId: fm.id, version: fm.version, step: 'ENTER', scoreA: 5, scoreB: 5, confirm: true })).error, /cannot end level/);
+    const r = good(await sv({ action: 'events/result', token: adminTok, id: ev4.id, matchId: fm.id, version: fm.version, step: 'ENTER', scoreA: 4, scoreB: 6, confirm: true }));
+    assert.deepEqual([r.play.champion.groupId, r.play.final.status], [fin.groupB.id, 'PLAYED'], 'the winning pair makes its whole group champion');
+    assert.deepEqual(r.play.standings.map((x) => [x.groupId, x.points]), o.play.standings.map((x) => [x.groupId, x.points]), 'the final gives no ranking points');
+    good(await sv({ action: 'events/status', token: adminTok, id: ev4.id, change: 'start' }));
+    good(await sv({ action: 'events/status', token: adminTok, id: ev4.id, change: 'complete' }));
+    assert.deepEqual(await fingerprint(TOURNAMENT_TABLES), tBefore.tables, 'the completed tournament is untouched by the event');
+    assert.equal(await playerRanks(), tBefore.ranks);
+    // and tournament activity does not touch the event
+    const eBefore = await fingerprint(['event_groups', 'event_group_members', 'event_matches', 'event_match_players', 'event_group_standings', 'event_finals']);
+    good(await call({ action: 'act', token: adminTok, name: 'createTournament', args: { type: 'GROUP_STAGE', name: 'After Cup', category: 'MIX', level: 'OPEN', date: '2027-05-01', location: 'JVT', capacity: 8, fees: 0, isActive: true, fixedPairs: true } }));
+    assert.deepEqual(await fingerprint(['event_groups', 'event_group_members', 'event_matches', 'event_match_players', 'event_group_standings', 'event_finals']), eBefore);
+    assert.match((await sv({ action: 'events/result', token: org.token, id: ev4.id, matchId: fm.id, version: r.play.matches.find((m) => m.stage === 'FINAL').version, step: 'CLEAR', reason: 'x' })).error || '', /completed|manage/);
   });
-  await test('v26by apply: a played match is locked; removing a player who still has matches needs those matches too', async () => {
-    await rows(`update matches set "homeScore" = 16, "awayScore" = 10, status = 'FINISHED' where "tournamentId" = $1 and time = '19:00'`, [ev.tournament_id]);
-    reply = mk('Americano Night', 'JVT Club', [M1('1', ['Sara Ali', 'Maria José'], ['Qamar Saleh', 'Qamar Hassan'], '18:00'), M1('2', ['Sara Ali', 'Qamar Saleh'], ['Maria José', 'Qamar Hassan'], '20:00')]);
-    reply.players = reply.players.filter((p) => p.name !== 'Qamar Hassan');
-    reply.players.push({ name: 'Qamar Hassan', group: 'Group A', team: '', ranking: '', level: '', quote: '' });
-    const r = await sv({ action: 'events/analyze', token: adminTok, eventId: ev.id, source: 'PASTE',
-      text: doc('JVT Club', 'Match 1 Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00\nMatch 2 Sara Ali & Qamar Saleh vs Maria José & Qamar Hassan, C1, 20:00') });
-    assert.equal(r.ok, true, r.error);
-    const c = await sv({ action: 'events/import/changes', token: adminTok, importId: r.import.id }); assert.equal(c.ok, true, c.error);
-    const t1 = c.changes.find((x) => x.kind === 'MATCH_TIME' && x.item === 'Match 1'); assert.ok(t1 && /played/.test(t1.locked), JSON.stringify(c.changes));
-    const rm = c.changes.find((x) => x.kind === 'MATCH_REMOVED' && x.item === 'Match 3'); assert.ok(rm && !rm.locked);
-    const base = { action: 'events/import/apply', token: adminTok, importId: r.import.id, draftHash: c.draftHash, version: c.event.version };
-    assert.match((await sv(Object.assign({}, base, { accept: [t1.key, rm.key], reject: [] }))).error, /played/);
-    const ok2 = await sv(Object.assign({}, base, { accept: [rm.key], reject: [] })); assert.equal(ok2.ok, true, ok2.error);
-    assert.equal((await rows(`select count(*)::int c from matches where "tournamentId" = $1`, [ev.tournament_id]))[0].c, 2);
-    assert.equal((await rows(`select time from matches where "tournamentId" = $1 and status = 'FINISHED'`, [ev.tournament_id]))[0].time, '19:00', 'the played match is untouched');
+  await test('v26ca test E: two events are fully separate (same group names, the same player in both)', async () => {
+    const e1 = await makeEvent('Isolation One', [{ name: 'Six on Fire', members: of(4).slice(0, 4) }, { name: 'Padel Phoenix', members: of(5).slice(0, 4) }], 2);
+    const e2 = await makeEvent('Isolation Two', [{ name: 'Six on Fire', members: of(4).slice(0, 4) }, { name: 'Padel Phoenix', members: of(5).slice(0, 4) }], 2);
+    const fp = async (id) => JSON.stringify(await rows(`select g.name, s.rank, s.points, s.games_won from event_group_standings s join event_groups g on g.id = s.group_id where s.event_id = $1 order by g.name`, [id]));
+    const before2 = await fp(e2.id);
+    await enterAll(e1.id, () => [6, 2]);
+    assert.equal(await fp(e2.id), before2, 'results of one event never touch the other');
+    const g1 = good(await sv({ action: 'events/get', token: adminTok, id: e1.id })), g2 = good(await sv({ action: 'events/get', token: adminTok, id: e2.id }));
+    assert.ok(g1.play.groups.every((x) => !g2.play.groups.some((y) => y.id === x.id)), 'own group rows');
+    assert.ok(g1.play.matches.every((x) => !g2.play.matches.some((y) => y.id === x.id)), 'own matches');
+    assert.ok(g2.play.standings.every((r) => r.played === 0));
+    // a match id of one event cannot be used in the other
+    const m1 = g1.play.matches[0];
+    assert.match((await sv({ action: 'events/result', token: adminTok, id: e2.id, matchId: m1.id, version: m1.version, step: 'CLEAR', reason: 'x' })).error, /not found in this event/);
   });
-  await test('v26by events_apply: a played match or a row of another event is refused by the database itself', async () => {
-    const other = (await rows(`select id from matches where "tournamentId" <> $1 limit 1`, [ev.tournament_id]))[0];
-    const fin = (await rows(`select id from matches where "tournamentId" = $1 and status = 'FINISHED'`, [ev.tournament_id]))[0];
-    const e = (await rows(`select version from events where id = $1`, [ev.id]))[0];
-    await rows(`insert into event_imports (id, event_id, kind, status, draft_hash) values ('imp_by_sql', $1, 'UPDATE', 'READY', 'h1')`, [ev.id]);
-    const tryOps = async (ops) => { try { await rows(`select events_apply($1::jsonb)`, [JSON.stringify({ importId: 'imp_by_sql', draftHash: 'h1', eventId: ev.id, version: e.version, ops })]); return 'ok'; } catch (err) { return String(err.message); } };
-    assert.match(await tryOps([{ op: 'update', table: 'matches', id: fin.id, row: { time: '23:00' } }]), /played/);
-    if (other) assert.match(await tryOps([{ op: 'delete', table: 'matches', id: other.id }]), /not part of this event/);
-    assert.match(await tryOps([{ op: 'update', table: 'players', id: 'x', row: { role: 'admin' } }]), /not allowed/);
-    assert.match(await tryOps([{ op: 'update', table: 'events', id: ev.id, row: { status: 'PUBLISHED', venue: 'X' } }]), /ok/);
-    assert.deepEqual(Object.values((await rows(`select status, venue from events where id = $1`, [ev.id]))[0]), ['DRAFT', 'X'], 'only information fields can be set');
+  await test('v26ca rules: one group per player per event; pairs only from their own group; a played match is locked; ties are flagged and the organizer decides', async () => {
+    const e = await makeEvent('Rules Night', [{ name: 'Alpha', members: of(4).slice(0, 2) }, { name: 'Beta', members: of(5).slice(0, 2) }, { name: 'Gamma', members: of(4).slice(2, 4) }], 1);
+    let g = good(await sv({ action: 'events/get', token: adminTok, id: e.id }));
+    const A = g.play.groups.find((x) => x.name === 'Alpha'), B = g.play.groups.find((x) => x.name === 'Beta');
+    const r1 = await sv({ action: 'events/members/add', token: adminTok, id: e.id, version: g.event.version, groupId: B.id, playerIds: [A.members[0].playerId] });
+    assert.match(r1.error, /already in Alpha/);
+    assert.match((await sv({ action: 'events/members/add', token: adminTok, id: e.id, version: g.event.version, groupId: B.id, playerIds: ['u_nobody'] })).error, /not an approved/);
+    assert.match((await sv({ action: 'events/groups/save', token: adminTok, id: e.id, version: g.event.version, name: 'alpha' })).error, /already has this name/);
+    const m = g.play.matches.find((x) => x.groupA.id === A.id || x.groupB.id === A.id);
+    const sideA = m.groupA.id === A.id ? 'pairA' : 'pairB', sideB = sideA === 'pairA' ? 'pairB' : 'pairA';
+    const wrong = { id: m.id, groupA: m.groupA.id, groupB: m.groupB.id, date: m.date, start: m.start, court: m.courtId, [sideA]: B.members.map((x) => x.playerId), [sideB]: m[sideB].map((p) => p.playerId) };
+    assert.match((await sv({ action: 'events/match/save', token: adminTok, id: e.id, version: g.event.version, match: wrong })).error, /members of the group/);
+    assert.match((await sv({ action: 'events/match/save', token: adminTok, id: e.id, version: g.event.version, match: Object.assign({}, wrong, { groupB: wrong.groupA }) })).error, /two different groups/);
+    // a stale version is refused
+    assert.equal((await sv({ action: 'events/groups/save', token: adminTok, id: e.id, version: g.event.version - 1, name: 'Delta' })).conflict, true);
+    // all three draw 3-3: level on everything, flagged; the organizer decides
+    g = await enterAll(e.id, () => [3, 3]);
+    assert.ok(g.play.standings.every((r) => r.tieFlag && r.points === 2 && r.gamesWon === 6));
+    const playedM = g.play.matches[0];
+    assert.match((await sv({ action: 'events/match/save', token: adminTok, id: e.id, version: g.event.version, match: { id: playedM.id, groupA: playedM.groupA.id, groupB: playedM.groupB.id, start: '23:00' } })).error, /has a result/);
+    assert.match((await sv({ action: 'events/members/remove', token: adminTok, id: e.id, version: g.event.version, groupId: A.id, playerId: A.members[0].playerId })).error, /has played/);
+    assert.match((await sv({ action: 'events/final/open', token: adminTok, id: e.id, version: g.event.version })).error, /level on everything/);
+    const order = [g.play.standings[2].groupId, g.play.standings[0].groupId, g.play.standings[1].groupId];
+    const t = good(await sv({ action: 'events/tie/set', token: adminTok, id: e.id, version: g.event.version, order }));
+    assert.deepEqual(t.play.standings.map((r) => r.groupId), order); assert.ok(t.play.standings.every((r) => !r.tieFlag));
+    assert.equal((await rows(`select count(*)::int c from event_audit where event_id = $1 and action = 'TIE_DECIDED'`, [e.id]))[0].c, 1);
+    // result history: append-only, every change kept
+    const h = good(await sv({ action: 'events/history', token: adminTok, id: e.id }));
+    assert.equal(h.results.length, 3); assert.ok(h.results.every((x) => x.action === 'ENTER'));
+    await assert.rejects(rows(`delete from event_match_results where event_id = $1`, [e.id]), /append-only/);
+  });
+  await test('v26ca permissions: players read published events only; never write results or standings; a captain picks the final pair; organizers manage their own events', async () => {
+    const e = await makeEvent('Captain Cup', [{ name: 'Reds', members: of(4).slice(0, 4) }, { name: 'Blues', members: of(5).slice(0, 4) }], 2);
+    // a captain who can sign in
+    const reg = await call({ action: 'register', fields: { username: 'capreds', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'Cap', lastName: 'Reds', gender: 'FEMALE', level: 'C', phone: '+971500007777', address: 'Dubai', preferredSide: 'LEFT' } });
+    good(reg);
+    const cap = (await rows(`select id from players where username = 'capreds'`))[0].id;
+    await rows(`update players set is_approved = true, approval_status = 'APPROVED' where id = $1`, [cap]);
+    let g = good(await sv({ action: 'events/get', token: adminTok, id: e.id }));
+    const reds = g.play.groups.find((x) => x.name === 'Reds');
+    g = good(await sv({ action: 'events/members/add', token: adminTok, id: e.id, version: g.event.version, groupId: reds.id, playerIds: [cap] }));
+    g = good(await sv({ action: 'events/captain', token: adminTok, id: e.id, version: g.version, groupId: reds.id, playerId: cap }));
+    const capT = good(await call({ action: 'login', username: 'capreds', password: 'abcd12' })).token;
+    const v = good(await sv({ action: 'events/view', token: capT, id: e.id }));
+    assert.deepEqual([v.me.group, v.me.captain, v.play.standings.length], ['Reds', true, 2]);
+    assert.ok(!/\+9715/.test(JSON.stringify(v)), 'no contact details');
+    const m = v.play.matches[0];
+    for (const action of ['events/result', 'events/tie/set', 'events/match/save', 'events/groups/save', 'events/schedule/generate', 'events/final/open', 'events/history'])
+      assert.equal((await sv({ action, token: capT, id: e.id, matchId: m.id, version: m.version, scoreA: 6, scoreB: 0 })).forbidden, true, action + ' is refused for a player');
+    assert.equal((await sv({ action: 'events/view', token: player.token, id: e.id })).ok, true, 'any signed-in player sees a published event');
+    assert.ok((await sv({ action: 'events/browse', token: player.token })).events.some((x) => x.id === e.id));
+    assert.ok((await sv({ action: 'events/mine', token: capT })).events.some((x) => x.id === e.id && x.group === 'Reds'));
+    // a draft is not shown to players
+    const d = good(await sv({ action: 'events/create', token: org.token, key: 'k-draft-ca', fields: { name: 'Hidden Draft' } }));
+    assert.equal((await sv({ action: 'events/view', token: player.token, id: d.event.id })).notFound, true);
+    assert.equal((await sv({ action: 'events/view', token: org.token, id: d.event.id })).ok, true, 'its organizer sees it');
+    const org2 = good(await call({ action: 'login', username: 'evorg2', password: 'abcd12' }));
+    assert.equal((await sv({ action: 'events/groups/save', token: org2.token, id: d.event.id, version: d.event.version, name: 'X' })).forbidden, true, 'another organizer does not manage it');
+    good(await sv({ action: 'events/groups/save', token: org.token, id: d.event.id, version: d.event.version, name: 'Mine' }));
+    // the final: only the captain of a finalist group (or a manager) picks its pair
+    g = await enterAll(e.id, (mm) => (mm.groupA.name === 'Reds' ? [6, 1] : [1, 6]));
+    g = good(await sv({ action: 'events/final/open', token: adminTok, id: e.id, version: g.event.version }));
+    const side = g.play.final.groupA.name === 'Reds' ? 'A' : 'B';
+    const other = side === 'A' ? 'B' : 'A';
+    assert.equal((await sv({ action: 'events/final/pick', token: player.token, id: e.id, side, playerIds: [cap, of(4)[1]] })).forbidden, true);
+    assert.equal((await sv({ action: 'events/final/pick', token: capT, id: e.id, side: other, playerIds: of(5).slice(0, 2) })).forbidden, true, 'not the other group\'s pair');
+    assert.match((await sv({ action: 'events/final/pick', token: capT, id: e.id, side, playerIds: [cap, of(5)[0]] })).error, /members of the group/);
+    const pk = good(await sv({ action: 'events/final/pick', token: capT, id: e.id, side, playerIds: [cap, of(4)[1]] }));
+    assert.deepEqual((side === 'A' ? pk.play.final.pairA : pk.play.final.pairB).map((p) => p.playerId), [cap, of(4)[1]]);
+    assert.equal((await rows(`select detail->>'by' b from event_audit where event_id = $1 and action = 'FINAL_PAIR_PICKED'`, [e.id]))[0].b, 'captain');
+  });
+  await test('v26ca importer: a document with squads becomes groups, members and group-against-group matches; no tournament is made', async () => {
+    const doc = '# Squad Night\nSaturday 17 April 2027 at JVT Padel Club, 30 minutes.\nSquad Six on Fire (captain Sara Ali): Sara Ali, Maria José\nSquad Padel Phoenix: Qamar Saleh, Qamar Hassan\nMatch 1 Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00';
+    reply = { fields: [{ field: 'name', value: 'Squad Night', quote: 'Squad Night' }, { field: 'eventDate', value: '2027-04-17', quote: 'Saturday 17 April 2027' }, { field: 'venue', value: 'JVT Padel Club', quote: 'JVT Padel Club' }, { field: 'matchMinutes', value: '30', quote: '30 minutes' }, { field: 'format', value: 'TEAM_CHALLENGE', quote: 'Squad' }],
+      courts: [], groups: [], missing: [], teams: [], players: ['Sara Ali', 'Maria José', 'Qamar Saleh', 'Qamar Hassan', 'Ghosty McNoname'].map((name) => ({ name, group: '', team: '', ranking: '', level: '', quote: '' })),
+      squads: [{ name: 'Six on Fire', captain: 'Sara Ali', players: ['Sara Ali', 'Maria José'], quote: 'Squad Six on Fire' }, { name: 'Padel Phoenix', captain: '', players: ['Qamar Saleh', 'Qamar Hassan'], quote: 'Squad Padel Phoenix' }],
+      matches: [{ number: '1', round: '', group: '', side1: ['Sara Ali', 'Maria José'], side2: ['Qamar Saleh', 'Qamar Hassan'], court: 'C1', date: '', start: '18:00', end: '', format: '', notes: '', quote: 'Match 1' }] };
+    const tBefore = await fingerprint(TOURNAMENT_TABLES);
+    const imp = good(await sv({ action: 'events/analyze', token: org.token, source: 'PASTE', text: doc + '\nGhosty McNoname (reserve)' })).import;
+    const st = good(await sv({ action: 'events/import/structure', token: org.token, importId: imp.id }));
+    assert.equal(st.plan.kind, 'GROUPS'); assert.deepEqual(st.plan.groups.map((x) => [x.name, x.entries.length, x.captainName]), [['Six on Fire', 2, 'Sara Ali'], ['Padel Phoenix', 2, '']]);
+    assert.deepEqual([st.plan.matches[0].groupAName, st.plan.matches[0].groupBName], ['Six on Fire', 'Padel Phoenix']);
+    const v = good(await sv({ action: 'events/import/validate', token: org.token, importId: imp.id }));
+    assert.equal(v.validation.counts.error, 0, JSON.stringify(v.validation.issues.filter((i) => i.level === 'error')));
+    assert.equal((await sv({ action: 'events/import/create', token: org.token, importId: imp.id, draftHash: v.draftHash })).needsApproval, true);
+    const a = good(await sv({ action: 'events/import/approve', token: org.token, importId: imp.id, draftHash: v.draftHash, acks: v.validation.issues.filter((i) => i.level === 'warning').map((i) => i.key) }));
+    const c = good(await sv({ action: 'events/import/create', token: org.token, importId: imp.id, draftHash: a.draftHash }));
+    assert.deepEqual([c.totals.groups, c.totals.members, c.totals.matches, c.totals.pairs, c.totals.unresolved], [2, 4, 1, 2, 1]);
+    const again = good(await sv({ action: 'events/import/create', token: org.token, importId: imp.id, draftHash: 'x' })); assert.equal(again.duplicate, true);
+    assert.deepEqual(await fingerprint(TOURNAMENT_TABLES), tBefore, 'no tournament row');
+    const g = good(await sv({ action: 'events/get', token: org.token, id: c.eventId }));
+    assert.deepEqual([g.event.status, g.event.model, g.event.tournamentId, g.tournament], ['DRAFT', 'GROUPS', '', null]);
+    assert.equal(g.play.groups.find((x) => x.name === 'Six on Fire').captainName, 'Sara Ali');
+    assert.equal(g.players.find((p) => p.sourceName === 'Ghosty McNoname').status, 'UNRESOLVED');
+    // monitor and the AI assistant read the event's own tables, group ranking only
+    const mon = good(await sv({ action: 'events/monitor', token: org.token, id: c.eventId }));
+    assert.ok(mon.monitor.issues.some((i) => i.check === 'players' && /Ghosty/.test(i.item)));
+    const ask = good(await sv({ action: 'events/ask', token: org.token, id: c.eventId, question: 'Who leads?' }));
+    assert.match(ask.answer, /Six on Fire/); assert.match(asked[asked.length - 1].user, /rankingRules/); assert.match(asked[asked.length - 1].system, /GROUPS only/);
+    assert.ok(!/\+9715/.test(asked[asked.length - 1].user));
+  });
+  await test('v26ca revised document: changes to the event\'s own groups and matches, each accepted or rejected; a played match is locked', async () => {
+    const e = (await rows(`select id from events where name = 'Squad Night'`))[0];
+    good(await sv({ action: 'events/status', token: adminTok, id: e.id, change: 'publish' }));
+    reply.matches.push({ number: '2', round: '', group: '', side1: ['Sara Ali', 'Maria José'], side2: ['Qamar Saleh', 'Qamar Hassan'], court: 'C1', date: '', start: '19:00', end: '', format: '', notes: '', quote: 'Match 2' });
+    reply.matches[0].start = '18:30';
+    const r = good(await sv({ action: 'events/analyze', token: adminTok, eventId: e.id, source: 'PASTE', text: '# Squad Night\nSaturday 17 April 2027 at JVT Padel Club, 30 minutes.\nSquad Six on Fire (captain Sara Ali): Sara Ali, Maria José\nSquad Padel Phoenix: Qamar Saleh, Qamar Hassan\nMatch 1 Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:30\nMatch 2 Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 19:00\nGhosty McNoname' }));
+    const ch = good(await sv({ action: 'events/import/changes', token: adminTok, importId: r.import.id }));
+    assert.deepEqual(ch.changes.map((x) => x.kind).sort(), ['MATCH_ADDED', 'MATCH_TIME'], JSON.stringify(ch.changes));
+    const k = (kind) => ch.changes.find((x) => x.kind === kind).key;
+    const base = { action: 'events/import/apply', token: adminTok, importId: r.import.id, draftHash: ch.draftHash, version: ch.event.version };
+    assert.match((await sv(Object.assign({}, base, { accept: [k('MATCH_TIME')] }))).error, /every change/);
+    const ap = good(await sv(Object.assign({}, base, { accept: [k('MATCH_ADDED')], reject: [k('MATCH_TIME')] })));
+    assert.deepEqual([ap.accepted, ap.rejected], [1, 1]);
+    const ms = await rows(`select match_no, start_time from event_matches where event_id = $1 order by match_no`, [e.id]);
+    assert.deepEqual(ms.map((x) => [x.match_no, x.start_time]), [[1, '18:00'], [2, '19:00']], 'the rejected time change is not written');
+    assert.equal((await rows(`select count(*)::int c from event_match_players where match_id = (select id from event_matches where event_id = $1 and match_no = 2)`, [e.id]))[0].c, 4);
+    assert.equal((await sv(Object.assign({}, base, { accept: [], reject: [] }))).ok, false, 'applied once');
+    // now play match 1: a later document cannot move it
+    const g = good(await sv({ action: 'events/get', token: adminTok, id: e.id }));
+    const m1 = g.play.matches.find((x) => x.no === 1);
+    good(await sv({ action: 'events/result', token: adminTok, id: e.id, matchId: m1.id, version: m1.version, step: 'ENTER', scoreA: 6, scoreB: 4, confirm: true }));
+    reply.matches[0].start = '20:00';
+    const r2 = good(await sv({ action: 'events/analyze', token: adminTok, eventId: e.id, source: 'PASTE', text: 'Squad Night again: Match 1 at 20:00. Sara Ali Maria José Qamar Saleh Qamar Hassan Ghosty McNoname Six on Fire Padel Phoenix C1 18:30 19:00 20:00 Saturday 17 April 2027 JVT Padel Club 30 minutes Squad' }));
+    const ch2 = good(await sv({ action: 'events/import/changes', token: adminTok, importId: r2.import.id }));
+    const t1 = ch2.changes.find((x) => x.kind === 'MATCH_TIME'); assert.ok(t1 && /played/.test(t1.locked), JSON.stringify(ch2.changes));
   });
 }
 await test('unknown action', async () => { assert.equal((await call({ action: 'dropEverything' })).ok, false); });
@@ -2001,7 +2055,7 @@ console.log('store.js in Supabase mode');
       assert.equal(p.notified.queued, 4);
       const pub = await evq(`dedupe_key like 'ev:pub:${evId}:%'`);
       assert.equal(pub.length, 4); assert.ok(pub.every((m) => m.status === 'SENT'), JSON.stringify(pub.map((m) => m.status + ' ' + m.last_error)));
-      const sara = pub.find((m) => /Sara/.test(m.body)); assert.match(sara.body, /Notify Cup/); assert.match(sara.body, /Group A/); assert.match(sara.body, /Partner: Maria José/); assert.match(sara.body, /First match: .*6:00 PM on Court 1/);
+      const sara = pub.find((m) => /Hi Sara/.test(m.body)); assert.match(sara.body, /Notify Cup/); assert.match(sara.body, /Sara Ali & Maria José, Group A/); assert.match(sara.body, /Partner: Maria José/); assert.match(sara.body, /First match: .*6:00 PM on Court 1/);
       const ann = await z({ action: 'events/announce', token: adminTok, id: evId, title: 'Courts open at 5', body: 'Warm up from 5 PM.', audience: ['Group A', 'Nope'] }); assert.equal(ann.ok, true, ann.error);
       assert.deepEqual([ann.notified.queued, ann.update.audience], [4, ['Group A']]);
       assert.match((await evq(`dedupe_key like 'ev:ann:${ann.update.id}:%'`))[0].body, /Courts open at 5/);
@@ -2010,7 +2064,9 @@ console.log('store.js in Supabase mode');
       // the end of the acceptance scenario (spec section 15): the player sees it all; monitoring keeps watching
       const saraZ = await call({ action: 'login', username: 'sara.ali', password: 'abcd12' }); assert.equal(saraZ.ok, true, saraZ.error);
       const mine = await z({ action: 'events/mine/get', token: saraZ.token, id: evId }); assert.equal(mine.ok, true, mine.error);
-      assert.deepEqual([mine.me.group, mine.me.partners, mine.matches.length, mine.matches[0].court, mine.matches[0].time], ['Group A', ['Maria José'], 1, 'Court 1', '18:00']);
+      const myM = mine.play.matches.filter((m) => mine.me.matchIds.includes(m.id));
+      assert.deepEqual([mine.me.group, mine.me.pool, myM.length, myM[0].court, myM[0].start], ['Sara Ali & Maria José', 'Group A', 1, 'Court 1', '18:00']);
+      assert.ok(!('ranking' in mine.me) && mine.play.standings.every((r) => r.groupId), 'groups only, no player positions');
       assert.deepEqual(mine.updates.map((u) => u.title).sort(), ['Bring water', 'Courts open at 5']);
       const mon = await z({ action: 'events/monitor', token: adminTok, id: evId }); assert.equal(mon.ok, true, mon.error); assert.equal(mon.monitor.counts.error, 0, JSON.stringify(mon.monitor.issues));
     });
@@ -2022,7 +2078,7 @@ console.log('store.js in Supabase mode');
       const ap = await z({ action: 'events/import/apply', token: adminTok, importId: imp.id, draftHash: ch.draftHash, version: ch.event.version, accept: [ch.changes[0].key], reject: [] }); assert.equal(ap.ok, true, ap.error);
       assert.equal(ap.notified.queued, 4);
       const msgs = await evq(`dedupe_key like 'ev:chg:${imp.id}:%'`);
-      assert.equal(msgs.length, 4); assert.match(msgs[0].body, /Match 1 is now .*7:00 PM/); assert.ok(!/Location/.test(msgs[0].body));
+      assert.equal(msgs.length, 4); assert.match(msgs[0].body, /Match 1 .* is now .*7:00 PM/); assert.ok(!/Location/.test(msgs[0].body));
       const n = zMock.sent.length;
       const again = await z({ action: 'events/import/apply', token: adminTok, importId: imp.id, draftHash: ch.draftHash, version: ch.event.version, accept: [ch.changes[0].key], reject: [] });
       assert.equal(again.ok, false); assert.equal(zMock.sent.length, n, 'nothing twice');

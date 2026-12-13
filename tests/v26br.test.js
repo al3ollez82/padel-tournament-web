@@ -129,8 +129,8 @@ t('schema: the four places know the new tournament columns', () => {
   assert.deepStrictEqual(M.allowedTransitions({ status: 'COMPLETED' }, 'admin', true, true), []);
   assert.strictEqual(M.editable({ status: 'CANCELLED' }), false); assert.strictEqual(M.deletable({ status: 'PUBLISHED' }), false);
   // tabs
-  assert.deepStrictEqual(M.tabsFor({ format: 'SOCIAL' }), ['overview', 'players', 'settings', 'assistant', 'activity']);
-  assert.strictEqual(M.tabsFor({ format: 'TOURNAMENT' }).length, 12);
+  assert.deepStrictEqual(M.tabsFor({ format: 'SOCIAL' }), ['overview', 'groups', 'players', 'history', 'settings', 'assistant', 'activity']);      // 26ca
+  assert.deepStrictEqual(M.tabsFor({ format: 'TOURNAMENT' }), ['overview', 'groups', 'players', 'schedule', 'results', 'standings', 'final', 'history', 'settings', 'assistant', 'activity']);
   assert.deepStrictEqual(M.tabsFor({ format: 'CUSTOM', settings: { tabs: ['schedule', 'bogus', 'players'] } }), ['overview', 'schedule', 'players', 'settings', 'activity']);
   assert.deepStrictEqual(M.diffRow({ venue: 'A', max_players: 4 }, { venue: 'A', max_players: 8 }), { maxPlayers: { from: 4, to: 8 } });
   assert.strictEqual(M.dubaiToday(new Date('2027-01-01T21:00:00Z')), '2027-01-02', 'Dubai is UTC+4');
