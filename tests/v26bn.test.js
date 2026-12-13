@@ -9,7 +9,7 @@ function test(name, fn) { try { fn(); passed++; console.log('  ok  ' + name); } 
 const privacy = rd('privacy-policy.html'), deletion = rd('data-deletion.html');
 const text = (h) => h.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 
-test('version is 26bn-1 or later', () => assert.ok(/^26b[n-z]-1$/.test(E.APP_VERSION)));
+test('version is 26bn-1 or later', () => assert.ok(/^26b[n-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
 
 test('both pages are complete static HTML with a title, description and canonical address', () => {
   [[privacy, 'Privacy Policy', '/privacy-policy'], [deletion, 'Data Deletion Instructions', '/data-deletion']].forEach(([h, t, p]) => {

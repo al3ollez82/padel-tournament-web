@@ -22,7 +22,7 @@ function base() {
   return E.normalise(s);
 }
 
-t('version is 26br-1 or later', () => assert.ok(/^26b[r-z]-1$/.test(E.APP_VERSION)));
+t('version is 26br-1 or later', () => assert.ok(/^26b[r-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
 t('normalise: every tournament gets isDraft (false) and eventId (empty) unless set', () => {
   const s = base();
   assert.strictEqual(s.tournaments.find((x) => x.id === 'pub').isDraft, false);

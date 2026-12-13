@@ -60,7 +60,7 @@ const J = (x) => JSON.parse(JSON.stringify(x));
 const at = (UI, parts, query) => { UI.route = { parts: ['coach', 'social'].concat(parts), query: query || {} }; return UI.views.coach_social(); };
 const last = (calls, a) => J(calls.filter((c) => c[0] === a).pop()[1]);
 
-test('version is 26bj-1 or later', () => assert.ok(/^26b[j-z]-1$/.test(E.APP_VERSION)));
+test('version is 26bj-1 or later', () => assert.ok(/^26b[j-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
 
 test('post studio list: new-draft form and drafts with fact-check and stale-video flags', () => {
   const { UI, calls } = loadUi(world(), 'org', 'supabase', server('organizer'));

@@ -24,7 +24,7 @@ const DOC = [
 (async () => {
   const I = await import(path.join(root, 'supabase/functions/api/events/importer.js'));
 
-  assert.ok(/^26b[s-z]-1$/.test(E.APP_VERSION), 'version 26bs-1 or later'); ok();
+  assert.ok(/^26b[s-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION), 'version 26bs-1 or later'); ok();
 
   // ---- the document
   assert.match(I.checkSource({ source: 'MD', fileName: 'event.docx', text: DOC }).error, /\.md/);

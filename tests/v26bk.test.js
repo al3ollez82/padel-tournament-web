@@ -67,7 +67,7 @@ function fakeCtx() {
   return ctx;
 }
 
-test('version is 26bk-1 or later', () => assert.ok(/^26b[k-z]-1$/.test(E.APP_VERSION)));
+test('version is 26bk-1 or later', () => assert.ok(/^26b[k-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
 
 test('stories page: new-story form, story list, highlights and the pack button', () => {
   const { UI, calls } = loadUi(world(), 'org', 'supabase', server('organizer'));

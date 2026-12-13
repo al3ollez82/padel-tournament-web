@@ -7,7 +7,7 @@ const root = path.join(__dirname, '..'), rd = (f) => fs.readFileSync(path.join(r
 let passed = 0;
 function test(name, fn) { try { fn(); passed++; console.log('  ok  ' + name); } catch (e) { console.error('FAIL  ' + name + '\n      ' + (e.stack || e.message)); process.exitCode = 1; } }
 
-test('version is 26bo-1 or later', () => assert.ok(/^26b[o-z]-1$/.test(E.APP_VERSION)));
+test('version is 26bo-1 or later', () => assert.ok(/^26b[o-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
 
 test('instagram.js: Facebook dialog with the login configuration, graph.facebook.com, no Instagram Login endpoints', () => {
   const ig = rd('supabase/functions/smm/instagram.js');
