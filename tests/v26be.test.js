@@ -21,7 +21,7 @@ function loadUi(state, userId, files) {
   return win.PadelUI;
 }
 
-test('version is 26be-1 or later', () => assert.ok(/^26b[e-z]-1$/.test(E.APP_VERSION)));
+test('version is 26be-1 or later', () => assert.ok(/^26b[e-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
 
 // ---------------------------------------------------------------- 1. admins in tournaments
 function tWorld() {

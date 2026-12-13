@@ -3,19 +3,18 @@
 //
 //   buildPlan(draft, courts, courtMap)   the document's groups, rankings, teams, squads, matches, times and courts, tied to the
 //                                        matched accounts (draft.people) and the app's courts; with the problems it finds
-//   toCommit(plan, ids)                  the same plan as rows of the real tables (tournaments, teams, groups, matches,
-//                                        event_match_meta, event_squads, event_players) for events_commit (phase 7)
+//   toCommit(plan, ids)                  the same plan as operations of events_write (26ca): the event's own groups, members,
+//                                        courts, rounds, fixtures, matches, pairs and players
 //
 // It only arranges what the document states. It never adds a group, team, match, time or court: a gap stays a gap and is
-// reported. An event with matches is backed by a normal tournament (decision 1): fixed pairs -> Group Stage with teams;
-// partners that change from match to match -> Americano with players in groups. League-format events are multi-date group
-// stages (decision 6); the Leagues module is not used.
+// reported. 26ca: an event never uses a tournament. Its groups are the document's squads or groups (a "team" of more than two
+// is a group too); every match is between two groups, each side a pair from its group. When the document's groups are pools of
+// pairs (both sides of a match in one group), each pair becomes its own group (kind PAIRS). Ranking is by group only.
 
 import { norm } from './importer.js';
 
 const key = (s) => norm(s).trim();
-const CATEGORY = { LADIES: 'LADIES', MEN: 'MEN', MIXED: 'MIX', OPEN: 'MIX' };
-export const KINDS = { FIXED: 'Fixed pairs (Group Stage)', ROTATING: 'Changing partners (Americano)', NONE: 'No matches (social event)' };
+export const KINDS = { GROUPS: 'Groups play each other (pairs represent their group)', PAIRS: 'Each pair is its own group', NONE: 'No matches (social event)' };
 
 /** Links a court name from the document with one of the app's active courts: exact, same words, or the same court number. */
 export function matchCourt(name, courts) {
@@ -34,7 +33,7 @@ export function matchCourt(name, courts) {
 
 /**
  * The plan. people = draft.people (phase 4); courtMap = { '<court name key>': courtId | '' } chosen by the admin.
- * Returns { kind, tournament, courts, groups, teams, squads, matches, players, issues, counts }.
+ * Returns { kind, courts, groups, teams, matches, players, issues, counts } (tournament is always null, squads always empty).
  */
 export function buildPlan(draft, courts, courtMap) {
   const d = draft || {}, ev = d.event || {}, people = Array.isArray(d.people) ? d.people : [];
@@ -69,7 +68,7 @@ export function buildPlan(draft, courts, courtMap) {
   }
   const courtIdOf = (n) => { const c = planCourts.find((x) => x.key === key(n)); return c ? c.courtId : ''; };
 
-  // ---- teams the document names, then pairs that play together in its matches
+  // ---- pairs the document names (teams), then the groups: squads, groups, and the groups players and teams are listed in
   const teams = [];
   const teamByKey = new Map(), teamByName = new Map();
   const addTeam = (name, names, group, source) => {
@@ -80,173 +79,146 @@ export function buildPlan(draft, courts, courtMap) {
     teams.push(t); if (k) teamByKey.set(k, t); if (name) teamByName.set(key(name), t);
     return t;
   };
-  (d.teams || []).forEach((t) => addTeam(t.name, t.players, t.group, 'document'));
-  const namedTeams = teams.length;
+  (d.teams || []).filter((t) => (t.players || []).length <= 2).forEach((t) => addTeam(t.name, t.players, t.group, 'document'));
 
-  // fixed pairs or changing partners? the same player with two different partners means changing partners
-  const partners = new Map();
-  let rotating = false;
-  for (const { m } of live) for (const side of [m.side1, m.side2]) {
-    if (side.length !== 2) continue;
-    const [a, b] = side.map((n) => refKey(personOf(n)) || 'x:' + key(n));
-    for (const [x, y] of [[a, b], [b, a]]) { if (partners.has(x) && partners.get(x) !== y) rotating = true; partners.set(x, y); }
-  }
-  const americanoWords = /americano|mexicano|rotating partners|changing partners/.test(key((ev.matchFormat || '') + ' ' + (ev.name || '') + ' ' + (ev.description || '') + ' ' + (ev.rules || '')));
-  const hasPlay = live.length > 0 || (d.groups || []).length > 0 || namedTeams > 0;
-  const kind = !hasPlay ? 'NONE' : namedTeams ? 'FIXED' : rotating || americanoWords ? 'ROTATING' : 'FIXED';
-  if (namedTeams && rotating) issue('warning', 'Teams', 'The document names fixed teams, but some players play with different partners in its matches. Check the matches.');
-
-  // ---- matches
-  const sideOf = (side, label) => {
-    if (side.length === 1 && teamByName.has(key(side[0]))) return { team: teamByName.get(key(side[0])), refs: teamByName.get(key(side[0])).refIds };
-    const refs = side.map((n) => personOf(n));
-    if (refs.some((r) => !r)) issue('error', label, 'A name in this match was not found in the player list: ' + side.filter((n, i) => !refs[i]).join(', ') + '.');
-    if (kind === 'FIXED') {
-      if (side.length !== 2) issue('warning', label, 'A side has ' + side.length + ' player' + (side.length === 1 ? '' : 's') + '; a padel pair has 2.');
-      return { team: addTeam('', side, '', 'match'), refs: refs.map((r) => (r ? r.id : '')) };
-    }
-    return { team: null, refs: refs.map((r) => (r ? r.id : '')) };
+  const docGroups = [], gByKey = new Map();
+  const addG = (name, source) => {
+    const k = key(name); if (!k) return null;
+    if (!gByKey.has(k)) { const g = { key: 'gr' + (docGroups.length + 1), name, source, refIds: [], captainRef: '' }; docGroups.push(g); gByKey.set(k, g); }
+    return gByKey.get(k);
   };
-  const matches = live.map(({ m, i }) => {
+  const addMember = (g, ref) => { if (g && ref && !g.refIds.includes(ref.id)) g.refIds.push(ref.id); };
+  (d.squads || []).forEach((q) => {
+    const g = addG(q.name, 'squad');
+    const cap = q.captain ? personOf(q.captain) : null;
+    if (cap) { g.captainRef = cap.id; addMember(g, cap); }
+    (q.players || []).forEach((n) => addMember(g, personOf(n)));
+  });
+  (d.groups || []).forEach((x) => addG(x.name, 'group'));
+  (d.players || []).forEach((p) => { if (p.group) addMember(addG(p.group, 'group'), personOf(p.name)); });
+  (d.teams || []).forEach((t) => {
+    if (t.group) (t.players || []).forEach((n) => addMember(addG(t.group, 'group'), personOf(n)));
+    else if ((t.players || []).length > 2 && t.name) (t.players || []).forEach((n) => addMember(addG(t.name, 'team'), personOf(n)));      // a "team" of more than two is a group
+  });
+  const groupsOfRef = (refId) => docGroups.filter((g) => g.refIds.includes(refId));
+
+  // ---- the matches' sides as references (a side can be a team name)
+  const sideRefs = (side) => {
+    if (side.length === 1 && teamByName.has(key(side[0]))) { const t = teamByName.get(key(side[0])); return { team: t, refs: t.refIds, names: t.names }; }
+    return { team: null, refs: side.map((n) => { const r = personOf(n); return r ? r.id : ''; }), names: side.slice() };
+  };
+  const raw = live.map(({ m, i }) => ({ m, i, a: sideRefs(m.side1), b: sideRefs(m.side2) }));
+  const commonGroup = (refs) => {
+    const sets = refs.filter(Boolean).map((r) => groupsOfRef(r));
+    if (!sets.length || sets.some((s) => !s.length)) return null;
+    return sets[0].find((g) => sets.every((s) => s.includes(g))) || null;
+  };
+  // the document's groups are pools of pairs (both sides of a match in one group, or matches without groups): each pair is its own group
+  const pairsMode = raw.length > 0 && (raw.some((x) => { const ga = commonGroup(x.a.refs), gb = commonGroup(x.b.refs); return ga && ga === gb; })
+    || (!docGroups.length && raw.every((x) => x.a.refs.length === 2 && x.b.refs.length === 2)));
+  const hasPlay = raw.length > 0 || docGroups.length > 0;
+  const kind = !hasPlay ? 'NONE' : pairsMode ? 'PAIRS' : 'GROUPS';
+
+  let groups;
+  if (pairsMode) {
+    raw.forEach((x) => { for (const s of [x.a, x.b]) if (!s.team && s.refs.length === 2 && s.refs.every(Boolean)) s.team = addTeam('', s.names, (commonGroup(s.refs) || {}).name || '', 'match'); });
+    groups = teams.filter((t) => t.refIds.length === 2).map((t, i) => ({ key: 'gr' + (i + 1), name: t.name || t.names.join(' & '), pool: t.group || '', source: 'pair', refIds: t.refIds.filter(Boolean), captainRef: '', teamKey: t.key }));
+    // a player in two pairs (changing partners, as in an Americano) would be in two groups: one group per player per event
+    const pairsOf = new Map();
+    groups.forEach((g) => g.refIds.forEach((r) => pairsOf.set(r, (pairsOf.get(r) || []).concat(g.name))));
+    for (const [r, names] of pairsOf) if (names.length > 1) issue('error', (people.find((p) => p.id === r) || {}).name || 'Player', 'Plays in more than one pair (' + names.join(', ') + '). In an event every player belongs to one group, so partners cannot change. Put the players in groups (squads) and keep each pair inside its group.');
+    issue('warning', 'Groups', 'Each pair is ranked as its own group' + (docGroups.length ? ' (the document\'s groups ' + docGroups.map((g) => g.name).join(', ') + ' are kept as labels only)' : '') + '. Events rank groups, never single players.');
+  } else groups = docGroups.map((g) => Object.assign({ pool: '' }, g));
+  const groupOf = (refId) => groups.filter((g) => g.refIds.includes(refId));
+
+  // ---- matches: each side is a pair from one group, and the two sides are two different groups
+  const matches = raw.map(({ m, i, a, b }) => {
     const label = 'Match ' + (m.number || i + 1);
-    const s1 = sideOf(m.side1, label), s2 = sideOf(m.side2, label);
+    const sideGroup = (s) => {
+      if (s.refs.some((r) => !r)) { issue('error', label, 'A name in this match was not found in the player list: ' + s.names.filter((n, k) => !s.refs[k]).join(', ') + '.'); return null; }
+      if (s.refs.length !== 2) issue('warning', label, 'A side has ' + s.refs.length + ' player' + (s.refs.length === 1 ? '' : 's') + '; a padel pair has 2. Set the pair after the event is created.');
+      if (pairsMode) { const t = s.team; return t ? groups.find((g) => g.teamKey === t.key) || null : null; }
+      const g = commonGroup(s.refs);
+      if (!g && s.refs.length) {
+        const none = s.refs.filter((r) => !groupOf(r).length).map((r) => (people.find((p) => p.id === r) || {}).name);
+        issue('error', label, none.length ? none.join(', ') + (none.length === 1 ? ' is' : ' are') + ' in no group. Every player of a match must be in a group.' : 'The two players of a pair are in different groups. A pair plays for one group.');
+      }
+      return g;
+    };
+    const ga = sideGroup(a), gb = sideGroup(b);
+    if (ga && gb && ga === gb) issue('error', label, 'Both sides are from ' + ga.name + '. A match is played between two groups.');
     const date = m.date || ev.eventDate || '';
     if (!m.start) issue('warning', label, 'The document gives no start time for this match.');
     if (!date) issue('warning', label, 'No date: neither the match nor the event has one.');
-    if (m.court && !courtIdOf(m.court)) { /* reported with the courts */ } else if (!m.court) issue('warning', label, 'The document gives no court for this match.');
+    if (!m.court) issue('warning', label, 'The document gives no court for this match.');
     return { key: 'mt' + (i + 1), index: i, edited: !!m.edited, label, number: m.number || '', round: m.round || '', group: m.group || '', date, time: m.start || '', endTime: m.end || '',
-      court: m.court || '', courtId: m.court ? courtIdOf(m.court) : '', home: s1, away: s2, format: m.format || '', notes: m.notes || '', quote: m.quote || '' };
-  });
-  // a team the matches use gets the group of its matches when the document gave it none
-  for (const mt of matches) for (const s of [mt.home, mt.away]) if (s.team && !s.team.group && mt.group) s.team.group = mt.group;
-
-  // ---- groups: the document's groups, in its order, with their teams (fixed pairs) or players (changing partners)
-  const groupNames = [];
-  const addGroup = (n) => { if (n && !groupNames.some((x) => key(x) === key(n))) groupNames.push(n); };
-  (d.groups || []).forEach((g) => addGroup(g.name));
-  (d.players || []).forEach((p) => addGroup(p.group));
-  teams.forEach((t) => addGroup(t.group));
-  matches.forEach((m) => addGroup(m.group));
-  const rankNum = (r) => { const n = parseInt(String(r || '').replace(/[^\d]/g, ''), 10); return Number.isFinite(n) ? n : 9999; };
-  const groups = groupNames.map((gname, gi) => {
-    const gk = key(gname);
-    const entries = [];
-    if (kind === 'ROTATING') {
-      const seen = new Set();
-      const addP = (ref, ranking) => { if (ref && !seen.has(ref.id)) { seen.add(ref.id); entries.push({ refId: ref.id, name: ref.name, playerId: accountOf(ref), ranking: ranking || ref.ranking || '' }); } };
-      (d.players || []).filter((p) => key(p.group) === gk).forEach((p) => addP(personOf(p.name), p.ranking));
-      matches.filter((m) => key(m.group) === gk).forEach((m) => m.home.refs.concat(m.away.refs).forEach((id) => addP(people.find((x) => x.id === id))));
-    } else {
-      teams.filter((t) => key(t.group) === gk).forEach((t) => {
-        const ranks = t.refIds.map((id) => (people.find((x) => x.id === id) || {}).ranking).filter(Boolean);
-        entries.push({ teamKey: t.key, name: t.name || t.names.join(' & '), ranking: ranks.length ? ranks.sort((a, b) => rankNum(a) - rankNum(b))[0] : '' });
-      });
-    }
-    if (entries.some((e) => e.ranking)) entries.sort((a, b) => rankNum(a.ranking) - rankNum(b.ranking));      // the document's ranking (seed) order
-    if (!entries.length) issue('warning', gname, 'The document names this group but puts nobody in it.');
-    return { key: 'gr' + (gi + 1), name: gname, entries };
-  });
-  if (kind !== 'NONE' && !groups.length && matches.length) issue('warning', 'Groups', 'The document lists matches but no groups. The matches are kept in one group, "Matches".');
-  if (kind === 'ROTATING' && people.some((p) => p.listed && !p.group && !groups.some((g) => g.entries.some((e) => e.refId === p.id))) && groups.length) issue('warning', 'Groups', 'Some players are in no group.');
-  if (kind === 'FIXED') teams.filter((t) => !t.group && groups.length).forEach((t) => issue('warning', t.name || t.names.join(' & '), 'This team is in no group.'));
-
-  // ---- team and squad members who have no account yet
-  for (const t of teams) {
-    const label = t.name || t.names.join(' & ');
-    const open = t.refIds.filter((id, i) => !t.playerIds[i]);
-    if (open.length) issue('error', label, 'A member has no account yet (' + t.names.filter((n, i) => !t.playerIds[i]).join(', ') + '). Match the player first.');
-    if (t.playerIds.filter(Boolean).length === 2 && t.playerIds[0] === t.playerIds[1]) issue('error', label, 'Both members are the same account.');
-  }
-  if (kind === 'ROTATING') {
-    const open = new Set();
-    groups.forEach((g) => g.entries.forEach((e) => { if (!e.playerId) open.add(e.name); }));
-    matches.forEach((m) => m.home.refs.concat(m.away.refs).forEach((id) => { const p = people.find((x) => x.id === id); if (p && !accountOf(p)) open.add(p.name); }));
-    if (open.size) issue('error', 'Players', [...open].join(', ') + (open.size === 1 ? ' has' : ' have') + ' no account yet. Match the players first.');
-  }
-  const squads = (d.squads || []).map((q, i) => {
-    const cap = q.captain ? personOf(q.captain) : null, mem = q.players.map((n) => personOf(n));
-    if (mem.some((r) => !r || !accountOf(r)) || (cap && !accountOf(cap))) issue('warning', q.name, 'Some squad members have no account yet.');
-    return { key: 'sq' + (i + 1), name: q.name, captainRef: cap ? cap.id : '', captainId: accountOf(cap), refIds: mem.map((r) => (r ? r.id : '')), playerIds: mem.map(accountOf).filter(Boolean), sort: i };
+      court: m.court || '', courtId: m.court ? courtIdOf(m.court) : '', home: { team: a.team, refs: a.refs }, away: { team: b.team, refs: b.refs },
+      groupA: ga ? ga.key : '', groupB: gb ? gb.key : '', groupAName: ga ? ga.name : '', groupBName: gb ? gb.name : '', format: m.format || '', notes: m.notes || '', quote: m.quote || '' };
   });
 
-  // ---- one tournament behind the event when it has groups or matches
-  const tournament = kind === 'NONE' ? null : {
-    name: ev.name || '', type: kind === 'ROTATING' ? 'AMERICANO' : 'GROUP_STAGE', date: ev.eventDate || '', location: ev.venue || '',
-    category: CATEGORY[ev.category] || 'MIX', enrollmentType: kind === 'ROTATING' ? 'INDIVIDUAL' : 'TEAM', fixedPairs: kind === 'FIXED',
-    capacity: Math.max(2, kind === 'ROTATING' ? new Set(groups.flatMap((g) => g.entries.map((e) => e.playerId || e.refId))).size : teams.length),
-    stage: matches.length ? 'GROUP' : 'REGISTRATION', multiDate: new Set(matches.map((m) => m.date).filter(Boolean)).size > 1,
-  };
-  if (tournament && !tournament.name) issue('error', 'Event name', 'The tournament needs the event name.');
-  if (tournament && !tournament.date) issue('error', 'Event date', 'The tournament needs the event date.');
-  if (tournament && kind === 'ROTATING') issue('warning', 'Scoring', 'An Americano needs its scoring (points or games per match). Set it on the tournament after it is created if the document does not say it.');
+  // ---- the groups as the screen and validation see them: members are players (refs), never ranked
+  const outGroups = groups.map((g) => {
+    const entries = g.refIds.map((r) => { const p = people.find((x) => x.id === r) || {}; return { refId: r, name: p.name || '?', playerId: accountOf(p), ranking: '' }; });
+    if (!entries.length) issue('warning', g.name, 'The document names this group but puts nobody in it.');
+    const missing = entries.filter((e) => !e.playerId).map((e) => e.name);
+    if (missing.length) issue('warning', g.name, missing.join(', ') + (missing.length === 1 ? ' has' : ' have') + ' no account yet, so ' + (missing.length === 1 ? 'is' : 'are') + ' not a member until matched.');
+    const cap = g.captainRef ? people.find((x) => x.id === g.captainRef) : null;
+    if (cap && !accountOf(cap)) issue('warning', g.name, 'The captain ' + cap.name + ' has no account yet. Choose a captain after the event is created.');
+    return { key: g.key, name: g.name, pool: g.pool || '', source: g.source, entries, captainRef: g.captainRef || '', captainId: cap ? accountOf(cap) : '', captainName: cap ? cap.name : '' };
+  });
+  if (kind === 'GROUPS' && outGroups.length === 1) issue('error', 'Groups', 'Only one group: an event needs at least two groups to play each other.');
+  for (const mt of matches) for (const r of mt.home.refs.concat(mt.away.refs)) { const p = people.find((x) => x.id === r); if (p && !accountOf(p)) issue('error', mt.label, p.name + ' has no account yet. Match the player first.'); }
+  const ranked = (d.players || []).filter((p) => p.ranking);
+  if (ranked.length) issue('warning', 'Rankings', 'The document gives individual rankings (' + ranked.length + '). Events rank groups only, so they are not used.');
 
   // ---- the event's players (event_players): every reference that is not a duplicate
   const players = people.filter((p) => p.status !== 'DUPLICATE').map((p) => {
-    const t = teams.find((x) => x.refIds.includes(p.id));
+    const g = groupOf(p.id)[0];
     return { refId: p.id, name: p.name, playerId: accountOf(p), status: accountOf(p) ? 'ENROLLED' : 'UNRESOLVED', kind: p.decided === 'ADMIN' ? (p.kind === 'MANUAL' ? 'MANUAL' : 'CONFIRMED') : 'MATCHED',
-      group: p.group || (t ? t.group : ''), teamKey: t ? t.key : '', squadKey: (squads.find((q) => q.refIds.includes(p.id) || q.captainRef === p.id) || {}).key || '', ranking: p.ranking || '', level: p.level || '' };
+      group: g ? g.name : '', groupKey: g ? g.key : '', teamKey: '', squadKey: '', ranking: '', level: p.level || '' };
   });
-
-  const counts = { courts: planCourts.length, groups: groups.length, teams: teams.length, squads: squads.length, matches: matches.length, players: players.length,
+  const counts = { courts: planCourts.length, groups: outGroups.length, teams: teams.length, squads: 0, matches: matches.length, players: players.length,
     errors: issues.filter((x) => x.level === 'error').length, warnings: issues.filter((x) => x.level === 'warning').length };
   const removed = (d.matches || []).map((m, i) => ({ m, i })).filter((x) => x.m.removed).map(({ m, i }) => ({ index: i, label: 'Match ' + (m.number || i + 1), side1: m.side1, side2: m.side2, date: m.date || '', time: m.start || '' }));
-  return { kind, kindLabel: KINDS[kind], tournament, courts: planCourts, groups, teams, squads, matches, removed, players, issues, counts };
+  return { kind, kindLabel: KINDS[kind], tournament: null, courts: planCourts, groups: outGroups, teams, squads: [], matches, removed, players, issues, counts };
 }
 
 /**
- * The plan as rows of the real tables, for events_commit. ids = { eventId, tournamentId, newId(prefix) }.
- * Only what has an account goes in: a team with a member who has no account is left out (buildPlan reports it as an error,
- * so phase 6 blocks creation until it is solved). ids.today = YYYY-MM-DD for the teams' enrolledOn (26bw).
+ * The plan as the operations of events_write (26ca): the event's own groups, members, courts, rounds, fixtures, matches, pairs
+ * and players. Nothing goes to a tournament. Only accounts become members; a match side gets its pair only when both players
+ * have accounts (buildPlan reports the rest as errors, so validation blocks creation until it is solved).
  */
-export function toCommit(plan, { tournamentId, newId, today = '' }) {
-  const out = { tournament: null, teams: [], groups: [], matches: [], matchMeta: [], squads: [], players: [] };
-  const teamId = new Map(), squadId = new Map();
-  if (plan.tournament) {
-    const t = plan.tournament;
-    out.tournament = { id: tournamentId, name: t.name, type: t.type, level: 'C', date: t.date, location: t.location, fixedPairs: t.fixedPairs, capacity: t.capacity,
-      isActive: true, fees: 0, stage: t.stage, scoringMode: '', scoringTarget: 0, status: 'active', category: t.category, enrollmentType: t.enrollmentType,
-      drawOption: 'MAIN', drawMethod: 'GROUP', rankingType: 'STANDARD' };
-    for (const tm of plan.teams) {
-      if (tm.playerIds.filter(Boolean).length !== tm.playerIds.length || !tm.playerIds.length) continue;
-      const id = newId('tm'); teamId.set(tm.key, id);
-      out.teams.push({ id, playerIds: tm.playerIds, enrolledOn: today });
+export function toCommit(plan, { newId }) {
+  const ops = [], ins = (table, row) => ops.push({ op: 'insert', table, row });
+  const gid = new Map(), member = new Map(), rounds = new Map(), fixtures = new Map(), courts = [];
+  const pidOf = (refId) => (plan.players.find((p) => p.refId === refId) || {}).playerId || '';
+  plan.groups.forEach((g, i) => {
+    const id = newId('eg'); gid.set(g.key, id);
+    ins('event_groups', { id, name: g.name.slice(0, 60), pool: String(g.pool || '').slice(0, 60), sort: i });
+    for (const e of g.entries) if (e.playerId && !member.has(e.playerId)) { member.set(e.playerId, id); ins('event_group_members', { group_id: id, player_id: e.playerId }); }
+  });
+  plan.groups.forEach((g) => { if (g.captainId && member.get(g.captainId) === gid.get(g.key)) ops.push({ op: 'update', table: 'event_groups', key: { id: gid.get(g.key) }, row: { captain_id: g.captainId } }); });
+  plan.courts.forEach((c, i) => { if (c.courtId && !courts.includes(c.courtId)) { courts.push(c.courtId); ins('event_courts', { court_id: c.courtId, name: c.courtName || c.name, sort: i }); } });
+  let nRound = 0, nMatch = 0, pairs = 0;
+  for (const m of plan.matches) {
+    const a = gid.get(m.groupA), b = gid.get(m.groupB);
+    if (!a || !b || a === b) continue;
+    let rid = '';
+    if (m.round) { const k = key(m.round); if (!rounds.has(k)) { rounds.set(k, newId('er')); nRound++; ins('event_rounds', { id: rounds.get(k), number: nRound, name: m.round.slice(0, 60), round_date: m.date || '', stage: 'GROUP' }); } rid = rounds.get(k); }
+    const fk = rid + '|' + [a, b].sort().join('|');
+    if (!fixtures.has(fk)) { fixtures.set(fk, newId('ef')); ins('event_fixtures', { id: fixtures.get(fk), round_id: rid, group_a_id: a, group_b_id: b }); }
+    const id = newId('em'); nMatch++;
+    ins('event_matches', { id, round_id: rid, fixture_id: fixtures.get(fk), stage: 'GROUP', match_no: parseInt(m.number, 10) || nMatch, court_id: m.courtId || '', match_date: m.date || '',
+      start_time: m.time || '', end_time: m.endTime || '', group_a_id: a, group_b_id: b, notes: (m.notes || '').slice(0, 500), source_line: (m.quote || '').slice(0, 300) });
+    for (const [side, refs, g] of [['A', m.home.refs, a], ['B', m.away.refs, b]]) {
+      const ids = refs.map(pidOf);
+      if (ids.length === 2 && ids.every((x) => x && member.get(x) === g) && ids[0] !== ids[1]) { pairs++; ids.forEach((pid, k) => ins('event_match_players', { match_id: id, side, slot: k + 1, player_id: pid, group_id: g })); }
     }
-    // 26bw: an Americano enrols players one by one, as one-player entries (the engine's own enrolment), so every matched player
-    // in its groups or matches is enrolled in the tournament and sees it as theirs
-    if (plan.kind === 'ROTATING') {
-      const pidOf = (refId) => (plan.players.find((p) => p.refId === refId) || {}).playerId || '';
-      const ids = [];
-      const addP = (pid) => { if (pid && !ids.includes(pid)) ids.push(pid); };
-      plan.groups.forEach((g) => g.entries.forEach((e) => addP(e.playerId)));
-      plan.matches.forEach((m) => m.home.refs.concat(m.away.refs).forEach((r) => addP(pidOf(r))));
-      ids.forEach((pid) => out.teams.push({ id: newId('tm'), playerIds: [pid], enrolledOn: today }));
-    }
-    const groups = plan.groups.length || !plan.matches.length ? plan.groups : [{ key: 'gr0', name: 'Matches', entries: [] }];
-    const groupId = new Map();
-    for (const g of groups) {
-      const id = newId('g'); groupId.set(key(g.name), id);
-      out.groups.push(plan.kind === 'ROTATING'
-        ? { id, name: g.name, teamIds: [], playerIds: g.entries.map((e) => e.playerId).filter(Boolean) }
-        : { id, name: g.name, teamIds: g.entries.map((e) => teamId.get(e.teamKey)).filter(Boolean), playerIds: [] });
-    }
-    const pidOf = (refId) => (plan.players.find((p) => p.refId === refId) || {}).playerId || '';
-    plan.matches.forEach((m, i) => {
-      const id = newId('m');
-      const gid = groupId.get(key(m.group)) || (groups.length === 1 ? out.groups[0].id : '');
-      const fixed = plan.kind === 'FIXED';
-      out.matches.push({ id, stage: 'GROUP', groupId: gid, slot: i, round: parseInt(m.round, 10) || 0,
-        homeTeamId: fixed && m.home.team ? teamId.get(m.home.team.key) || '' : '', awayTeamId: fixed && m.away.team ? teamId.get(m.away.team.key) || '' : '',
-        homePlayerIds: fixed ? [] : m.home.refs.map(pidOf).filter(Boolean), awayPlayerIds: fixed ? [] : m.away.refs.map(pidOf).filter(Boolean),
-        date: m.date, time: m.time, courtId: m.courtId, homeScore: null, awayScore: null, status: 'NOT_STARTED' });
-      out.matchMeta.push({ match_id: id, match_no: m.number, end_time: m.endTime, format: m.format, notes: m.notes, source_line: m.quote });
-    });
   }
-  for (const q of plan.squads) { const id = newId('sq'); squadId.set(q.key, id); out.squads.push({ id, name: q.name, captain_id: q.captainId, player_ids: q.playerIds, sort: q.sort }); }
-  for (const p of plan.players) {
-    out.players.push({ id: newId('ep'), player_id: p.playerId || null, source_name: p.name, status: p.status, match_kind: p.kind, group_name: p.group,
-      team_id: teamId.get(p.teamKey) || '', squad_id: squadId.get(p.squadKey) || '', ranking: p.ranking, level: p.level });
-  }
-  return out;
+  const players = plan.players.map((p) => ({ id: newId('ep'), player_id: p.playerId || null, source_name: p.name, status: p.status, match_kind: p.kind, group_name: p.group, team_id: '', squad_id: '', ranking: '', level: p.level }));
+  players.forEach((r) => ins('event_players', r));
+  return { ops, courtIds: courts, totals: { groups: gid.size, members: member.size, matches: nMatch, pairs, rounds: nRound, courts: courts.length, players: players.length,
+    enrolled: players.filter((p) => p.status === 'ENROLLED').length, unresolved: players.filter((p) => p.status !== 'ENROLLED').length } };
 }
 
 /** Labels for the screen. */

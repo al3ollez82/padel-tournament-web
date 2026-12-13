@@ -11,15 +11,15 @@ export const STATUS_LABEL = { DRAFT: 'Draft', PENDING_APPROVAL: 'Pending Approva
 export const SCOPES = ['all', 'upcoming', 'active', 'completed', 'history'];
 export const SCOPE_LABEL = { all: 'All Events', upcoming: 'Upcoming Events', active: 'Active Events', completed: 'Completed Events', history: 'Event History' };
 
-/** Dashboard tabs per format (the Custom format picks its own in settings.tabs). Later phases fill them. */
-export const TABS = ['overview', 'players', 'groups', 'teams', 'rankings', 'schedule', 'courts', 'results', 'standings', 'settings', 'assistant', 'activity'];
-export const TAB_LABEL = { overview: 'Overview', players: 'Players', groups: 'Groups', teams: 'Teams', rankings: 'Rankings', schedule: 'Match Schedule', courts: 'Courts', results: 'Results', standings: 'Standings', settings: 'Settings', assistant: 'AI Assistant', activity: 'Activity Log' };
+/** Dashboard tabs per format (the Custom format picks its own in settings.tabs). 26ca: the independent event dashboard. */
+export const TABS = ['overview', 'groups', 'players', 'schedule', 'results', 'standings', 'final', 'history', 'settings', 'assistant', 'activity'];
+export const TAB_LABEL = { overview: 'Event Overview', groups: 'Groups', players: 'Players', schedule: 'Match Schedule', results: 'Live Results', standings: 'Group Standings', final: 'Championship Final', history: 'Event History', settings: 'Settings', assistant: 'AI Assistant', activity: 'Activity Log' };
 const FORMAT_TABS = {
   TOURNAMENT: TABS,
   LEAGUE: TABS,
-  TEAM_CHALLENGE: ['overview', 'players', 'teams', 'rankings', 'schedule', 'courts', 'results', 'standings', 'settings', 'assistant', 'activity'],
-  FRIENDLY: ['overview', 'players', 'schedule', 'courts', 'results', 'settings', 'assistant', 'activity'],
-  SOCIAL: ['overview', 'players', 'settings', 'assistant', 'activity'],
+  TEAM_CHALLENGE: TABS,
+  FRIENDLY: ['overview', 'groups', 'players', 'schedule', 'results', 'standings', 'history', 'settings', 'assistant', 'activity'],
+  SOCIAL: ['overview', 'groups', 'players', 'history', 'settings', 'assistant', 'activity'],
 };
 export function tabsFor(e) {
   if (e && e.format === 'CUSTOM') {
@@ -145,7 +145,8 @@ export function eventOut(e) {
   const o = { id: e.id, code: e.code, status: e.status, statusLabel: STATUS_LABEL[e.status] || e.status, formatLabel: FORMAT_LABEL[e.format] || e.format, categoryLabel: CATEGORY_LABEL[e.category] || e.category,
     tournamentId: e.tournament_id || '', sourceImportId: e.source_import_id || '', settings: e.settings || {}, version: e.version,
     createdBy: e.created_by, createdAt: e.created_at, updatedBy: e.updated_by, updatedAt: e.updated_at, submittedAt: e.submitted_at || null, publishedBy: e.published_by || '', publishedAt: e.published_at || null,
-    completedAt: e.completed_at || null, cancelledAt: e.cancelled_at || null, cancelReason: e.cancel_reason || '' };
+    completedAt: e.completed_at || null, cancelledAt: e.cancelled_at || null, cancelReason: e.cancel_reason || '',
+    model: e.model || 'GROUPS', legacy: e.model === 'LEGACY', championGroupId: e.champion_group_id || '', championAt: e.champion_at || null };
   for (const [col, f] of Object.entries(COL_TO_FIELD)) o[f] = e[col] == null ? (FIELDS[f][1] === 'int' ? null : FIELDS[f][1] === 'ids' ? [] : FIELDS[f][1] === 'bool' ? false : '') : e[col];
   o.tabs = tabsFor(e);
   return o;

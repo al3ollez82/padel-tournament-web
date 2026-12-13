@@ -1077,6 +1077,43 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26ca — Events on their own, ranked by group
+
+Events no longer use tournaments, the tournament ranking or the players' ranking. An event has its own groups, matches,
+results, standings and final, in its own tables.
+- **Groups:** each event has its own groups (Six on Fire, Smash Queens, …) with a captain and optional colour. A player is
+  in **one group per event** (checked by the database). Players come from existing accounts only; no account is created.
+- **Matches:** always one group against another; each side is a **pair from that side's group**. A pair from two groups,
+  or a player outside the group, is refused. A match keeps its round, court, date, start and end time and status
+  (Scheduled, Live, Result entered, Confirmed, Cancelled). **Match Schedule** makes a round robin of the groups with the
+  number of matches per meeting you choose, on the event's courts, and can fill in pairs from the members.
+- **Ranking = group standings only:** win 3, tie 1, loss 0, for the group whose pair played; then games won, then game
+  difference; groups still level are flagged and the organizer sets their order. Only **confirmed** results count. Every
+  pair's games add up under its group. There is **no individual ranking** in an event, and players' tournament rankings
+  are never touched. Gold, silver and bronze mark the top three; clicking a group opens its members and matches.
+- **Championship Final:** once every group match is confirmed, 1st plays 2nd. Each captain picks one pair from their group
+  (on their My Events page; managers can pick too). The winning pair makes its whole group champion.
+- **Results are safe:** only managers enter results; a played match cannot be changed or deleted; changing or clearing a
+  confirmed result needs a reason; every result action is kept in **Event History** (append-only).
+- **Dashboard:** Overview, Groups, Players, Match Schedule, Live Results, Group Standings, Championship Final, Event
+  History (plus Settings, AI Assistant, Activity Log). Players see published events under **My Events**: their group,
+  their matches, all results, the standings and the final; other published events are listed too.
+- **AI importer:** a document's squads or groups become event groups with their captains; matches become group-against-
+  group matches. When the document's groups are pools of pairs, each pair becomes its own group (the pool kept as a
+  label). A document where partners change (an Americano) is refused with a clear message, because a player belongs to
+  one group. Individual rankings in a document are ignored. Monitoring, the AI Assistant, revised documents and WhatsApp
+  messages all work on the new tables.
+- **Events made before 26ca** (backed by a tournament) are marked as the earlier model: read only, can be cancelled or
+  deleted, hidden from My Events. Their tournaments are untouched.
+
+Database: `supabase/53_event_groups.sql` (new tables `event_groups`, `event_group_members`, `event_rounds`,
+`event_courts`, `event_fixtures`, `event_matches`, `event_match_players`, `event_match_results` (append-only),
+`event_group_standings`, `event_finals`; SQL functions `events_write` and `events_result`; columns `model`,
+`champion_group_id`, `champion_at` on `events`). Browsers cannot read or write these tables directly.
+
+Deploy: 1) Supabase SQL editor: run `supabase/53_event_groups.sql` (after 51 and 52). 2) `supabase functions deploy api`.
+3) Upload the site. 4) Events > Organizer access > Run the setup check: every line should say OK.
+
 ## Update 26bz — Events: notifications and final checks (phase 10 of the AI Events plan)
 
 The last phase of the AI Events plan. Messages go through the app's existing WhatsApp NotificationService (Update 26bf),

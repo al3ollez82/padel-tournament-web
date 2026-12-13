@@ -58,7 +58,7 @@ const server = (role, p, extra) => (a, args) => {
   return { ok: true };
 };
 
-test('version is 26bm-1 or later', () => assert.ok(/^26b[m-z]-1$/.test(E.APP_VERSION)));
+test('version is 26bm-1 or later', () => assert.ok(/^26b[m-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
 
 test('settings: admins connect Instagram; the sign-in page opens; organizers only see the status', () => {
   const a = loadUi(world(), 'adm', 'supabase', server('admin'));

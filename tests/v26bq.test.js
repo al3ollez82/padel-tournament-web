@@ -59,7 +59,7 @@ const server = (role, p, extra) => (a, args) => {
   return { ok: true };
 };
 
-test('version is 26bq-1 or later', () => assert.ok(/^26b[q-z]-1$/.test(E.APP_VERSION)));
+test('version is 26bq-1 or later', () => assert.ok(/^26b[q-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
 
 test('Post Studio: a carousel says all photos are published in order, number 1 is the cover; Cover moves a photo to the front and saves that order', () => {
   const { UI, calls } = loadUi(world(), 'org', 'supabase', server('organizer'));
