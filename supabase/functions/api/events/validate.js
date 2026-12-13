@@ -23,7 +23,7 @@ export const CHECK_LABEL = {
   schedule: 'Player clashes, dates and times', counts: 'Totals', event: 'Event information',
 };
 // the fields the admin can correct before approving (the AI's fields; organizer, courts by id and picture are set on the event later)
-export const EDIT_FIELDS = AI_FIELDS.slice();
+export const EDIT_FIELDS = AI_FIELDS.filter((f) => M.FIELDS[f]);      // 26cb: flags (hideRounds) are set on the event, not in this form
 
 function hash(s) { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36); }
 const toMin = (t) => (M.validTime(t) ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) : null);

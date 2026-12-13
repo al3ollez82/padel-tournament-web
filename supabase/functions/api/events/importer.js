@@ -20,7 +20,9 @@ export const MAX = { players: 400, groups: 60, teams: 200, squads: 20, matches: 
 // The event fields the AI may fill. Everything else (organizer, courts by id, picture, test flag) is chosen in the app.
 export const AI_FIELDS = ['name', 'description', 'format', 'category', 'eventDate', 'endDate', 'startTime', 'endTime', 'venue', 'playersCount', 'maxPlayers',
   'courtsCount', 'teamsCount', 'maxTeams', 'groupsCount', 'registrationDeadline', 'matchFormat', 'scoringRules', 'rankingSystem', 'rules', 'specialInstructions',
-  'notes', 'matchMinutes'];
+  'notes', 'matchMinutes', 'hideRounds'];
+/** 26cb: flags the event keeps in events.settings (not columns). hideRounds = YES when the document says players must not see a round until it ends. */
+export const FLAG_FIELDS = ['hideRounds'];
 const LONG_FIELDS = ['description', 'matchFormat', 'scoringRules', 'rankingSystem', 'rules', 'specialInstructions', 'notes'];
 const NUM_FIELDS = ['playersCount', 'maxPlayers', 'courtsCount', 'teamsCount', 'maxTeams', 'groupsCount', 'matchMinutes'];
 const DATE_FIELDS = ['eventDate', 'endDate', 'registrationDeadline'];
@@ -77,6 +79,7 @@ export const SYSTEM_PROMPT = [
   '2. Copy names exactly as written: player names, group names, team names, squad names and court names keep the spelling of the document. Do not correct, translate, shorten or complete a name.',
   '3. Every item has "quote": a short piece of the document, copied character for character, that shows where the item comes from (one line or less). Never write a quote that is not in the document.',
   '4. fields: one entry per event detail the document states. Dates as YYYY-MM-DD and times as HH:MM (24 hours). If the document gives a date without a year, still write the date, and say in missing that the year is not stated. format is one of TOURNAMENT, LEAGUE, TEAM_CHALLENGE, FRIENDLY, SOCIAL, CUSTOM; category is one of LADIES, MEN, MIXED, OPEN; use them only when the document makes the kind clear. Number fields are whole numbers written as digits. Text fields (description, rules, scoring rules and so on) copy the document\'s own words.',
+  '4b. hideRounds: write YES only when the document says players must not see the matches or results of a round until that round is finished (for example "rounds are hidden from players until each round finishes"). Otherwise leave it out.',
   '5. players: everyone the document names as taking part, once each, with the group, team, ranking (seed or position) and level the document gives them; "" when it gives none. The quote must be the words that name the player together with their ranking or level, when the document gives one.',
   '6. matches: only matches the document lists. side1 and side2 hold the player names, or the team name, as written. number, round, group, court, date (YYYY-MM-DD), start and end (HH:MM) as stated; "" when not stated.',
   '7. missing: everything that is unclear, contradictory or not stated but needed to run the event (for example: no date, no venue, no start time, a match without a court, a group without players, two different times for the same match). Say what is missing in plain words. Never fill a gap with a guess.',
@@ -101,7 +104,7 @@ export function cleanExtraction(raw) {
   const fields = [];
   for (const f of arr(r.fields, 80)) {
     if (!f || !AI_FIELDS.includes(f.field)) continue;
-    const lim = M.FIELDS[f.field][1] === 'long' ? M.FIELDS[f.field][2] : 200;
+    const lim = M.FIELDS[f.field] && M.FIELDS[f.field][1] === 'long' ? M.FIELDS[f.field][2] : 200;
     const value = LONG_FIELDS.includes(f.field) ? long(f.value, lim) : str(f.value, lim);
     if (!value) continue;
     if (fields.some((x) => x.field === f.field)) { problems.push(M.FIELD_LABEL[f.field] + ' was given twice; the first one is kept.'); continue; }
@@ -231,6 +234,11 @@ export function checkFaithful(data, sourceText) {
       const n = Number(f.value);
       if (!Number.isInteger(n) || n < 0) { drop('field', label + ': ' + f.value, 'Not a whole number.'); continue; }
       if (!numberStated(n, ctx) && !numberStated(n, raw)) { drop('field', label + ': ' + f.value, 'This number is not in the document.'); continue; }
+    } else if (FLAG_FIELDS.includes(f.field)) {
+      const yes = /^(yes|true|on)$/i.test(f.value);
+      if (!yes) continue;                                     // only a stated rule turns a flag on; anything else leaves it off
+      if (!f.quote) { drop('field', label, 'No quote shows where the document says this.'); continue; }
+      f.value = 'YES';
     } else if (f.field === 'format' || f.field === 'category') {
       if (!f.quote) { drop('field', label + ': ' + f.value, 'No quote shows where the document says this.'); continue; }
     } else if (LONG_FIELDS.includes(f.field) || f.field === 'name' || f.field === 'venue') {

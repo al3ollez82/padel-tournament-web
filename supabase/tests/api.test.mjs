@@ -1569,6 +1569,65 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
     const ch2 = good(await sv({ action: 'events/import/changes', token: adminTok, importId: r2.import.id }));
     const t1 = ch2.changes.find((x) => x.kind === 'MATCH_TIME'); assert.ok(t1 && /played/.test(t1.locked), JSON.stringify(ch2.changes));
   });
+  await test('v26cb hide rounds: players see a round\'s matches and results only when the round ends; managers see everything', async () => {
+    const e = await makeEvent('Hidden Rounds', [{ name: 'Ruby', members: of(1).slice(0, 4) }, { name: 'Jade', members: of(2).slice(0, 4) }, { name: 'Onyx', members: of(3).slice(0, 4) }], 2);
+    let g = good(await sv({ action: 'events/get', token: adminTok, id: e.id }));
+    assert.equal((await sv({ action: 'events/rounds/hide', token: player.token, id: e.id, version: g.event.version, hide: true })).forbidden, true, 'players cannot change it');
+    g = good(await sv({ action: 'events/rounds/hide', token: adminTok, id: e.id, version: g.event.version, hide: true }));
+    assert.equal(g.play.hideRounds, true); assert.equal(g.event.settings.hideRounds, true);
+    assert.ok(g.play.matches.every((m) => !m.hidden && m.pairA.length === 2), 'the manager sees every pair');
+    // a member of Ruby who can sign in
+    const ruby = g.play.groups.find((x) => x.name === 'Ruby');
+    good(await call({ action: 'register', fields: { username: 'hidruby', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'Hid', lastName: 'Ruby', gender: 'FEMALE', level: 'C', phone: '+971500007778', address: 'Dubai', preferredSide: 'LEFT' } }));
+    const me = (await rows(`select id from players where username = 'hidruby'`))[0].id;
+    await rows(`update players set is_approved = true, approval_status = 'APPROVED' where id = $1`, [me]);
+    g = good(await sv({ action: 'events/members/add', token: adminTok, id: e.id, version: g.version, groupId: ruby.id, playerIds: [me] }));
+    const meT = good(await call({ action: 'login', username: 'hidruby', password: 'abcd12' })).token;
+    let v = good(await sv({ action: 'events/view', token: meT, id: e.id }));
+    const groupMatches = (p) => p.matches.filter((m) => m.stage === 'GROUP');
+    assert.ok(groupMatches(v.play).length > 0 && groupMatches(v.play).every((m) => m.hidden && !m.pairA.length && !m.groupA.name && m.scoreA == null && m.status === 'HIDDEN'), 'every round blurred');
+    assert.ok(v.play.rounds.filter((r) => r.stage === 'GROUP').every((r) => r.hidden));
+    assert.deepEqual(v.me.matchIds, []);
+    const raw = JSON.stringify(v.play.matches);
+    for (const pid of of(1).slice(0, 4).concat(of(2).slice(0, 4))) assert.ok(!raw.includes(pid), 'no player of a hidden match');
+    // round 1 ends: its matches and results are shown, the rest stays hidden; the standings count round 1 only
+    const r1 = g.play.rounds.filter((r) => r.stage === 'GROUP').sort((a, b) => a.number - b.number)[0];
+    for (const m of g.play.matches.filter((x) => x.roundId === r1.id)) good(await sv({ action: 'events/result', token: adminTok, id: e.id, matchId: m.id, version: m.version, step: 'ENTER', scoreA: 6, scoreB: 2, confirm: true }), 'result ' + m.no);
+    const later = g.play.matches.find((x) => x.stage === 'GROUP' && x.roundId !== r1.id);
+    good(await sv({ action: 'events/result', token: adminTok, id: e.id, matchId: later.id, version: later.version, step: 'ENTER', scoreA: 6, scoreB: 0, confirm: true }), 'a result of a later round');
+    v = good(await sv({ action: 'events/view', token: meT, id: e.id }));
+    const inR1 = groupMatches(v.play).filter((m) => m.roundId === r1.id);
+    assert.ok(inR1.length && inR1.every((m) => !m.hidden && m.scoreA === 6 && m.pairA.length === 2), 'round 1 shown with results');
+    assert.ok(groupMatches(v.play).filter((m) => m.roundId !== r1.id).every((m) => m.hidden), 'later rounds hidden, even one with a result');
+    assert.equal(v.play.standings.reduce((s, r) => s + r.played, 0), inR1.length * 2, 'standings from round 1 only');
+    const admin = good(await sv({ action: 'events/view', token: adminTok, id: e.id }));
+    assert.equal(admin.play.standings.reduce((s, r) => s + r.played, 0), (inR1.length + 1) * 2, 'the manager sees the full table');
+    const mine = good(await sv({ action: 'events/mine', token: meT })).events.find((x) => x.id === e.id);
+    const rubyRow = v.play.standings.find((r) => r.name === 'Ruby');
+    assert.deepEqual([mine.groupRank, mine.groupPoints], rubyRow.played ? [rubyRow.rank, rubyRow.points] : [null, null], 'My Events shows the same position');
+    // switched off: everything is shown again
+    g = good(await sv({ action: 'events/get', token: adminTok, id: e.id }));
+    good(await sv({ action: 'events/rounds/hide', token: adminTok, id: e.id, version: g.event.version, hide: false }));
+    v = good(await sv({ action: 'events/view', token: meT, id: e.id }));
+    assert.ok(groupMatches(v.play).every((m) => !m.hidden));
+    assert.equal((await rows(`select count(*)::int n from event_audit where event_id = $1 and action = 'ROUNDS_VISIBILITY'`, [e.id]))[0].n, 2);
+  });
+  await test('v26cb importer: a document that hides rounds makes an event that hides them', async () => {
+    const doc = '# Veiled Night\nSaturday 17 April 2027 at JVT Padel Club.\nSquad Pearl (captain Sara Ali): Sara Ali, Maria José\nSquad Coral: Qamar Saleh, Qamar Hassan\nRound 1: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, 18:00\nA round\'s matches and results become visible to players only when that round is finished.';
+    reply = { fields: [{ field: 'name', value: 'Veiled Night', quote: 'Veiled Night' }, { field: 'eventDate', value: '2027-04-17', quote: 'Saturday 17 April 2027' }, { field: 'venue', value: 'JVT Padel Club', quote: 'JVT Padel Club' }, { field: 'format', value: 'TEAM_CHALLENGE', quote: 'Squad' },
+      { field: 'hideRounds', value: 'YES', quote: 'visible to players only when that round is finished' }],
+      courts: [], groups: [], missing: [], teams: [], players: [],
+      squads: [{ name: 'Pearl', captain: 'Sara Ali', players: ['Sara Ali', 'Maria José'], quote: 'Squad Pearl' }, { name: 'Coral', captain: '', players: ['Qamar Saleh', 'Qamar Hassan'], quote: 'Squad Coral' }],
+      matches: [{ number: '', round: 'Round 1', group: '', side1: ['Sara Ali', 'Maria José'], side2: ['Qamar Saleh', 'Qamar Hassan'], court: '', date: '', start: '18:00', end: '', format: '', notes: '', quote: 'Round 1' }] };
+    const imp = good(await sv({ action: 'events/analyze', token: org.token, source: 'PASTE', text: doc })).import;
+    assert.equal(imp.draft.event.hideRounds, 'YES');
+    good(await sv({ action: 'events/import/structure', token: org.token, importId: imp.id }));
+    const v = good(await sv({ action: 'events/import/validate', token: org.token, importId: imp.id }));
+    const a = good(await sv({ action: 'events/import/approve', token: org.token, importId: imp.id, draftHash: v.draftHash, acks: v.validation.issues.filter((i) => i.level === 'warning').map((i) => i.key) }));
+    const c = good(await sv({ action: 'events/import/create', token: org.token, importId: imp.id, draftHash: a.draftHash }));
+    const g = good(await sv({ action: 'events/get', token: org.token, id: c.eventId }));
+    assert.equal(g.event.settings.hideRounds, true); assert.equal(g.play.hideRounds, true);
+  });
 }
 await test('unknown action', async () => { assert.equal((await call({ action: 'dropEverything' })).ok, false); });
 console.log(`\n${passed} server tests passed`);

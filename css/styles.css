@@ -1497,4 +1497,6 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .ev-pick { border: 1px solid var(--accent); }
 .ev-you h3 a { color: inherit; }
 @media (max-width: 560px) { .ev-vs { grid-template-columns: 1fr; } .ev-side:last-child { text-align: left; align-items: flex-start; } .ev-score { text-align: left; } }
+/* 26cb: a round still hidden from players */
+.ev-hidden .ev-blur { filter: blur(6px); opacity: .55; user-select: none; pointer-events: none; }
 .ev-standings { width: 100%; }
