@@ -64,7 +64,7 @@ export const FIELD_LABEL = {
   startTime: 'Start time', endTime: 'End time', venue: 'Location / venue', playersCount: 'Number of players', maxPlayers: 'Maximum players', courtsCount: 'Number of courts',
   courtIds: 'Courts', teamsCount: 'Number of teams', maxTeams: 'Maximum teams', groupsCount: 'Number of groups', registrationDeadline: 'Registration deadline', organizerId: 'Organizer',
   matchFormat: 'Match format', scoringRules: 'Scoring rules', rankingSystem: 'Ranking system', rules: 'Event rules', specialInstructions: 'Special instructions', notes: 'Notes',
-  imageUrl: 'Event poster / image', matchMinutes: 'Minutes per match', isTest: 'Test event',
+  imageUrl: 'Event poster / image', matchMinutes: 'Minutes per match', isTest: 'Test event', hideRounds: 'Hide rounds from players until each round ends',
 };
 const COL_TO_FIELD = Object.fromEntries(Object.entries(FIELDS).map(([k, v]) => [v[0], k]));
 

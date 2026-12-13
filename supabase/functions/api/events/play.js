@@ -54,19 +54,29 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
   const groupOfPlayer = (x, pid) => (x.members.find((m) => m.player_id === pid) || {}).group_id || '';
 
   /** The model as the browser gets it. viewer = playerId (for "me"). Names only, never contact details. */
-  async function modelOut(x, viewer) {
+  async function modelOut(x, viewer, opts) {
+    // 26cb: a player of an event that hides rounds sees a group match (pairs, groups, result) only once its round is finished,
+    // and standings counted from those rounds only. Managers always see everything.
+    const hide = !!(opts && opts.forPlayer) && G.hidesRounds(x.e);
+    const finished = hide ? G.finishedRounds(x.matches) : null;
+    const shown = (m) => !hide || G.shownToPlayers(m, finished);
     const people = await playersByIds(x.members.map((m) => m.player_id).concat(x.groups.map((g) => g.captain_id)));
     const nm = (pid) => nameOf(people.get(pid)) || 'Player';
     const gname = new Map(x.groups.map((g) => [g.id, g.name]));
     const courtName = new Map(x.appCourts.map((c) => [c.id, c.name]));
     x.courts.forEach((c) => { if (!courtName.has(c.court_id)) courtName.set(c.court_id, c.name); });
     const roundName = new Map(x.rounds.map((r) => [r.id, r.name || 'Round ' + r.number]));
-    const stored = new Map(x.table.map((r) => [r.group_id, r]));
+    const stored = new Map(hide
+      ? G.standings(x.groups, x.matches.filter(shown)).map((r) => [r.groupId, { rank: r.rank, played: r.played, won: r.won, tied: r.tied, lost: r.lost, points: r.points, games_won: r.gamesWon, games_lost: r.gamesLost, diff: r.diff, tie_flag: r.tieFlag }])
+      : x.table.map((r) => [r.group_id, r]));
     const standings = x.groups.map((g) => { const r = stored.get(g.id) || { rank: 0, played: 0, won: 0, tied: 0, lost: 0, points: 0, games_won: 0, games_lost: 0, diff: 0, tie_flag: false }; return { rank: r.rank, groupId: g.id, name: g.name, pool: g.pool || '', color: g.color || '', played: r.played, won: r.won, tied: r.tied, lost: r.lost, points: r.points, gamesWon: r.games_won, gamesLost: r.games_lost, diff: r.diff, tieFlag: !!r.tie_flag, medal: '' }; })
       .sort((a, b) => (a.rank || 999) - (b.rank || 999));
-    standings.forEach((r, i) => { r.medal = r.played || x.matches.some((m) => m.status === 'CONFIRMED') ? MEDALS[i] || '' : ''; });
+    standings.forEach((r, i) => { r.medal = r.played || x.matches.some((m) => shown(m) && m.status === 'CONFIRMED') ? MEDALS[i] || '' : ''; });
     const pair = (m, side) => m.players.filter((p) => p.side === side).map((p) => ({ playerId: p.player_id, name: nm(p.player_id) }));
     const matches = x.matches.map((m) => {
+      if (!shown(m)) return { id: m.id, no: m.match_no, stage: m.stage, roundId: m.round_id, round: roundName.get(m.round_id) || '', fixtureId: '', courtId: m.court_id, court: courtName.get(m.court_id) || '',
+        date: m.match_date, start: m.start_time, end: m.end_time, groupA: { id: '', name: '' }, groupB: { id: '', name: '' }, pairA: [], pairB: [], scoreA: null, scoreB: null,
+        status: 'HIDDEN', statusLabel: 'Hidden until the round ends', winner: '', version: 0, notes: '', hidden: true };
       const done = G.DONE.includes(m.status);
       return { id: m.id, no: m.match_no, stage: m.stage, roundId: m.round_id, round: roundName.get(m.round_id) || (m.stage === 'FINAL' ? 'Final' : ''), fixtureId: m.fixture_id,
         courtId: m.court_id, court: courtName.get(m.court_id) || '', date: m.match_date, start: m.start_time, end: m.end_time,
@@ -95,7 +105,7 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     const counts = { groups: groups.length, members: x.members.length, matches: matches.filter((m) => m.stage === 'GROUP' && m.status !== 'CANCELLED').length,
       confirmed: matches.filter((m) => m.stage === 'GROUP' && m.status === 'CONFIRMED').length, entered: matches.filter((m) => m.status === 'PLAYED').length,
       live: matches.filter((m) => m.status === 'LIVE').length, ties: standings.filter((r) => r.tieFlag).length };
-    return { groups, standings, matches, rounds: x.rounds.map((r) => ({ id: r.id, number: r.number, name: r.name || 'Round ' + r.number, date: r.round_date, stage: r.stage })),
+    return { groups, standings, matches, hideRounds: G.hidesRounds(x.e), rounds: x.rounds.map((r) => ({ id: r.id, number: r.number, name: r.name || 'Round ' + r.number, date: r.round_date, stage: r.stage, hidden: hide && r.stage !== 'FINAL' && !finished.has(r.id) })),
       courts: x.courts.sort((a, b) => a.sort - b.sort).map((c) => ({ courtId: c.court_id, name: courtName.get(c.court_id) || c.name })), final, champion, me, counts,
       points: G.POINTS, matchStatusLabels: MATCH_STATUS_LABEL };
   }
@@ -437,15 +447,15 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     const w = await write(e, who, req, ops, [{ action: 'FINAL_PAIR_PICKED', detail: { side, groupId: gid, group: g ? g.name : '', pair, by: manager ? 'manager' : 'captain' } }], { noVersion: true });
     if (w.error) return w.error;
     const e2 = await loadEvent(e.id);
-    return ok({ event: M.eventOut(e2), play: await modelOut(await loadModel(e2), who.userId) });
+    return ok({ event: M.eventOut(e2), play: await modelOut(await loadModel(e2), who.userId, { forPlayer: !manager }) });
   };
 
   // ---- what players (and anyone signed in) see
+  async function manages(e, who) { return M.canManage(who.role, await accessOf(who), managesWith(e, who, await staffOf(e.id))); }
   async function canSee(e, who) {
     if (!e) return false;
     if (e.model === 'LEGACY') return false;
-    const access = await accessOf(who);
-    if (M.canManage(who.role, access, managesWith(e, who, await staffOf(e.id)))) return true;
+    if (await manages(e, who)) return true;
     if (!(SHOWN.includes(e.status) || (e.status === 'CANCELLED' && e.published_at))) return false;
     if (e.is_test) { const me = must(await db.from('players').select('is_test_player').eq('id', who.userId).maybeSingle()); return !!(me && me.is_test_player); }
     return true;
@@ -454,7 +464,7 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     const today = M.dubaiToday(now());
     const x = await loadModel(e);
     const updates = must(await db.from('event_updates').select('id,title,body,at,audience').eq('event_id', e.id).order('at', { ascending: false }).limit(30));
-    const play = await modelOut(x, who.userId);
+    const play = await modelOut(x, who.userId, { forPlayer: !(await manages(e, who)) });
     const gname = play.me ? play.me.group : '', gpool = play.me ? play.me.pool : '';
     return {
       event: { id: e.id, code: e.code, name: e.name, description: e.description, format: e.format, formatLabel: M.FORMAT_LABEL[e.format], category: e.category, categoryLabel: M.CATEGORY_LABEL[e.category],
@@ -479,6 +489,16 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     return ok({ events: rows.map((e) => ({ id: e.id, code: e.code, name: e.name, eventDate: e.event_date, startTime: e.start_time, venue: e.venue, imageUrl: e.image_url, status: e.status, statusLabel: M.STATUS_LABEL[e.status],
       phase: M.phaseOf(e, today), formatLabel: M.FORMAT_LABEL[e.format], mine: mine.has(e.id), champion: (cg.find((g) => g.id === e.champion_group_id) || {}).name || '' }))
       .sort((a, b) => (a.phase === 'completed') - (b.phase === 'completed') || String(a.eventDate).localeCompare(String(b.eventDate))) });
+  };
+  // ---- 26cb: hide each round's matches and results from players until the round is finished (managers)
+  R['events/rounds/hide'] = async (req, who, access, e) => {
+    if (e.model === 'LEGACY') return fail(LEGACY_MSG);
+    if (['CANCELLED', 'COMPLETED'].includes(e.status)) return fail('This event cannot be changed.');
+    const on = req.hide === true || req.hide === 'true' || req.hide === 'on';
+    const settings = Object.assign({}, e.settings || {}, { hideRounds: on });
+    const w = await write(e, who, req, [{ op: 'update', table: 'events', key: { id: e.id }, row: { settings } }], [{ action: 'ROUNDS_VISIBILITY', detail: { hideRounds: on } }]);
+    if (w.error) return w.error;
+    return after(e, who, w.res);
   };
   R['events/history'] = async (req, who, access, e) => {
     const rows = must(await db.from('event_match_results').select('*').eq('event_id', e.id).order('seq', { ascending: false }).limit(300));

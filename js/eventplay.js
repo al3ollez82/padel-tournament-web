@@ -46,10 +46,25 @@
 
   /** One match as a card: groups, pairs, time and court, score. */
   function matchCard(m, play, extra, mine) {
+    if (m.hidden) return hiddenCard(m);
     var win = m.winner;
     var side = function (g, pair, w) { var gg = groupOf(play, g.id) || g; return '<div class="ev-side' + (w ? ' won' : '') + '"><b>' + dot(gg) + esc(g.name) + '</b><span class="small">' + esc(pairText(pair)) + '</span></div>'; };
     return '<section class="card ev-match' + (m.stage === 'FINAL' ? ' ev-final-match' : '') + (mine ? ' ev-mine-match' : '') + '"><div class="row between wrap"><span class="small muted">' + esc(matchLabel(m) + (m.round && m.stage !== 'FINAL' ? ' · ' + m.round : '') + ' · ' + whenText(m)) + '</span>' + statusPill(m) + '</div>' +
       '<div class="ev-vs">' + side(m.groupA, m.pairA, win === 'A') + '<div class="ev-score">' + (m.scoreA != null ? esc(scoreText(m)) : '<span class="muted">v</span>') + '</div>' + side(m.groupB, m.pairB, win === 'B') + '</div>' + (m.notes ? '<p class="muted small">' + esc(m.notes) + '</p>' : '') + (extra || '') + '</section>';
+  }
+
+  /** 26cb: a match of a round that is still hidden from players: blurred, with only its time and court. */
+  function hiddenCard(m) {
+    return '<section class="card ev-match ev-hidden" aria-label="' + esc('Match ' + m.no + ', hidden until ' + (m.round || 'the round') + ' ends') + '"><div class="row between wrap"><span class="small muted">' + esc('Match ' + m.no + (m.round ? ' · ' + m.round : '') + ' · ' + whenText(m)) + '</span>' + UI.pill('🔒 Hidden', '') + '</div>' +
+      '<div class="ev-vs ev-blur" aria-hidden="true"><div class="ev-side"><b>Group ●●●●</b><span class="small">●●●● & ●●●●</span></div><div class="ev-score"><span class="muted">v</span></div><div class="ev-side"><b>Group ●●●●</b><span class="small">●●●● & ●●●●</span></div></div>' +
+      '<p class="muted small">Shown when ' + esc(m.round || 'this round') + ' ends.</p></section>';
+  }
+  /** 26cb: the switch that hides each round from players until it ends (managers, Match Schedule tab). */
+  function visibilityCard(d) {
+    var e = d.event, can = d.can || {}, on = !!(d.play && d.play.hideRounds);
+    if (!(can.play || can.results)) return on ? '<div class="banner">Players see each round\'s matches and results only when the round ends.</div>' : '';
+    return '<section class="card stack-s"><h3>Player visibility</h3><p class="muted small">' + (on ? 'On: players see a round\'s matches and results only when every match of that round is confirmed. Until then the round is blurred for them. You always see everything.' : 'Off: players see every match and result as soon as the event is published.') + '</p>' +
+      '<div><button class="btn ' + (on ? 'ghost' : 'gold') + ' small" data-act="ev-hide-rounds" data-id="' + esc(e.id) + '" data-hide="' + (on ? 'false' : 'true') + '">' + (on ? 'Show all rounds to players' : 'Hide rounds until each one ends') + '</button></div></section>';
   }
 
   // ------------------------------------------------------------ writing: every change sends the event's version
@@ -208,7 +223,7 @@
       }).join('') + '</div>';
     }).join('');
     var add = can.play && play.groups.length >= 2 && !edit ? '<div><button class="btn ghost" data-act="evm-new" data-id="' + esc(e.id) + '">Add a match</button></div>' : '';
-    return courts + gen + edit + add + (play.matches.length ? list : UI.empty('No matches yet', can.play ? 'Make the schedule above, or add matches one by one.' : 'The schedule is not ready yet.'));
+    return courts + visibilityCard(d) + gen + edit + add + (play.matches.length ? list : UI.empty('No matches yet', can.play ? 'Make the schedule above, or add matches one by one.' : 'The schedule is not ready yet.'));
   }
 
   function resultsTab(d) {
@@ -328,9 +343,13 @@
     var finalCard = f ? '<section class="card stack-s"><h3>Championship Final</h3>' + (play.matches.filter(function (m) { return m.id === f.matchId; }).map(function (m) { return matchCard(m, play); }).join('')) + '</section>' : '';
     var rounds = {}, order = [];
     play.matches.filter(function (m) { return m.stage === 'GROUP' && m.status !== 'CANCELLED'; }).sort(byTime).forEach(function (m) { var k = m.round || 'Matches'; if (!rounds[k]) { rounds[k] = []; order.push(k); } rounds[k].push(m); });
-    var all = order.length ? '<details class="card ev-section"><summary><b>All matches</b> <span class="badge">' + esc(play.counts.matches) + '</span></summary><div class="stack-s">' + order.map(function (k) { return '<h4>' + esc(k) + '</h4>' + rounds[k].map(function (m) { return matchCard(m, play, '', (me.matchIds || []).indexOf(m.id) >= 0); }).join(''); }).join('') + '</div></details>' : '';
+    var roundsHtml = order.map(function (k) { return '<h4>' + esc(k) + '</h4>' + rounds[k].map(function (m) { return matchCard(m, play, '', (me.matchIds || []).indexOf(m.id) >= 0); }).join(''); }).join('');
+    var hiddenLeft = play.matches.some(function (m) { return m.hidden; });
+    // 26cb: when rounds are hidden, the rounds are shown open (finished ones in full, the others blurred)
+    var all = !order.length ? '' : play.hideRounds ? UI.sectionHead('Rounds') + (hiddenLeft ? '<div class="banner">🔒 Each round\'s matches and results appear here when the round ends. The standings count finished rounds only.</div>' : '') + '<div class="stack-s">' + roundsHtml + '</div>'
+      : '<details class="card ev-section"><summary><b>All matches</b> <span class="badge">' + esc(play.counts.matches) + '</span></summary><div class="stack-s">' + roundsHtml + '</div></details>';
     return (play.champion ? '<div class="banner gold ev-champion">🏆 Champion: <b>' + esc(play.champion.name) + '</b>' + (myG && play.champion.groupId === myG.id ? ' Congratulations!' : '') + '</div>' : '') + you + pick +
-      UI.sectionHead('Your matches', mine.length ? UI.pill(String(mine.length)) : '') + (mine.length ? '<div class="stack-s">' + mine.map(function (m) { return matchCard(m, play, '', true); }).join('') + '</div>' : UI.banner(myG ? 'No match is set for you yet. Your captain or the organizer sets the pairs.' : 'You are not in a group of this event.')) +
+      UI.sectionHead('Your matches', mine.length ? UI.pill(String(mine.length)) : '') + (mine.length ? '<div class="stack-s">' + mine.map(function (m) { return matchCard(m, play, '', true); }).join('') + '</div>' : UI.banner(hiddenLeft ? 'Your matches appear round by round, when each round ends.' : myG ? 'No match is set for you yet. Your captain or the organizer sets the pairs.' : 'You are not in a group of this event.')) +
       UI.sectionHead('Group standings') + '<section class="card">' + standingsTable(play, base) + '</section>' + finalCard + all;
   }
 
@@ -480,4 +499,5 @@
   F.evfPick = function (form) { return pick(form, false); };
   F.evfPickMine = function (form) { return pick(form, true); };
   A['evh-refresh'] = function (el) { loadHistory(el.dataset.id, true); };
+  A['ev-hide-rounds'] = function (el) { var on = el.dataset.hide === 'true'; run(el.dataset.id, 'events/rounds/hide', { hide: on }, function () { UI.toast(on ? 'Rounds are now hidden from players until each one ends.' : 'Players now see every round.'); }); };
 })();

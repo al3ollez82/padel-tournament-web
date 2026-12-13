@@ -177,3 +177,28 @@ export function finalists(table, matches) {
   if (c && b.tieFlag && level(b, c)) return { error: b.name + ' and ' + c.name + ' are level on everything. Set their order first.' };
   return { a: a.groupId, b: b.groupId };
 }
+
+/**
+ * 26cb: rounds players may see when the event hides rounds until they finish (events.settings.hideRounds). A round of the group
+ * stage is finished when it has a match and every match of it that is not cancelled is CONFIRMED. Matches without a round count
+ * as one round of their own (key ''). The final is never hidden. matches: [{ stage, status, round_id }]. Returns a Set of keys.
+ */
+export function finishedRounds(matches) {
+  const by = new Map();
+  for (const m of matches || []) {
+    if (m.stage === 'FINAL') continue;
+    const k = m.round_id || '';
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(m);
+  }
+  const out = new Set();
+  for (const [k, list] of by) {
+    const live = list.filter((m) => m.status !== 'CANCELLED');
+    if (live.length && live.every((m) => m.status === 'CONFIRMED')) out.add(k);
+  }
+  return out;
+}
+/** 26cb: does a player see this match? (the final always; a group match once its round is finished) */
+export function shownToPlayers(m, finished) { return m.stage === 'FINAL' || finished.has(m.round_id || ''); }
+/** 26cb: the event hides rounds from players until they finish. */
+export const hidesRounds = (e) => !!(e && e.settings && e.settings.hideRounds === true);

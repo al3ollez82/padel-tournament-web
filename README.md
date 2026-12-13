@@ -1077,6 +1077,21 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cb — Hide rounds from players until each round ends
+
+An event can keep each round's matches and results from its players until the round is over.
+- **Switch:** Match Schedule tab, card **Player visibility** (managers of the event). Saved in `events.settings.hideRounds`,
+  so there is **no new SQL**. A document can turn it on: the AI importer reads a new flag `hideRounds` (YES only with a quote
+  from the document, for example "A round's matches and results become visible to players only when that round is finished").
+- **What players see:** a group-stage round is shown once every match of it that is not cancelled is **Confirmed**. Until then
+  its matches are blurred cards with only their time and court (no groups, pairs or scores, also not their own matches). The
+  group standings, the medal and the position on My Events count finished rounds only. The final is never hidden.
+- **What managers see:** everything, as before. The rule is applied on the server (`events/view`, `events/mine`,
+  `events/final/pick`), not only on screen.
+- **WhatsApp:** while rounds are hidden, the "event published" message leaves out the partner and first match, and match
+  changes of a hidden round are not sent.
+- Deploy: `supabase functions deploy api`, then upload the site.
+
 ## Update 26ca — Events on their own, ranked by group
 
 Events no longer use tournaments, the tournament ranking or the players' ranking. An event has its own groups, matches,

@@ -148,6 +148,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
   // 26ca: an organizer moved, re-courted or re-paired one match of a published event: its players hear it once
   async function notifyMatch(e, x, cur, afterRow, who) {
     if (!notify || !LOUD.includes(e.status) || e.is_test) return null;
+    if (G.hidesRounds(e) && !G.shownToPlayers(cur, G.finishedRounds(x.matches))) return null;      // 26cb: its round is still hidden from players
     const side = (k) => cur.players.filter((s) => s.side === k).map((s) => s.player_id);
     const before = { date: cur.match_date, start: cur.start_time, end: cur.end_time, court: cur.court_id, pairA: side('A'), pairB: side('B') };
     const people = await playersByIds(before.pairA.concat(before.pairB, afterRow.pairA, afterRow.pairB));
@@ -270,7 +271,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     const after = await loadEvent(e.id);
     let notified = null;
     if (change === 'publish' && after.model !== 'LEGACY') {      // 26bz/26ca: every group member hears once that they are in the event
-      notified = await tell(after, N.published(await PL.modelOut(await PL.loadModel(after)), after, fmt), who);
+      notified = await tell(after, N.published(await PL.modelOut(await PL.loadModel(after), undefined, { forPlayer: true }), after, fmt), who);
     }
     return ok({ event: M.eventOut(after), notified });
   };
@@ -326,7 +327,18 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     const table = rows.length ? must(await db.from('event_group_standings').select('event_id,group_id,rank,points').in('event_id', rows.map((e) => e.id))) : [];
     const gn = (id) => (groups.find((g) => g.id === id) || {}).name || '';
     const today = M.dubaiToday(now());
-    return ok({ events: rows.map((e) => { const me = mine.find((m) => m.event_id === e.id); const st = table.find((r) => r.event_id === e.id && r.group_id === me.group_id);
+    // 26cb: an event that hides rounds shows the position counted from finished rounds only
+    const counted = new Map();
+    for (const e of rows.filter(G.hidesRounds)) {
+      const x = await PL.loadModel(e);
+      counted.set(e.id, G.standings(x.groups, x.matches.filter((m) => G.shownToPlayers(m, G.finishedRounds(x.matches)))));
+    }
+    const standingOf = (e, gid) => {
+      if (!counted.has(e.id)) return table.find((r) => r.event_id === e.id && r.group_id === gid);
+      const r = counted.get(e.id).find((y) => y.groupId === gid);
+      return r && r.played ? { rank: r.rank, points: r.points } : null;
+    };
+    return ok({ events: rows.map((e) => { const me = mine.find((m) => m.event_id === e.id); const st = standingOf(e, me.group_id);
       return { id: e.id, code: e.code, name: e.name, format: e.format, formatLabel: M.FORMAT_LABEL[e.format], category: e.category, categoryLabel: M.CATEGORY_LABEL[e.category], eventDate: e.event_date, startTime: e.start_time, endTime: e.end_time, venue: e.venue, imageUrl: e.image_url, status: e.status, statusLabel: M.STATUS_LABEL[e.status], phase: M.phaseOf(e, today),
         group: gn(me.group_id), groupRank: st ? st.rank : null, groupPoints: st ? st.points : null, champion: gn(e.champion_group_id), championIsMine: !!e.champion_group_id && e.champion_group_id === me.group_id }; })
       .sort((a, b) => String(a.eventDate).localeCompare(String(b.eventDate))) });
@@ -518,6 +530,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     const eid = rid('ev');
     const rows = T.toCommit(plan, { newId: rid });
     const event = Object.assign({}, row, { organizer_id: who.userId, court_ids: rows.courtIds, is_test: !!imp.draft.isTest });
+    if ((imp.draft.event || {}).hideRounds === 'YES') event.settings = { hideRounds: true };      // 26cb: the document hides rounds from players
     const totals = rows.totals;
     let res;
     try {
@@ -638,7 +651,9 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     }
     // 26bz: on a published or active event, each affected player hears once what changed for them
     const membersAfter = must(await db.from('event_group_members').select('player_id').eq('event_id', x.e.id)).map((m) => m.player_id);
-    const notified = await tell(x.e, N.changed(x.cur, x.r.changes, [...accept], { importId: imp.id, membersAfter }, fmt), who);
+    // 26cb: while rounds are hidden from players, changes to matches are not sent (they would show the pairs)
+    const told = G.hidesRounds(x.e) ? x.r.changes.filter((c) => !/^MATCH_/.test(c.kind)) : x.r.changes;
+    const notified = await tell(x.e, N.changed(x.cur, told, [...accept], { importId: imp.id, membersAfter }, fmt), who);
     return ok({ eventId: x.e.id, accepted: accepted.length, rejected: rejected.length, rows: sim.ops.length, version: res.version, notified });
   };
   // ---- 26bz: announcements (26ca: the audience is everyone, or some of the event's groups), and the setup check after a deploy
@@ -695,7 +710,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     // 26ca: the event's own groups, schedule, results, standings and final (events/play.js)
     'events/groups/save': 'MANAGER', 'events/groups/delete': 'MANAGER', 'events/members/add': 'MANAGER', 'events/members/remove': 'MANAGER', 'events/captain': 'MANAGER',
     'events/courts/set': 'MANAGER', 'events/schedule/generate': 'MANAGER', 'events/match/save': 'MANAGER', 'events/match/status': 'MANAGER', 'events/match/delete': 'MANAGER',
-    'events/result': 'MANAGER', 'events/tie/set': 'MANAGER', 'events/final/open': 'MANAGER', 'events/final/reset': 'MANAGER', 'events/history': 'MANAGER',
+    'events/result': 'MANAGER', 'events/tie/set': 'MANAGER', 'events/rounds/hide': 'MANAGER', 'events/final/open': 'MANAGER', 'events/final/reset': 'MANAGER', 'events/history': 'MANAGER',
     'events/final/pick': 'ANY', 'events/view': 'ANY', 'events/browse': 'ANY',
   };
 

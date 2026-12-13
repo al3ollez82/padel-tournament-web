@@ -659,7 +659,7 @@
     return (can.edit ? (ev.meta ? eventForm(e, ev.meta, 'evUpdate') : loading()) : '<div class="banner">' + (e.legacy ? 'An event made before 26ca is read only.' : 'A ' + esc(e.statusLabel.toLowerCase()) + ' event is read-only.') + '</div>') + staff + del;
   }
   var ACTION_LABEL = { EVENT_CREATED: 'Event created', EVENT_UPDATED: 'Event edited', EVENT_SUBMITTED: 'Sent for approval', EVENT_RETURNED: 'Sent back to draft', EVENT_PUBLISHED: 'Published', EVENT_STARTED: 'Marked as active', EVENT_COMPLETED: 'Marked as completed', EVENT_CANCELLED: 'Cancelled', STAFF_CHANGED: 'Managers changed',
-    EVENT_REIMPORT_APPLIED: 'Revised document applied', AI_QUESTION: 'AI Assistant question', IMPORT_ANALYZED: 'Document analysed', PLAYERS_ENROLLED: 'Players enrolled', EVENT_DELETED: 'Event deleted', ANNOUNCEMENT_POSTED: 'Announcement posted' };
+    EVENT_REIMPORT_APPLIED: 'Revised document applied', AI_QUESTION: 'AI Assistant question', IMPORT_ANALYZED: 'Document analysed', PLAYERS_ENROLLED: 'Players enrolled', EVENT_DELETED: 'Event deleted', ANNOUNCEMENT_POSTED: 'Announcement posted', ROUNDS_VISIBILITY: 'Player visibility of rounds changed' };
   function activityTab(d) {
     if (!d.activity.length) return UI.empty('No activity yet', '');
     return '<section class="card flat">' + d.activity.map(function (a) {
