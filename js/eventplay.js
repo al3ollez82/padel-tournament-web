@@ -235,6 +235,9 @@
       var w = { LIVE: 0, PLAYED: 1, SCHEDULED: 2, CONFIRMED: 3 };
       return (w[a.status] - w[b.status]) || byTime(a, b);
     });
+    // 26cb: say up front why some matches take no result (a missing pair, usually a name without an account)
+    var unpaired = can.results ? live.filter(function (m) { return !(m.pairA.length === 2 && m.pairB.length === 2); }).length : 0;
+    if (unpaired) head += '<div class="banner">' + esc(plural(unpaired, 'match', 'matches')) + ' cannot take a result yet because a pair is not set. This usually means a name from the document is not linked to a player account: see Players, “Names without an account”, add the right accounts to their groups, then set the pairs in Match Schedule.</div>';
     var cards = live.map(function (m) {
       if (!can.results) return matchCard(m, play);
       var ready = m.pairA.length === 2 && m.pairB.length === 2, f = 'data-id="' + esc(e.id) + '" data-match="' + esc(m.id) + '" data-version="' + esc(m.version) + '"';

@@ -1077,6 +1077,15 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cc — Hide rounds from a revised document; why a match takes no result
+
+- A document applied to an **existing** event (revised document) that says rounds are hidden from players now lists
+  "Hide rounds from players until each round ends: Off → On" as a change; accepting it switches the setting on. It never
+  switches it off.
+- **Live Results** says at the top how many matches cannot take a result yet because a pair is not set (usually a name
+  from the document that is not linked to a player account) and where to fix it.
+- Deploy: `supabase functions deploy api`, then upload the site. No SQL.
+
 ## Update 26cb — Hide rounds from players until each round ends
 
 An event can keep each round's matches and results from its players until the round is over.

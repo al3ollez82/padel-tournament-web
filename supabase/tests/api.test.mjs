@@ -1627,6 +1627,15 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
     const c = good(await sv({ action: 'events/import/create', token: org.token, importId: imp.id, draftHash: a.draftHash }));
     const g = good(await sv({ action: 'events/get', token: org.token, id: c.eventId }));
     assert.equal(g.event.settings.hideRounds, true); assert.equal(g.play.hideRounds, true);
+    // the same document applied to an event made by hand (a revised document) turns the setting on as one change
+    const ce = good(await sv({ action: 'events/create', token: org.token, key: 'k-veiled-upd', fields: { name: 'Veiled Night', format: 'TEAM_CHALLENGE', eventDate: '2027-04-17', startTime: '18:00', venue: 'JVT Padel Club' } }));
+    const up = good(await sv({ action: 'events/analyze', token: org.token, source: 'PASTE', text: doc, eventId: ce.event.id })).import;
+    const ch = good(await sv({ action: 'events/import/changes', token: org.token, importId: up.id }));
+    const hc = ch.changes.find((x) => x.key === 'EVENT_FIELD:hideRounds');
+    assert.ok(hc && hc.from === 'Off' && hc.to === 'On', 'listed as a change');
+    good(await sv({ action: 'events/import/apply', token: org.token, importId: up.id, draftHash: ch.draftHash || up.draftHash, version: ch.event.version, accept: ch.changes.filter((x) => !x.locked).map((x) => x.key), reject: [] }));
+    const gu = good(await sv({ action: 'events/get', token: org.token, id: ce.event.id }));
+    assert.equal(gu.event.settings.hideRounds, true); assert.equal(gu.play.hideRounds, true);
   });
 }
 await test('unknown action', async () => { assert.equal((await call({ action: 'dropEverything' })).ok, false); });

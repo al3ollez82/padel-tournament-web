@@ -46,6 +46,9 @@ export function diff(C, draft, plan) {
     if (JSON.stringify(from) === JSON.stringify(to == null ? (FIELDS[f][1] === 'int' ? null : '') : to)) continue;
     add('EVENT_FIELD', f, FIELD_LABEL[f] || f, from, to, { col, value: to });
   }
+  // 26cb: a revised document that hides rounds from players turns the event's setting on (it never turns it off)
+  if (draft && draft.event && draft.event.hideRounds === 'YES' && !(e.settings && e.settings.hideRounds === true))
+    add('EVENT_FIELD', 'hideRounds', FIELD_LABEL.hideRounds, 'Off', 'On', { col: 'settings', value: Object.assign({}, e.settings || {}, { hideRounds: true }) });
   if (blocked.length) return { changes, blocked };
 
   const playedFor = (pid) => groupMatches.filter((m) => played(m) && sidesOf(m).flat().includes(pid));
