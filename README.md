@@ -1077,6 +1077,23 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cf — Padel Community Marketplace, posting and My Marketplace (phase 4 of the Marketplace plan)
+
+Players can now post, edit and manage their own listings (new file `js/marketpost.js`).
+- **Post an ad (`#/market/new`):** the community guidelines are accepted once, then the person chooses For Sale / Free /
+  Looking For / Lost / Found and fills that kind's form (category and price required for sales; budget optional for
+  requests; date, place, identifying details for Lost & Found; private details and "return through an organizer" for Found).
+  WhatsApp contact: the registered number or another number for the listing. Up to **4 pictures**, made smaller in the browser
+  (at most 1600 px, under 2 MB, JPEG) and checked again on the server. A **similar listings** warning appears after the title.
+  Every ad is sent for approval; a double tap cannot post it twice (once-only key).
+- **Edit (`#/market/edit/<id>`):** on a published listing the text waits for an organizer while price, location and contact
+  number change at once; pictures can be added, removed or made the main one. "Save and resubmit" after changes requested.
+- **My Marketplace (`#/market/mine`):** tabs by status with counts (All, Pending, Published, Changes requested, Rejected, Paused,
+  Expired, Sold, Given away, Fulfilled, Lost & Found resolved, ...), the organizer's note, views and contacts, and the actions:
+  Edit, Resubmit, Pause, Reactivate, Mark as sold / given away / fulfilled / recovered / returned, Renew, Withdraw my edit,
+  Delete. The same actions appear on the owner's own listing page.
+- No SQL, no server change. Deploy: upload the site.
+
 ## Update 26ce — Padel Community Marketplace, the pages (phase 3 of the Marketplace plan)
 
 The marketplace now has its pages for JVT residents, organizers and admins (non-JVT players do not see it). Posting and the
