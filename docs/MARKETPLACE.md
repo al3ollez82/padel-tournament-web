@@ -1,7 +1,7 @@
 # Padel Community Marketplace
 
 A private marketplace and Lost & Found noticeboard for registered players (26cd+). Plan: the project's Claude Doc
-"Padel Community Marketplace: Phase 1 plan". Backend in 26cd-1; the browsing pages (`js/market.js`: `#/market`, `#/market/l/<id>`, `#/market/mine`) in 26ce-1; posting, editing and My Marketplace (`js/marketpost.js`) in 26cf-1; Lost & Found and moderation screens follow in 26cg-1 to 26ch-1.
+"Padel Community Marketplace: Phase 1 plan". Backend in 26cd-1; the browsing pages (`js/market.js`: `#/market`, `#/market/l/<id>`, `#/market/mine`) in 26ce-1; posting, editing and My Marketplace (`js/marketpost.js`) in 26cf-1; the Lost & Found page (`js/marketlf.js`, `#/market/lost-found`) in 26cg-1; moderation screens follow in 26ch-1.
 
 ## Where things are
 | Part | File |
