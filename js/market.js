@@ -311,7 +311,7 @@
       (l.status === 'PENDING' ? '<p class="muted small">An organizer checks every ad before it appears in the marketplace.</p>' : '') +
       (l.revision ? '<p class="muted small">Your latest edit is waiting for an organizer. Players see the approved version until then.</p>' : '') +
       '<div class="mk-stats"><span><b>' + (l.views || 0) + '</b> views</span><span><b>' + (l.contacts || 0) + '</b> WhatsApp contacts</span>' + (l.expiresAt && l.status === 'PUBLISHED' ? '<span>Ends ' + esc(shortDay(l.expiresAt)) + '</span>' : '') + '</div>' +
-      '<a class="btn ghost small" href="' + BASE + '/mine">Manage in My Marketplace</a></section>';
+      (UI.mkPost ? UI.mkPost.actions(l, 'detail') : '') + '<a class="btn ghost small" href="' + BASE + '/mine">Manage in My Marketplace</a></section>';
   }
   function detailPage(id) {
     var meta = loadMeta(), l = loadOne(id);
@@ -365,6 +365,9 @@
     if (!UI.marketAllowed()) return '<div class="stack">' + UI.empty('Not available', 'The marketplace is for JVT community members.') + '</div>';
     var p = UI.route.parts;
     if (p[1] === 'l' && p[2]) return detailPage(decodeURIComponent(p[2]));
+    if (UI.mkPost && p[1] === 'mine') return UI.mkPost.mine();      // v26cf: js/marketpost.js
+    if (UI.mkPost && p[1] === 'new') return UI.mkPost.create();
+    if (UI.mkPost && p[1] === 'edit' && p[2]) return UI.mkPost.edit(decodeURIComponent(p[2]));
     if (p[1] === 'mine') return minePage();
     if (p[1] === 'new') return newPage();
     return homePage();
@@ -377,7 +380,16 @@
     if (meta && meta.enabled === false && !(meta.can && meta.can.moderate)) return '';
     return '<a class="card mk-tile" href="' + BASE + '"><span class="mk-tile-ic">' + ico('bag', 26) + '</span><span class="grow"><b>Padel Community Marketplace</b><br><span class="muted small">Buy, sell, share, find and reunite' + (total ? ' · ' + total + ' listing' + (total === 1 ? '' : 's') + ' now' : '') + '</span></span><span class="go" aria-hidden="true">›</span></a>';
   };
-  UI.marketReset = function () { mk = fresh(); };
+  UI.marketReset = function () { mk = fresh(); if (UI.mkPost) UI.mkPost.reset(); };
+  /** v26cf: what js/marketpost.js (posting, editing, My Marketplace) shares with these pages. */
+  UI.mkHost = {
+    call: call, meta: loadMeta, one: loadOne, same: same, rerender: rerender, ico: ico, kindBadge: kindBadge, priceLine: priceLine, picture: picture, money: money, shortDay: shortDay,
+    KIND_TEXT: KIND_TEXT, KIND_CLS: KIND_CLS, KIND_ICON: KIND_ICON,
+    put: function (l) { if (l && l.id) mk.one[l.id] = l; mk.lists = {}; mk.mine = null; mk.mineDirty = true; if (mk.meta) mk.metaAt = 0; },
+    drop: function (id) { if (id) delete mk.one[id]; mk.lists = {}; mk.mine = null; mk.mineDirty = true; mk.metaAt = 0; },
+    mineStale: function () { return !!mk.mineDirty; }, mineFresh: function () { mk.mineDirty = false; },
+    uid: function () { return mk.uid; }
+  };
 
   // ------------------------------------------------------------ handlers
   F.mkSearch = function (form, d) { UI.go(href(filters(UI.route.query), { q: String(d.q || '').trim().slice(0, 80) })); };
