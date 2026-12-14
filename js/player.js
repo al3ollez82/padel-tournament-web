@@ -209,6 +209,7 @@
     var inv = enterResultCard(s, id) + (UI.partnerRequestCards ? UI.partnerRequestCards() : '') + involvementCards(s, d, id, t) + organizerGroupCards(s, id);
     var active = activeTournamentsSection(s, id);
     var myEvents = UI.myEventsSection ? UI.myEventsSection() : '';      // v26bx: published events the player is enrolled in
+    myEvents += UI.marketHomeTile ? UI.marketHomeTile() : '';      // v26ce: the Marketplace tile (JVT residents)
     if (!t) {
       return '<div class="stack">' + head + inv + myEvents + active + ach +
         (active ? '' : UI.empty('No active tournament', 'There is no active tournament right now. New tournaments appear here as soon as an organizer publishes them.', '<a class="btn" href="#/tournaments">Browse tournaments</a>')) +

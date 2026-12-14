@@ -21,7 +21,7 @@ assert.strictEqual(E.routeAllowed(a, 'players', ['players']), false, 'other page
 ok();
 
 const app = read('js/app.js'), player = read('js/player.js'), ui = read('js/events.js'), svc = read('supabase/functions/api/events/service.js'), core = read('supabase/functions/api/core.js');
-assert.ok(/'settings', 'myevents'\]\.indexOf\(name\)/.test(app), 'organizers may open My Events too');
+assert.ok(/'settings', 'myevents'[\],]/.test(app), 'organizers may open My Events too');
 assert.ok((player.match(/myEvents/g) || []).length >= 3 && /UI\.myEventsSection/.test(player), 'Home shows the section in both layouts');
 assert.ok(/V\.myevents = function/.test(ui) && /UI\.myEventsSection = function/.test(ui) && /'events\/mine\/get'/.test(ui));
 assert.ok(svc.includes("'events/mine/get': 'ANY'") && svc.includes("'events/view': 'ANY'"));

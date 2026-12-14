@@ -1077,6 +1077,25 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26ce — Padel Community Marketplace, the pages (phase 3 of the Marketplace plan)
+
+The marketplace now has its pages for JVT residents, organizers and admins (non-JVT players do not see it). Posting and the
+full My Marketplace come in 26cf, so for now listings are created through the server only.
+- **Where:** a **Marketplace** entry in the side menu and a Marketplace tile on the players' Home. Not in the bottom bar.
+- **`#/market`:** "PADEL COMMUNITY MARKETPLACE" header with **+ POST AN AD** (opens a "coming next" page until 26cf), section
+  cards All / For Sale / Free / Looking For / Lost & Found with live counts, search, a Filters panel (bottom sheet on phones:
+  category, location, price range, condition, available / completed, posted within, sort) with **Clear all**, chips that
+  remove one filter, a Featured strip, a grid of 4 / 3 / 2 columns (desktop / tablet / phone), **Load more**, friendly empty
+  states. Every filter is kept in the address, so a filtered page can be shared or bookmarked.
+- **Kind colours:** For Sale gold, Free green, Looking For blue, Lost red, Found teal (`--mk-*` in `css/themes.css`).
+- **`#/market/l/<id>`:** picture gallery (arrows, thumbnails, full size), kind / featured / urgent badges, price or FREE,
+  condition, category, location, date, the person who posted it, availability, Lost & Found date and place, description and
+  **CONTACT VIA WHATSAPP**: the server returns the `wa.me` link with the prepared message only on tap and counts the contact;
+  the phone number is never on the page. **Report** sends a reason to the organizers. The owner sees the status, the
+  organizer's note, views and contacts.
+- **`#/market/mine`:** a simple list of your own listings and their status (actions come in 26cf).
+- No SQL, no server change. Deploy: upload the site.
+
 ## Update 26cd — Padel Community Marketplace, backend (phase 2 of the Marketplace plan)
 
 The server side of the marketplace for registered players: For Sale, Free, Looking For, Lost and Found. There are no screens
