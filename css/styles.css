@@ -1109,6 +1109,12 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .tn-link svg { width: 18px; height: 18px; }
 .tn-link:hover { color: var(--ivory); background: var(--wash); }
 .tn-link[aria-current='page'] { background: var(--btn-bg); color: var(--on-accent); }
+/* 26ci: between phone and wide desktop the five organizer tabs did not fit (the page scrolled sideways on tablets):
+   there the tabs show their icon only, the open tab keeps its name; the name stays readable to screen readers. */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .tn-link { padding: 0 11px; gap: 6px; }
+  .tn-link:not([aria-current='page']) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 .tab-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font-size: 0.7rem; font-weight: 800; font-style: normal; line-height: 1; }
 /* Phones: floating bottom bar, five places, 64px tall touch targets */
 .tabbar { display: none; }

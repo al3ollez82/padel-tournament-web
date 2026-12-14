@@ -3327,6 +3327,87 @@ console.log('store.js in Supabase mode');
       assert.match(E.alertLink(s, a, seller.id, false).href, /^#\/market\/l\/ml_/);
       assert.match(E.alertLink(s, a, '', true).href, /^#\/coach\/market\/l\/ml_/);
     });
+
+    // ---------------------------------------------------------------- 26ci: acceptance journey (spec sections 12 and 18)
+    await test('26ci market acceptance: one journey through all five kinds; every notification in the spec reaches the right person; WhatsApp only for approved / rejected / changes / expiring', async () => {
+      const ann = await mkUser('mkann'), ben = await mkUser('mkben'), cal = await mkUser('mkcal');
+      for (const u of [ann, ben, cal]) await accept(u);
+      const al = async (id, audience) => (await rows(`select title, body, "userId" from alerts where id like $1 and audience = $2`, ['mka_' + id + '_%', audience]));
+      const titles = async (id, audience) => (await al(id, audience)).map((a) => a.title);
+      const waKinds = async (id) => (await rows(`select dedupe_key from notification_queue where event = 'market_update' and related_id = $1`, [id])).map((x) => x.dedupe_key.split(':')[1]).sort();
+      const create = async (u, fields) => { const r = await mk({ action: 'market/create', token: u.token, fields, images: [png()] }); assert.equal(r.ok, true, r.error); assert.equal(r.listing.status, 'PENDING'); return r.listing.id; };
+
+      // 1-5: every kind can be created; the owner is told it was submitted, organizers get a new-listing (or new Lost & Found) alert
+      const S = await create(ann, sale({ title: 'Head Delta Pro racket' }));
+      const F = await create(ann, { kind: 'FREE', title: 'Free balls tube', description: 'Three balls, still bouncy', categoryId: 'balls', condition: 'GOOD' });
+      const W = await create(ann, { kind: 'WANTED', title: 'Looking for size 43 padel shoes', description: 'Asics or Babolat', categoryId: 'shoes' });
+      const L = await create(ben, { kind: 'LOST', title: 'Lost: blue Bullpadel cap', description: 'Left near Court 4', eventDate: new Date().toISOString().slice(0, 10), place: 'Court 4' });
+      const D = await create(ben, { kind: 'FOUND', title: 'Found: grey padel bag', description: 'Near the clubhouse door', eventDate: new Date().toISOString().slice(0, 10), place: 'Clubhouse', privateDetails: 'Inside: house keys with a green tag' });
+      for (const id of [S, F, W, L, D]) assert.ok((await titles(id, 'PLAYER')).includes('Listing submitted'), id);
+      for (const id of [S, F, W]) assert.ok((await titles(id, 'ADMIN')).includes('Marketplace: new listing to approve'), id);
+      for (const id of [L, D]) assert.ok((await titles(id, 'ADMIN')).includes('Marketplace: new Lost & Found listing'), id);
+
+      // 7: pending listings are invisible to other players, by list and by id
+      const seen = await listIds(cal, { s: 'ALL' });
+      for (const id of [S, F, W, L, D]) { assert.equal(seen.includes(id), false, id); assert.equal((await mk({ action: 'market/get', token: cal.token, id })).notFound, true, id); }
+
+      // 8, 9: approve, reject with a reason, request changes; the reason reaches the player in the alert and in My Marketplace
+      await approve(S); assert.ok((await titles(S, 'PLAYER')).includes('Listing approved'));
+      await mk({ action: 'market/admin/moderate', token: mod1.token, id: F, op: 'reject', reason: 'Show the balls in a picture.' });
+      assert.ok((await al(F, 'PLAYER')).some((a) => a.title === 'Listing not approved' && a.body.includes('Show the balls')));
+      assert.equal((await mk({ action: 'market/mine', token: ann.token })).items.find((x) => x.id === F).reason, 'Show the balls in a picture.');
+      await mk({ action: 'market/admin/moderate', token: mod1.token, id: W, op: 'changes', reason: 'Add your budget.' });
+      assert.ok((await al(W, 'PLAYER')).some((a) => a.title === 'Changes requested' && a.body.includes('budget')));
+      assert.equal((await mk({ action: 'market/update', token: ann.token, id: W, fields: { price: 200 } })).ok, true);
+      assert.equal((await mk({ action: 'market/status', token: ann.token, id: W, op: 'resubmit' })).listing.status, 'PENDING');
+      assert.ok((await titles(W, 'ADMIN')).includes('Marketplace: listing resubmitted'));
+      for (const id of [W, L, D]) await approve(id);
+
+      // 11: nobody else manages ann's listing
+      for (const op of ['pause', 'complete', 'delete']) assert.equal((await mk({ action: 'market/status', token: cal.token, id: S, op })).notFound, true, op);
+      assert.equal((await mk({ action: 'market/update', token: cal.token, id: S, fields: { price: 1 } })).notFound, true);
+
+      // 13: WhatsApp contact uses the owner's real number and the message for the kind
+      const c = await mk({ action: 'market/contact', token: cal.token, id: S });
+      assert.equal(c.url.indexOf('https://wa.me/' + ann.phone.replace(/\D/g, '') + '?text='), 0); assert.match(decodeURIComponent(c.url.split('text=')[1]), /'Head Delta Pro racket'.*Is it still available\?/);
+
+      // 15: the found bag's private details stay with the finder and organizers
+      assert.equal(JSON.stringify(await mk({ action: 'market/get', token: cal.token, id: D })).includes('house keys'), false);
+      assert.match((await mk({ action: 'market/get', token: ben.token, id: D })).listing.privateDetails, /house keys/);
+
+      // 18: a report reaches organizers; upholding it suspends the listing and tells the owner
+      assert.equal((await mk({ action: 'market/report', token: cal.token, id: S, reason: 'SUSPICIOUS', details: 'Price too good to be true' })).ok, true);
+      assert.ok((await titles(S, 'ADMIN')).includes('Marketplace: listing reported'));
+      assert.equal((await mk({ action: 'market/admin/report', token: mod1.token, listingId: S, decision: 'UPHOLD', op: 'suspend', reason: 'Please show the real racket.' })).ok, true);
+      assert.ok((await al(S, 'PLAYER')).some((a) => a.title === 'Listing suspended' && a.body.includes('real racket')));
+      await mk({ action: 'market/admin/moderate', token: mod1.token, id: S, op: 'reinstate' });
+
+      // 16, 17 and the outcomes: sold, fulfilled, recovered, returned (and given away after a resubmit)
+      const done = async (u, id, title) => { const r = await mk({ action: 'market/status', token: u.token, id, op: 'complete' }); assert.equal(r.ok, true, r.error); assert.ok((await titles(id, 'PLAYER')).includes(title), title); };
+      await done(ann, S, 'Marked sold'); await done(ann, W, 'Marked fulfilled'); await done(ben, L, 'Marked recovered'); await done(ben, D, 'Marked returned to owner');
+      for (const id of [L, D]) assert.ok((await rows(`select resolved_at from market_lost_found where listing_id = $1`, [id]))[0].resolved_at, 'resolution date kept');
+      await mk({ action: 'market/status', token: ann.token, id: F, op: 'resubmit' }); await approve(F);
+
+      // 19: the warning before expiry is an alert and a WhatsApp message
+      await db0.query(`update market_listings set expires_at = now() + interval '2 days', expiry_warned_at = null where id = $1`, [F]);
+      assert.ok((await mk({ action: 'market/tick', secret: 'mk-cron-secret' })).warned >= 1);
+      assert.ok((await titles(F, 'PLAYER')).includes('Listing expires soon'));
+      await done(ann, F, 'Marked given away');
+
+      // decision 5: WhatsApp only for approved / rejected / changes requested / expiring, never for submitted, suspended or outcomes
+      const allowed = new Set(['approved', 'rejected', 'changes', 'expiring']);
+      for (const id of [S, F, W, L, D]) for (const k of await waKinds(id)) assert.ok(allowed.has(k), id + ': ' + k);
+      assert.deepEqual(await waKinds(F), ['approved', 'expiring', 'rejected']);
+      assert.deepEqual(await waKinds(W), ['approved', 'changes']);
+
+      // every alert opens the listing: the owner's page for players, the review page for organizers (reports open the reports page)
+      const st = E.emptyState();
+      for (const a of await rows(`select * from alerts where id like 'mka_%' and (id like $1 or id like $2)`, ['mka_' + S + '_%', 'mka_' + D + '_%'])) {
+        const id = a.id.indexOf(S) > 0 ? S : D;
+        const want = a.audience === 'PLAYER' ? '#/market/l/' + id : a.title === 'Marketplace: listing reported' ? '#/coach/market/reports' : '#/coach/market/l/' + id;
+        assert.equal(E.alertLink(st, a, a.audience === 'PLAYER' ? a.userId : '', a.audience !== 'PLAYER').href, want, a.title);
+      }
+    });
   }
   console.log(`\n${passed} tests passed in total`);
 }
