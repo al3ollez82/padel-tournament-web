@@ -81,7 +81,7 @@
       acc.resident ? ['#/rankings', 'Rankings', 'podium', c0 === 'rankings', ''] : (nav.games ? ['#/games', 'My games', 'list', c0 === 'games', ''] : null)].filter(Boolean);
   }
   function tabLink(it, cls) {
-    return '<a class="' + cls + '" href="' + it[0] + '"' + (it[3] ? ' aria-current="page"' : '') + '>' + ico(ICONS[it[2]]) + '<span>' + esc(it[1]) + '</span>' + (it[4] ? '<i class="tab-badge" aria-label="' + esc(it[4]) + ' waiting">' + esc(it[4]) + '</i>' : '') + '</a>';
+    return '<a class="' + cls + '" href="' + it[0] + '" title="' + esc(it[1]) + '"' + (it[3] ? ' aria-current="page"' : '') + '>' + ico(ICONS[it[2]]) + '<span>' + esc(it[1]) + '</span>' + (it[4] ? '<i class="tab-badge" aria-label="' + esc(it[4]) + ' waiting">' + esc(it[4]) + '</i>' : '') + '</a>';
   }
   function moreCount(org) { return E.unreadCountFor(S.state, S.session.userId) + (org ? E.unreadAdminCount(S.state) : 0); }
   /** Desktop and tablet: the sections as tabs in the top bar (hidden on phones, where the bottom bar takes over). */

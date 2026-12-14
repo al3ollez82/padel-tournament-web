@@ -1,7 +1,7 @@
 # Padel Community Marketplace
 
 A private marketplace and Lost & Found noticeboard for registered players (26cd+). Plan: the project's Claude Doc
-"Padel Community Marketplace: Phase 1 plan". Backend in 26cd-1; the browsing pages (`js/market.js`: `#/market`, `#/market/l/<id>`, `#/market/mine`) in 26ce-1; posting, editing and My Marketplace (`js/marketpost.js`) in 26cf-1; the Lost & Found page (`js/marketlf.js`, `#/market/lost-found`) in 26cg-1; the moderation screens (`js/marketadmin.js`: `#/coach/market`, `/l/<id>`, `/reports`, `/settings`) in 26ch-1.
+"Padel Community Marketplace: Phase 1 plan". Backend in 26cd-1; the browsing pages (`js/market.js`: `#/market`, `#/market/l/<id>`, `#/market/mine`) in 26ce-1; posting, editing and My Marketplace (`js/marketpost.js`) in 26cf-1; the Lost & Found page (`js/marketlf.js`, `#/market/lost-found`) in 26cg-1; the moderation screens (`js/marketadmin.js`: `#/coach/market`, `/l/<id>`, `/reports`, `/settings`) in 26ch-1; tests and this release check in 26ci-1.
 
 ## Where things are
 | Part | File |
@@ -61,3 +61,21 @@ returned to the finder and moderators.
    Without any schedule, expired listings are still hidden at once; only the "expires soon" warnings and the tidy-up of old pictures wait.
 5. As an admin, call `market/health` (or use "Run setup check" on `#/coach/market/settings`) and set the organizer number for
    assisted returns in `market/admin/settings` (`assistedPhone`), if you want that option.
+
+## Release check (26ci)
+Before and after deploying the module (26cd-1 to 26ci-1):
+1. `npm run check` passes (SQL 263, API 154 including "26ci market acceptance").
+2. `node tools/market-ui-check.js` passes (72 pages, needs Playwright).
+3. After the steps above, as an admin: "Run setup check" on `#/coach/market/settings` is all green (WhatsApp may say
+   "in-app alerts only" if UltraMsg is not set up).
+4. With two test accounts (test players only see test listings): post a For Sale listing with a picture, approve it from
+   `#/coach/market` with the other account, open it, press Contact via WhatsApp, report it, then mark it sold.
+5. Players who are not JVT residents do not see Marketplace in the menu or on Home.
+
+## Known limits
+- No chat inside the app: contact is WhatsApp only, by design.
+- Pictures are made smaller in the browser; the server checks type, size and pixel size, but does not re-encode pictures.
+- The duplicate warning compares titles (similar words), not pictures.
+- Alerts in the app are kept 24 hours like every other alert; WhatsApp goes only for approved, rejected, changes requested
+  and expiring (plan decision 5).
+- The marketplace runs on the Supabase backend only (not in the demo or Google Sheets modes).

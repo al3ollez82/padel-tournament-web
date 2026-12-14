@@ -1077,6 +1077,22 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26ci — Padel Community Marketplace, testing and release check (phase 7 of the Marketplace plan)
+
+The last Marketplace phase: tests across the whole module and one layout fix found while testing.
+- **Acceptance test** (`supabase/tests/api.test.mjs`, "26ci market acceptance"): one journey through all five kinds against the
+  real routes and SQL: create, pending and invisible, approve / reject with reason / request changes, resubmit, ownership,
+  WhatsApp contact link, private Found details, report and suspend, sold / fulfilled / recovered / returned / given away,
+  expiry warning. It checks every notification in the spec reaches the right person, that every alert opens the right page,
+  and that WhatsApp messages go only for approved, rejected, changes requested and expiring.
+- **Layout and safety check** `node tools/market-ui-check.js [folder]` (needs Playwright; not part of `npm run check`): opens
+  the 12 marketplace pages at phone, tablet and desktop width in two themes (72 pages) and fails on a script error, sideways
+  scrolling, a listing title that runs as HTML, or a phone number on a card. With a folder it saves screenshots.
+- **Fix (all organizer pages, not only the marketplace):** on tablets (761 to 1100 px wide) the five organizer tabs in the top
+  bar did not fit and the whole page scrolled sideways. There the tabs now show their icon only, the open tab keeps its name,
+  and every tab has its name as a tooltip. Phones and wide screens are unchanged.
+- Deploy check list for the whole module: `docs/MARKETPLACE.md` ("Release check"). No SQL, no server change. Deploy: upload the site.
+
 ## Update 26ch — Padel Community Marketplace, moderation screens (phase 6 of the Marketplace plan)
 
 New file `js/marketadmin.js`, reached from the organizer menu ("Marketplace management", with a badge for listings waiting
