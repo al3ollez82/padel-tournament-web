@@ -1077,6 +1077,20 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cg — Padel Community Marketplace, Lost & Found (phase 5 of the Marketplace plan)
+
+New file `js/marketlf.js`.
+- **Lost & Found page (`#/market/lost-found`):** reached from the marketplace header and the Lost & Found section. Shows
+  Recently lost, Recently found and Resolved (last 30 days), urgent items first, with **I lost something** / **I found
+  something** and a short "how returning a found item works" note (private details, organizer returns, Recovered / Returned).
+- **Lost or Found listing page:** back link to Lost & Found; a green "Recovered / Returned to owner on <date>" banner once
+  resolved; the contact note says when the item is returned through an organizer; the finder who chose that is reminded to
+  hand the item to an organizer; private details are marked "only the finder and the organizers see this".
+- **Organizers** (never on their own listing; the server's `modActions` decide) get Mark urgent / Not urgent, Extend
+  (7 / 14 / 30 / 60 days) and Mark recovered / returned to owner on Lost & Found listings. The full moderation screens come
+  in 26ch.
+- No SQL, no server change. Deploy: upload the site.
+
 ## Update 26cf — Padel Community Marketplace, posting and My Marketplace (phase 4 of the Marketplace plan)
 
 Players can now post, edit and manage their own listings (new file `js/marketpost.js`).

@@ -1664,3 +1664,15 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
   .mk-kinds { grid-template-columns: 1fr 1fr; }
 }
 .mk-contact-own:has(input[value='REGISTERED']:checked) .mk-phone { display: none; }
+/* v26cg: Lost & Found (js/marketlf.js) */
+.mk-hero-ic.lf { background: linear-gradient(135deg, var(--mk-lost) 50%, var(--mk-found) 50%); color: #fff; }
+.btn.mk-lost-btn { background: var(--mk-lost); border-color: var(--mk-lost); color: #fff; }
+.btn.mk-found-btn { background: var(--mk-found); border-color: var(--mk-found); color: #fff; }
+.btn.mk-lost-btn:hover, .btn.mk-found-btn:hover { filter: brightness(1.08); color: #fff; }
+.mk-lf-how summary { cursor: pointer; }
+.mk-lf-how ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+.mk-lf-empty { padding: 4px 2px 8px; }
+.mk-extend { gap: 6px; align-items: center; }
+.mk-extend .input.small { min-height: 34px; width: auto; }
+.mk-private { border-left: 3px solid var(--mk-found); }
+@media (max-width: 640px) { .mk-lf .mk-hero-acts .btn { flex: 1; } }

@@ -199,7 +199,7 @@
     var opts = [['', 'All'], ['LOST', 'Lost'], ['FOUND', 'Found'], ['RESOLVED', 'Resolved']];
     return '<div class="seg mk-lfseg" role="tablist" aria-label="Lost and found">' + opts.map(function (o) {
       return '<a role="tab" href="' + esc(href(f, { lf: o[0], av: o[0] === 'RESOLVED' ? '' : f.av })) + '" aria-selected="' + (f.lf === o[0]) + '">' + esc(o[1]) + '</a>';
-    }).join('') + '</div>';
+    }).join('') + '</div>' + (UI.mkLf ? '<a class="small" href="' + BASE + '/lost-found">Open the Lost &amp; Found page ›</a>' : '');
   }
   function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + esc(label) + '</option>'; }
   /** The filter panel: a bottom sheet on phones, a card under the toolbar on wider screens. */
@@ -249,7 +249,7 @@
     var post = meta && meta.can && meta.can.post;
     return '<header class="mk-hero"><div class="mk-hero-ic">' + ico('bag', 30) + '</div><div class="grow"><h1>Padel Community Marketplace</h1>' +
       '<p class="muted">Buy, Sell, Share, Find &amp; Reunite. Everything for Our Padel Community in One Place.</p></div>' +
-      '<div class="mk-hero-acts">' + (post ? '<a class="btn gold" href="' + BASE + '/new">+ POST AN AD</a>' : '') + '<a class="btn ghost small" href="' + BASE + '/mine">My Marketplace</a></div></header>';
+      '<div class="mk-hero-acts">' + (post ? '<a class="btn gold" href="' + BASE + '/new">+ POST AN AD</a>' : '') + (UI.mkLf ? '<a class="btn ghost small" href="' + BASE + '/lost-found">Lost &amp; Found</a>' : '') + '<a class="btn ghost small" href="' + BASE + '/mine">My Marketplace</a></div></header>';
   }
 
   // ------------------------------------------------------------ the marketplace page
@@ -315,7 +315,7 @@
   }
   function detailPage(id) {
     var meta = loadMeta(), l = loadOne(id);
-    var back = '<a class="muted small" href="' + BASE + '">← Marketplace</a>';
+    var back = l && !l.error && (l.kind === 'LOST' || l.kind === 'FOUND') && UI.mkLf ? '<a class="muted small" href="' + BASE + '/lost-found">← Lost &amp; Found</a>' : '<a class="muted small" href="' + BASE + '">← Marketplace</a>';
     if (!l) return '<div class="stack mk">' + back + loading() + '</div>';
     if (l.error) return '<div class="stack mk">' + back + (l.notFound ? UI.empty('Listing not found', 'It may have been sold, given away, resolved or taken down.', '<a class="btn" href="' + BASE + '">Back to the marketplace</a>') : errorBox(l.error)) + '</div>';
     var lf = l.lf, rows = [];
@@ -332,14 +332,14 @@
     if (!l.mine && l.available) {
       var busy = mk.contacting === l.id;
       contact = '<button type="button" class="btn mk-wa block" data-act="mk-contact" data-id="' + esc(l.id) + '"' + (busy ? ' disabled' : '') + '>' + ico('wa', 20) + '<span>' + (busy ? 'Opening WhatsApp…' : 'CONTACT VIA WHATSAPP') + '</span></button>' +
-        '<p class="muted small mk-wa-note">' + (l.kind === 'FOUND' ? 'Opens WhatsApp with a message ready to send. Be ready to describe your item so the finder knows it is yours.' : 'Opens WhatsApp with a message ready to send. The phone number is never shown on the marketplace.') + '</p>';
+        '<p class="muted small mk-wa-note">' + (lf && lf.assisted ? 'This item is returned through an organizer: your message goes to the organizers, who hold it. Be ready to describe your item. ' : '') + (l.kind === 'FOUND' && !(lf && lf.assisted) ? 'Opens WhatsApp with a message ready to send. Be ready to describe your item so the finder knows it is yours.' : 'Opens WhatsApp with a message ready to send. The phone number is never shown on the marketplace.') + '</p>';
     } else if (!l.mine && !l.available) contact = UI.banner('This listing is no longer available.');
     var report = !l.mine ? '<button type="button" class="btn ghost small mk-report-btn" data-act="mk-report" data-id="' + (mk.report === l.id ? '' : esc(l.id)) + '">' + ico('flag', 16) + '<span>Report</span></button>' : '';
-    var extra = lf && lf.extra ? '<section class="card stack-s"><h3>Identifying details</h3><p class="pre-wrap">' + esc(lf.extra) + '</p></section>' : '';
-    var priv = l.kind === 'FOUND' && l.privateDetails ? '<section class="card stack-s"><h3>Private details</h3><p class="muted small">Only you and the organizers see this. Ask the owner to describe it before you hand the item over.</p><p class="pre-wrap">' + esc(l.privateDetails) + '</p></section>' : '';
+    var extra = lf && lf.extra ? '<section class="card stack-s"><h3>' + (l.kind === 'FOUND' ? 'More details' : 'Identifying details') + '</h3><p class="pre-wrap">' + esc(lf.extra) + '</p></section>' : '';
+    var priv = l.kind === 'FOUND' && l.privateDetails ? '<section class="card stack-s mk-private"><h3>Private details</h3><p class="muted small">' + (l.mine ? 'Only you and the organizers see this. Ask the owner to describe it before you hand the item over.' : 'Only the finder and the organizers see this. Check the owner describes it before the item is handed over.') + '</p><p class="pre-wrap">' + esc(l.privateDetails) + '</p></section>' : '';
     return '<div class="stack mk mk-detail">' + back +
       '<div class="mk-dgrid"><div class="mk-dleft">' + gallery(l) + '</div><div class="mk-dright stack">' + badges + '<h1 class="mk-dtitle">' + esc(l.title) + '</h1>' + price +
-        contact + ownerBox(l) + '<section class="card flat mk-facts">' + rows.map(function (x) { return UI.kv(x[0], x[1]); }).join('') + '</section></div></div>' +
+        contact + (UI.mkLf ? UI.mkLf.detail(l) : '') + ownerBox(l) + '<section class="card flat mk-facts">' + rows.map(function (x) { return UI.kv(x[0], x[1]); }).join('') + '</section></div></div>' +
       (l.description ? '<section class="card stack-s"><h3>Description</h3><p class="pre-wrap">' + esc(l.description) + '</p></section>' : '') + extra + priv +
       '<div class="row wrap">' + report + '</div>' + reportForm(l, meta) + '</div>';
   }
@@ -365,6 +365,7 @@
     if (!UI.marketAllowed()) return '<div class="stack">' + UI.empty('Not available', 'The marketplace is for JVT community members.') + '</div>';
     var p = UI.route.parts;
     if (p[1] === 'l' && p[2]) return detailPage(decodeURIComponent(p[2]));
+    if (UI.mkLf && p[1] === 'lost-found') return UI.mkLf.page();      // v26cg: js/marketlf.js
     if (UI.mkPost && p[1] === 'mine') return UI.mkPost.mine();      // v26cf: js/marketpost.js
     if (UI.mkPost && p[1] === 'new') return UI.mkPost.create();
     if (UI.mkPost && p[1] === 'edit' && p[2]) return UI.mkPost.edit(decodeURIComponent(p[2]));
@@ -380,11 +381,11 @@
     if (meta && meta.enabled === false && !(meta.can && meta.can.moderate)) return '';
     return '<a class="card mk-tile" href="' + BASE + '"><span class="mk-tile-ic">' + ico('bag', 26) + '</span><span class="grow"><b>Padel Community Marketplace</b><br><span class="muted small">Buy, sell, share, find and reunite' + (total ? ' · ' + total + ' listing' + (total === 1 ? '' : 's') + ' now' : '') + '</span></span><span class="go" aria-hidden="true">›</span></a>';
   };
-  UI.marketReset = function () { mk = fresh(); if (UI.mkPost) UI.mkPost.reset(); };
+  UI.marketReset = function () { mk = fresh(); if (UI.mkPost) UI.mkPost.reset(); if (UI.mkLf) UI.mkLf.reset(); };
   /** v26cf: what js/marketpost.js (posting, editing, My Marketplace) shares with these pages. */
   UI.mkHost = {
     call: call, meta: loadMeta, one: loadOne, same: same, rerender: rerender, ico: ico, kindBadge: kindBadge, priceLine: priceLine, picture: picture, money: money, shortDay: shortDay,
-    KIND_TEXT: KIND_TEXT, KIND_CLS: KIND_CLS, KIND_ICON: KIND_ICON,
+    card: card, KIND_TEXT: KIND_TEXT, KIND_CLS: KIND_CLS, KIND_ICON: KIND_ICON,
     put: function (l) { if (l && l.id) mk.one[l.id] = l; mk.lists = {}; mk.mine = null; mk.mineDirty = true; if (mk.meta) mk.metaAt = 0; },
     drop: function (id) { if (id) delete mk.one[id]; mk.lists = {}; mk.mine = null; mk.mineDirty = true; mk.metaAt = 0; },
     mineStale: function () { return !!mk.mineDirty; }, mineFresh: function () { mk.mineDirty = false; },
