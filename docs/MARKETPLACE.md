@@ -1,7 +1,7 @@
 # Padel Community Marketplace
 
 A private marketplace and Lost & Found noticeboard for registered players (26cd+). Plan: the project's Claude Doc
-"Padel Community Marketplace: Phase 1 plan". Backend in 26cd-1; the browsing pages (`js/market.js`: `#/market`, `#/market/l/<id>`, `#/market/mine`) in 26ce-1; posting, editing and My Marketplace (`js/marketpost.js`) in 26cf-1; the Lost & Found page (`js/marketlf.js`, `#/market/lost-found`) in 26cg-1; moderation screens follow in 26ch-1.
+"Padel Community Marketplace: Phase 1 plan". Backend in 26cd-1; the browsing pages (`js/market.js`: `#/market`, `#/market/l/<id>`, `#/market/mine`) in 26ce-1; posting, editing and My Marketplace (`js/marketpost.js`) in 26cf-1; the Lost & Found page (`js/marketlf.js`, `#/market/lost-found`) in 26cg-1; the moderation screens (`js/marketadmin.js`: `#/coach/market`, `/l/<id>`, `/reports`, `/settings`) in 26ch-1.
 
 ## Where things are
 | Part | File |
@@ -59,5 +59,5 @@ returned to the finder and moderators.
    $$);
    ```
    Without any schedule, expired listings are still hidden at once; only the "expires soon" warnings and the tidy-up of old pictures wait.
-5. As an admin, call `market/health` (the Marketplace settings page will show it from 26ch) and set the organizer number for
+5. As an admin, call `market/health` (or use "Run setup check" on `#/coach/market/settings`) and set the organizer number for
    assisted returns in `market/admin/settings` (`assistedPhone`), if you want that option.

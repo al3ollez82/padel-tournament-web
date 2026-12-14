@@ -1077,6 +1077,23 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26ch — Padel Community Marketplace, moderation screens (phase 6 of the Marketplace plan)
+
+New file `js/marketadmin.js`, reached from the organizer menu ("Marketplace management", with a badge for listings waiting
+for review). Only organizers allowed to moderate and admins see it; the server checks every action again.
+- **Dashboard (`#/coach/market`):** ten count tiles (pending, changes requested, revisions, published, reported, urgent,
+  expiring soon, expired, rejected, removed), filters, search, and a listing table (cards on phones) with Load more.
+- **Review page (`#/coach/market/l/<id>`):** the full listing with private details, a side-by-side table of the changes in
+  a waiting revision, pictures (remove one with a reason), the moderation history and the reports. Actions come from the
+  server: Approve, Reject (reason required), Request changes (reason required), Suspend, Reinstate, Remove, Feature,
+  Mark urgent, Extend, Mark recovered / returned, Approve or Reject revision. Nobody can moderate their own listing.
+- **Reports (`#/coach/market/reports`):** open and closed reports grouped by listing; Uphold (optionally suspending or
+  removing the listing, with a note) or Dismiss.
+- **Settings (`#/coach/market/settings`):** admins switch the marketplace on or off and change expiry, limits, the organizer number for returns and the guidelines;
+  categories and locations (add, rename, hide, reorder), which organizers moderate, which players may not post, and run the
+  setup check. Organizers see the lists read only.
+- No SQL, no server change. Deploy: upload the site.
+
 ## Update 26cg — Padel Community Marketplace, Lost & Found (phase 5 of the Marketplace plan)
 
 New file `js/marketlf.js`.
