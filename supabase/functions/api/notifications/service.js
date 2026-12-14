@@ -106,6 +106,7 @@ export function makeNotificationService({
       sendResultsNotification: add('results'),
       sendWinnerNotification: add('winner'),
       sendEventUpdate: add('event_update'),      // v26bz: Events module
+      sendMarketUpdate: add('market_update'),    // 26cd: Padel Community Marketplace
       get size() { return items.length; },
       flush: () => enqueue(items.splice(0), opts),
     };

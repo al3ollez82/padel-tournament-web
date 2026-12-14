@@ -8,6 +8,7 @@
 
 import { detectEvents, dueReminders, queueEvents } from './notifications/events.js';
 import { makeEvents } from './events/service.js';
+import { makeMarket } from './market/service.js';
 
 const PAGE = 1000;
 // Columns written back per table (everything the engine knows about). Password data is never part of this.
@@ -655,8 +656,10 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
       const state = await readState(['tournaments', 'matches', 'teams', 'drawTeams', 'leagues', 'leagueMatches', 'courts']);
       reminders = await queueEvents(notify, dueReminders(E, state, now().getTime(), settings.reminderMinutes, notifyTz), { settings });
     }
+    let marketplace = null;      // 26cd: the marketplace's expiry check rides on the same schedule
+    try { marketplace = await market.tick(); } catch (e) { marketplace = { error: String((e && e.message) || e) }; }
     const sent = await notify.processQueue({ limit: 40 });
-    return ok({ released, reminders: { queued: reminders.queued.length, skipped: reminders.skipped }, processed: sent });
+    return ok({ released, marketplace, reminders: { queued: reminders.queued.length, skipped: reminders.skipped }, processed: sent });
   }
   async function whatsapp(req, what) {
     if (what === 'prefs' || what === 'prefs/set') {
@@ -687,6 +690,9 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
   // v26br: the Events module (events/service.js). Its routes check roles and the admin's per-organizer switch themselves.
   // v26bs: eventsAi = the AI importer's extraction call (index.ts; structured outputs). Without it the importer says it is off.
   const events = makeEvents({ db, E, whoIs, saveImage, act, ai: eventsAi, now, readState, notify, defer });      // v26bz: notify + defer for event messages      // v26bx: readState for the player's event view
+
+  // 26cd: the Padel Community Marketplace (market/service.js). Its routes check membership, ownership and moderation rights themselves.
+  const market = makeMarket({ db, E, whoIs, storage, notify, defer, now, cronSecret });
 
   async function handle(req) {
     try {
@@ -806,7 +812,12 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
         case 'whatsapp/tick': return await whatsapp(req, 'tick');
         case 'whatsapp/prefs': return await whatsapp(req, 'prefs');
         case 'whatsapp/prefs/set': return await whatsapp(req, 'prefs/set');
-        default: return String(req.action || '').indexOf('events/') === 0 ? await events.handle(req) : fail('Unknown action.');
+        default: {
+          const a = String(req.action || '');
+          if (a.indexOf('events/') === 0) return await events.handle(req);
+          if (a.indexOf('market/') === 0) return await market.handle(req);
+          return fail('Unknown action.');
+        }
       }
     } catch (e) {
       return fail(String((e && e.message) || e));

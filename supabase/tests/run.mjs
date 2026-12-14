@@ -31,7 +31,7 @@ const MOCK = `
   grant select on storage.buckets to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 `;
-const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql'];
+const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql'];
 
 const U = { admin: '00000000-0000-0000-0000-0000000000a1', org: '00000000-0000-0000-0000-0000000000a2',
             p3: '00000000-0000-0000-0000-000000000003', p4: '00000000-0000-0000-0000-000000000004', p5: '00000000-0000-0000-0000-000000000005' };
@@ -498,6 +498,57 @@ console.log('== upgrade of tables that ALREADY have real types (integer, boolean
   await throws(r(`select public.events_delete('ev1', 'u_admin', 'admin')`).then(async () => { await r(`update events set status = 'PUBLISHED' where id = 'ev5'`); return r(`select public.events_delete('ev5', 'u_admin', 'admin')`); }), /only a draft or cancelled/, 'a published event cannot be deleted');
   ok((await r(`select count(*)::int n from events where id = 'ev1'`))[0].n === 0 && (await r(`select count(*)::int n from tournaments where id = 'tev1'`))[0].n === 0 && (await r(`select count(*)::int n from matches where id = 'em1'`))[0].n === 0, 'deleting a draft removes its draft tournament, teams and matches');
   ok((await r(`select count(*)::int n from event_audit where event_id = 'ev1'`))[0].n === 2, 'the audit history of a deleted event is kept');
+}
+
+// ---- 26cd: Padel Community Marketplace (55_marketplace.sql)
+console.log('== 26cd marketplace');
+{
+  const db = new PGlite();
+  await db.exec(MOCK);
+  for (const f of FILES) await db.exec(sql(f)); await legacyDefaults(db);
+  await db.exec(sql('55_marketplace.sql'));      // safe to run twice
+  await seed(db);
+  const r = (s, p) => q(db, s, p);
+  const W = (p) => r(`select public.market_write($1::jsonb) j`, [JSON.stringify(p)]).then((x) => x[0].j);
+  ok((await r(`select count(*)::int n from market_categories`))[0].n === 7 && (await r(`select count(*)::int n from market_settings`))[0].n === 1, 'categories and settings seeded once');
+  ok((await r(`select public from storage.buckets where id = 'marketplace'`))[0].public === false, 'the picture bucket is private');
+  await r(`insert into market_listings (id, player_id, kind, title, description, category_id, price) values ('ml_a', 'p3', 'SALE', 'Racket', 'Good', 'rackets', 100)`);
+  await throws(r(`insert into market_listings (id, player_id, kind, title, price, category_id) values ('ml_b', 'p3', 'FREE', 'Bag', 5, 'bags')`), /price_chk/, 'a free item costs 0');
+  await throws(r(`insert into market_listings (id, player_id, kind, title, price) values ('ml_c', 'p3', 'SALE', 'Bag', 5)`), /sale_cat_chk/, 'a sale needs a category');
+  await throws(r(`insert into market_listings (id, player_id, kind, title, status) values ('ml_d', 'p3', 'WANTED', 'Shoes', 'PUBLISHED')`), /starts as PENDING/, 'a new listing starts as PENDING');
+  await throws(r(`insert into market_lost_found (listing_id) values ('ml_a')`), /LOST or FOUND/, 'Lost & Found details only for LOST / FOUND');
+  await throws(r(`update market_listings set status = 'COMPLETED' where id = 'ml_a'`), /cannot go from PENDING to COMPLETED/, 'no status jumps');
+  await throws(r(`update market_listings set status = 'PUBLISHED' where id = 'ml_a'`), /only after approval/, 'published only after approval');
+  await throws(W({ id: 'ml_a', to: 'PUBLISHED', action: 'APPROVE', actor_id: 'p3', set: { approved_at: new Date().toISOString(), approved_by: 'p3' } }), /own listing/, 'nobody approves their own listing');
+  await throws(W({ id: 'ml_a', version: 9, to: 'PUBLISHED' }), /changed by someone else/, 'version check');
+  await throws(W({ id: 'ml_a', to: 'PUBLISHED', from: ['CHANGES'] }), /while the listing is pending/, 'from check');
+  await throws(W({ id: 'ml_a', set: { title: 'x' } }), /unknown field/, 'market_write sets only its own columns');
+  const j = await W({ id: 'ml_a', version: 1, to: 'PUBLISHED', from: ['PENDING'], action: 'APPROVE', actor_id: 'p2', actor_role: 'organizer',
+    set: { approved_at: new Date().toISOString(), approved_by: 'p2', published_at: new Date().toISOString(), expires_at: new Date(Date.now() + 86400000).toISOString() } });
+  ok(j.status === 'PUBLISHED' && j.version === 2, 'approved through market_write');
+  ok((await r(`select action, from_status, to_status from market_moderation where listing_id = 'ml_a'`)).map((x) => [x.action, x.from_status, x.to_status].join()).join() === 'APPROVE,PENDING,PUBLISHED', 'audited');
+  await throws(r(`update market_moderation set reason = 'x'`), /cannot be changed/, 'history is append-only');
+  for (let i = 0; i < 4; i++) await r(`insert into market_images (id, listing_id, path, mime, bytes, state) values ($1, 'ml_a', $2, 'image/png', 10, $3)`, ['mi' + i, 'ml_a/' + i, i === 3 ? 'PENDING' : 'LIVE']);
+  await throws(r(`insert into market_images (id, listing_id, path, mime, bytes) values ('mi9', 'ml_a', 'ml_a/9', 'image/png', 10)`), /at most 4/, 'four pictures at most');
+  await r(`update market_images set state = 'REMOVING' where id = 'mi0'`);
+  await r(`insert into market_images (id, listing_id, path, mime, bytes, state) values ('mi9', 'ml_a', 'ml_a/9', 'image/png', 10, 'PENDING')`);
+  await throws(r(`insert into market_images (id, listing_id, path, mime, bytes, state) values ('mi8', 'ml_a', 'ml_a/8', 'image/png', 10, 'PENDING')`), /at most 4/, 'a waiting edit cannot pass four either');
+  await throws(r(`insert into market_images (id, listing_id, path, mime, bytes) values ('mi7', 'ml_a', 'ml_a/7', 'image/gif', 10)`), /mime_chk|at most 4/, 'gif refused');
+  await r(`insert into market_revisions (id, listing_id, payload) values ('mr1', 'ml_a', '{"title":"Racket v2"}')`);
+  await throws(r(`insert into market_revisions (id, listing_id) values ('mr2', 'ml_a')`), /one_pending|duplicate/, 'one waiting edit at a time');
+  await W({ id: 'ml_a', action: 'EDIT_APPROVED', actor_id: 'p2', revision: { id: 'mr1', decision: 'APPROVE' } });
+  const after = (await r(`select title from market_listings where id = 'ml_a'`))[0].title, imgs = await r(`select id, state from market_images where listing_id = 'ml_a' order by id`);
+  ok(after === 'Racket v2' && imgs.map((x) => x.id + x.state).join() === 'mi1LIVE,mi2LIVE,mi3LIVE,mi9LIVE', 'an approved edit swaps in its text and pictures');
+  const s = await r(`select public.market_search('{"q":"racket"}'::jsonb) j`); ok(s[0].j.total === 1 && s[0].j.ids[0] === 'ml_a' && s[0].j.counts.SALE === 1, 'search finds the published listing');
+  ok((await r(`select public.market_search('{"q":"racket","test":true}'::jsonb) j`))[0].j.total === 0, 'test players do not see it');
+  ok((await r(`select public.market_search('{"q":"r%"}'::jsonb) j`))[0].j.total === 0, '% is text in a search');
+  await r(`update market_listings set expires_at = now() - interval '1 minute' where id = 'ml_a'`);
+  ok((await r(`select public.market_search('{}'::jsonb) j`))[0].j.total === 0, 'expired listings are not listed');
+  for (const t of ['market_listings', 'market_private_details', 'market_images', 'market_moderation']) {
+    await throws(as(db, 'p3', (d) => d.query(`select * from ${t}`)), /permission denied/, 'players cannot read ' + t + ' directly');
+  }
+  await throws(as(db, 'p3', (d) => d.query(`select public.market_search('{}'::jsonb)`)), /permission denied/, 'players cannot call market_search directly');
+  await throws(as(db, 'anon', (d) => d.query(`select public.market_write('{}'::jsonb)`)), /permission denied/, 'anon cannot call market_write');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
