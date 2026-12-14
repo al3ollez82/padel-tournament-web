@@ -20,7 +20,7 @@
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26cc-1';
+  var APP_VERSION = '26cd-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -5770,6 +5770,11 @@
     var gone = function (why) { return { href: '', label: why, state: 'gone' }; };
     if (!a) return { href: '', label: '', state: 'none' };
     if (a.kind === 'SOCIAL') return admin ? L('#/coach/social/approvals', 'Open Approval Centre') : { href: '', label: '', state: 'none' };      // v26bl: Social Media Manager approvals
+    if (a.kind === 'MARKET') {      // 26cd: Padel Community Marketplace; the listing id is part of the alert id (mka_<listingId>_<random>)
+      var ml = /^mka_(ml_[0-9a-z]+)_/.exec(String(a.id || '')), mid = ml ? ml[1] : '';
+      if (admin) return /reported/i.test(String(a.title || '')) ? L('#/coach/market/reports', 'Open reports') : L(mid ? '#/coach/market/l/' + mid : '#/coach/market', 'Open in Marketplace management');
+      return mid ? L('#/market/l/' + mid, 'Open listing') : L('#/market/mine', 'Open My Marketplace');
+    }
     var title = String(a.title || ''), viewer = viewerId ? playerById(s, viewerId) : null;
     if (a.matchId && /^pm/.test(a.matchId)) return pmById(s, a.matchId) ? L('#/match/' + a.matchId, 'Open match') : gone('This match no longer exists.');
     var t = a.tournamentId ? tournamentById(s, a.tournamentId) : null;

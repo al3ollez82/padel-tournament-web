@@ -2,7 +2,7 @@
 // Data is prepared by events.js (names, formatted dates); nothing here knows about the database or the provider.
 // ctx: { brand, appUrl, name }  (name = the recipient's first name)
 
-export const EVENTS = ['registration', 'partner_invitation', 'partner_accepted', 'draw_released', 'match_reminder', 'attendance', 'results', 'winner', 'event_update'];
+export const EVENTS = ['registration', 'partner_invitation', 'partner_accepted', 'draw_released', 'match_reminder', 'attendance', 'results', 'winner', 'event_update', 'market_update'];
 export const EVENT_LABEL = {
   registration: 'Registration confirmation',
   partner_invitation: 'Partner invitation',
@@ -13,6 +13,7 @@ export const EVENT_LABEL = {
   results: 'Results',
   winner: 'Winner',
   event_update: 'Events: published, changes and announcements',
+  market_update: 'Marketplace: listing approved, rejected, changes requested, expiring',
   test: 'Test message',
 };
 
@@ -69,6 +70,14 @@ const T = {
     }
     const bits = [d.group ? 'You are in *' + clean(d.group) + '*.' : '', d.partner ? 'Partner: ' + clean(d.partner) + '.' : '', d.first ? 'First match: ' + clean(d.first) + '.' : ''].filter(Boolean).join(' ');
     return `🎾 ${hi(ctx)}, you are in ${ev}${d.dateLabel ? ' on ' + clean(d.dateLabel) : ''}${d.venue ? ' at ' + clean(d.venue) : ''}. ${bits ? bits + ' ' : ''}See it under My Events in the app.` + foot(ctx);
+  },
+  // 26cd: the Padel Community Marketplace. kind: approved | rejected | changes | expiring
+  market_update(d, ctx) {
+    const t = `*${clean(d.title || d.eventName)}*`, why = String(d.reason || '').trim().slice(0, 500);
+    if (d.kind === 'rejected') return `${hi(ctx)}, your marketplace listing ${t} was not approved.${why ? '\nReason: ' + why : ''}\nYou can edit it and submit it again in My Marketplace.` + foot(ctx);
+    if (d.kind === 'changes') return `${hi(ctx)}, an organizer asked for changes to your marketplace listing ${t}:${why ? '\n' + why : ''}\nEdit it in My Marketplace and submit it again.` + foot(ctx);
+    if (d.kind === 'expiring') return `⏰ ${hi(ctx)}, your marketplace listing ${t} expires${d.dateLabel ? ' on ' + clean(d.dateLabel) : ' soon'}. Renew it in My Marketplace if it is still current.` + foot(ctx);
+    return `✅ ${hi(ctx)}, your listing ${t} is approved and now published in the Padel Community Marketplace.` + foot(ctx);
   },
   test(d, ctx) { return clean(d.body) ? String(d.body).slice(0, 4000) : `✅ Test message from ${clean(ctx.brand) || 'JVT Padel Community'}. WhatsApp notifications are working.`; },
 };

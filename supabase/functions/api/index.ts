@@ -162,6 +162,12 @@ const api = makeApi({
       const { error } = await admin.storage.from(bucket).remove(paths);
       if (error) throw new Error(error.message);
     },
+    // 26cd: links that expire, for pictures in a private bucket (the marketplace). Returns Map(path -> url).
+    async signedUrls(paths: string[], bucket: string, seconds: number) {
+      const { data, error } = await admin.storage.from(bucket).createSignedUrls(paths, seconds);
+      if (error) throw new Error(error.message);
+      return new Map((data || []).filter((x) => x.signedUrl && x.path).map((x) => [x.path as string, x.signedUrl as string]));
+    },
   },
 });
 

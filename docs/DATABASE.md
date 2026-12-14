@@ -15,6 +15,7 @@ Source of truth: `supabase/01_schema.sql` plus incremental migrations `02`..`38`
 | `"waitingList"` | Waiting list per tournament |
 | `"playerMatches"` | Player-created friendly matches |
 | `alerts` | Notifications (audience ADMIN/PLAYER, types, 24h expiry, links) |
+| `market_*` (26cd) | Marketplace: listings, Lost & Found details, private details, pictures (max 4), waiting edits, moderation history (append-only), reports, views, contacts, categories, locations, access switches, settings. Service role only; see `docs/MARKETPLACE.md` |
 | `media` | Tournament media |
 | `"approvalLog"` | Audit log of registration approvals (v26av) |
 | `leagues`, `"leagueDivisions"`, `"leagueMembers"`, `"leagueWeeks"`, `"leagueEntries"`, `"leagueMatches"`, `"leagueRankings"` | League module |

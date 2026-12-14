@@ -1077,6 +1077,35 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cd — Padel Community Marketplace, backend (phase 2 of the Marketplace plan)
+
+The server side of the marketplace for registered players: For Sale, Free, Looking For, Lost and Found. There are no screens
+yet (they come in 26ce to 26ch), so nothing changes for players in this update.
+- **Who:** JVT-resident players, organizers and admins. Non-JVT players have no marketplace. Test players see and make test
+  listings only. Every organizer moderates unless an admin switches them off; nobody moderates their own listing.
+- **Listings:** every new listing starts **Pending approval** and is invisible to other players until an organizer approves it.
+  Organizers approve, reject (reason required), request changes, suspend, reinstate, remove, feature, mark Lost & Found
+  urgent, extend and resolve. An edit to a published listing keeps the approved version live; price, location and contact
+  number change at once, everything players read (and new pictures) waits for approval.
+- **Lost & Found:** date and place, optional private details (only the finder and organizers ever get them), optional return
+  through an organizer (the contact button then goes to the organizer number an admin sets). Owners mark Recovered / Returned.
+- **Pictures:** at most 4 per listing (server and database), JPG / PNG / WebP checked from the file's bytes, under 2 MB, in the
+  new **private** bucket `marketplace`; players get links that expire after one hour.
+- **WhatsApp contact:** `market/contact` returns the `wa.me` link with the prepared message for the kind. Phone numbers are never
+  in lists or details. Contacts and views are counted for the owner.
+- **Search:** text, kind, category, location, condition, price range, availability, Lost / Found / Resolved, date posted, four
+  sort orders and pages of 24, all on the server and combined.
+- **Reports, expiry, limits:** players report listings (one open report per listing each); listings expire after 30 days (Lost &
+  Found 60), with a warning 3 days before; renew goes back to approval. 5 new listings a day, 15 open, 10 reports a day,
+  30 contacts an hour (admin settings). Community guidelines must be accepted before the first post (and again when changed).
+- **Notifications:** in-app alerts of the new kind `MARKET` for owners and organizers; WhatsApp (new event `market_update`,
+  under the existing switches) for approved, rejected, changes requested and expiring soon.
+- **Audit:** every status change and moderation action is in `market_moderation` (append-only).
+- Routes, setup and the schedule: `docs/MARKETPLACE.md`. Database: `supabase/55_marketplace.sql` (new tables only).
+- Deploy: run `supabase/55_marketplace.sql`, then `supabase functions deploy api`, then upload the site. If WhatsApp's
+  `whatsapp-tick` schedule exists it also runs the marketplace check; otherwise add the `market-tick` schedule in
+  `docs/MARKETPLACE.md`.
+
 ## Update 26cc — Hide rounds from a revised document; why a match takes no result
 
 - A document applied to an **existing** event (revised document) that says rounds are hidden from players now lists

@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -1998,7 +1998,7 @@ console.log('store.js in Supabase mode');
       assert.match((await wa({ action: 'whatsapp/tick', secret: 'wrong' })).error, /sign in/i);
       const st = await wa({ action: 'whatsapp/status', token: adminTok });
       assert.equal(st.ok, true, st.error); assert.equal(st.provider, 'mock'); assert.equal(st.connection.connected, true); assert.equal(st.settings.enabled, false);
-      assert.equal(st.events.length, 9);      // v26bz: + event_update
+      assert.equal(st.events.length, 10);      // v26bz: + event_update; 26cd: + market_update
       assert.match((await call({ action: 'whatsapp/status', token: adminTok })).error, /not set up/, 'a server without the service says so');
       const mk = await wa({ action: 'act', token: adminTok, name: 'createTournament', args: { type: 'GROUP_STAGE', name: 'WA Cup', category: 'MIX', level: 'OPEN', date: '2027-03-01', location: 'JVT', capacity: 8, fees: 0, isActive: true, enrollmentType: 'TEAM' } });
       assert.equal(mk.ok, true, mk.error); wtid = mk.result.tournamentId;
@@ -3003,6 +3003,329 @@ console.log('store.js in Supabase mode');
         assert.equal((await rows(`select relrowsecurity r from pg_class where relname = $1`, [t]))[0].r, true, t);
         assert.equal((await rows(`select count(*)::int c from information_schema.role_table_grants where table_name = $1 and grantee in ('anon', 'authenticated')`, [t]))[0].c, 0, t);
       }
+    });
+  }
+  // ---------------------------------------------------------------- 26cd: Padel Community Marketplace (supabase/functions/api/market)
+  {
+    const mkMock = makeMockProvider({});
+    const mkNotify = makeNotificationService({ db, provider: mkMock, sendGapMs: 0, appUrl: 'https://jvt.test' });
+    const signed = [];
+    const mkStorage = { put: storage.put, remove: storage.remove, async signedUrls(paths, bucket, secs) { signed.push({ paths, bucket, secs }); return new Map(paths.map((p) => [p, `https://signed.test/${bucket}/${p}?ttl=${secs}`])); } };
+    const apiMk = makeApi({ db, auth, storage: mkStorage, mailer, engine: E, notify: mkNotify, cronSecret: 'mk-cron-secret' });
+    const mk = (body) => apiMk.handle(body);
+    let seq = 0;
+    async function mkUser(username, { role = 'player', resident = true, test = false, phone } = {}) {
+      const ph = phone || '+97150' + String(7000000 + (++seq)).padStart(7, '0');
+      const r = await apiMk.handle({ action: 'register', fields: { username, password: 'abcd12', confirmPassword: 'abcd12', firstName: username[0].toUpperCase() + username.slice(1), lastName: 'Market', gender: 'MALE', level: 'C', phone: ph, address: 'Dubai', preferredSide: 'LEFT' } });
+      assert.equal(r.ok, true, r.error);
+      await db0.query(`update players set is_approved = true, approval_status = 'APPROVED', role = $2, is_jvt_resident = $3, is_test_player = $4, phone = $5 where username = $1`, [username, role, resident, test, ph]);
+      const lg = await apiMk.handle({ action: 'login', username, password: 'abcd12' }); assert.equal(lg.ok, true, lg.error);
+      return { token: lg.token, id: lg.userId, phone: ph };
+    }
+    const png = (w = 32, h = 16, extra = 64) => { const b = Buffer.alloc(24 + extra); Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]).copy(b); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return 'data:image/png;base64,' + b.toString('base64'); };
+    const jpg = () => { const b = Buffer.alloc(80); Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x20]).copy(b); return 'data:image/jpeg;base64,' + b.toString('base64'); };
+    const exe = 'data:image/png;base64,' + Buffer.concat([Buffer.from('MZ'), Buffer.alloc(100)]).toString('base64');
+    const sale = (o) => Object.assign({ kind: 'SALE', title: 'Wilson Bela Pro V2', description: 'Excellent condition, used for one season.', categoryId: 'rackets', price: 350, condition: 'LIKE_NEW', locationId: 'clubhouse' }, o || {});
+    let seller, buyer, other, nonJvt, tester, mod1, mod2, boss, saleId, freeId, lostId, foundId, wantedId;
+    const accept = async (u) => assert.equal((await mk({ action: 'market/guidelines/accept', token: u.token })).ok, true);
+    const approve = async (id, by = mod1) => { const r = await mk({ action: 'market/admin/moderate', token: by.token, id, op: 'approve' }); assert.equal(r.ok, true, r.error); return r.listing; };
+    const listIds = async (u, f) => (await mk(Object.assign({ action: 'market/list', token: u.token }, f || {}))).items.map((x) => x.id);
+
+    await test('26cd market: members only; non-JVT players, signed-out callers and unknown routes are refused; meta for members', async () => {
+      seller = await mkUser('mkseller'); buyer = await mkUser('mkbuyer'); other = await mkUser('mkother');
+      nonJvt = await mkUser('mkvisitor', { resident: false }); tester = await mkUser('mktester', { test: true });
+      mod1 = await mkUser('mkorg1', { role: 'organizer' }); mod2 = await mkUser('mkorg2', { role: 'organizer' }); boss = await mkUser('mkadmin', { role: 'admin' });
+      assert.equal((await mk({ action: 'market/meta' })).auth, true);
+      const nj = await mk({ action: 'market/list', token: nonJvt.token }); assert.equal(nj.ok, false); assert.equal(nj.forbidden, true);
+      assert.match((await mk({ action: 'market/nope', token: buyer.token })).error, /Unknown action/);
+      const m = await mk({ action: 'market/meta', token: seller.token }); assert.equal(m.ok, true, m.error);
+      assert.deepEqual(m.kinds.map((k) => k.key), ['SALE', 'FREE', 'WANTED', 'LOST', 'FOUND']);
+      assert.ok(m.categories.some((c) => c.id === 'rackets') && m.locations.some((c) => c.id === 'clubhouse'));
+      assert.equal(m.can.post, true); assert.equal(m.can.moderate, false); assert.equal(m.guidelinesAccepted, false); assert.match(m.guidelines, /organizer/);
+      assert.equal((await mk({ action: 'market/meta', token: mod1.token })).can.moderate, true);
+      for (const a of ['market/admin/dashboard', 'market/admin/moderate', 'market/admin/reports', 'market/admin/get']) assert.equal((await mk({ action: a, token: seller.token, id: 'x' })).forbidden, true, a);
+      assert.equal((await mk({ action: 'market/admin/settings', token: mod1.token })).forbidden, true, 'settings: admin only');
+    });
+
+    await test('26cd market: the guidelines come first; each kind validates its own fields (spec 1-5)', async () => {
+      const g = await mk({ action: 'market/create', token: seller.token, fields: sale() }); assert.equal(g.ok, false); assert.equal(g.needGuidelines, true);
+      for (const u of [seller, buyer, other, tester, mod1, mod2, boss]) await accept(u);
+      const bad = await mk({ action: 'market/create', token: seller.token, fields: { kind: 'SALE', title: 'ab', description: '' } });
+      assert.equal(bad.ok, false); assert.deepEqual(bad.errors.map((e) => e.field).sort(), ['categoryId', 'description', 'price', 'title']);
+      assert.match((await mk({ action: 'market/create', token: seller.token, fields: sale({ price: 100001 }) })).error, /between 0 and 100,000/);
+      assert.match((await mk({ action: 'market/create', token: seller.token, fields: sale({ categoryId: 'cars' }) })).error, /category from the list/);
+      assert.match((await mk({ action: 'market/create', token: seller.token, fields: sale({ contactMode: 'OTHER', contactPhone: '12' }) })).error, /country code/);
+      const s = await mk({ action: 'market/create', token: seller.token, key: 'form-1', fields: sale(), images: [png(), jpg()] }); assert.equal(s.ok, true, s.error);
+      saleId = s.listing.id; assert.equal(s.listing.status, 'PENDING'); assert.equal(s.listing.price, 350); assert.equal(s.listing.images.length, 2, 'both pictures');
+      assert.deepEqual(s.imageErrors, []);
+      const again = await mk({ action: 'market/create', token: seller.token, key: 'form-1', fields: sale() }); assert.equal(again.duplicate, true); assert.equal(again.listing.id, saleId, 'a double click makes one listing');
+      const f = await mk({ action: 'market/create', token: seller.token, fields: { kind: 'FREE', title: 'Free Padel Bag', description: 'Good condition', categoryId: 'bags', price: 75, condition: 'GOOD' } });
+      assert.equal(f.ok, true, f.error); freeId = f.listing.id; assert.equal(f.listing.price, 0, 'free is always 0');
+      const w = await mk({ action: 'market/create', token: other.token, fields: { kind: 'WANTED', title: 'Looking for an Adidas Metalbone', description: 'Second-hand is fine', categoryId: 'rackets', condition: 'USED' } });
+      assert.equal(w.ok, true, w.error); wantedId = w.listing.id; assert.equal(w.listing.price, null, 'no budget given');
+      assert.match((await mk({ action: 'market/create', token: other.token, fields: { kind: 'LOST', title: 'Lost: black racket', description: 'x', eventDate: '2099-01-01' } })).error, /cannot be in the future/);
+      const today = new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 10);
+      const lo = await mk({ action: 'market/create', token: other.token, fields: { kind: 'LOST', title: 'Lost: Black Padel Racket', description: 'Last seen near Court 2', categoryId: 'rackets', eventDate: today, place: 'Court 2', extra: 'Has a red grip', price: 999, condition: 'NEW' } });
+      assert.equal(lo.ok, true, lo.error); lostId = lo.listing.id; assert.equal(lo.listing.price, null); assert.equal(lo.listing.condition, ''); assert.equal(lo.listing.lf.place, 'Court 2');
+      assert.match((await mk({ action: 'market/create', token: buyer.token, fields: { kind: 'FOUND', title: 'Found: Adidas bag', assisted: true } })).error, /not available yet/);
+      const fo = await mk({ action: 'market/create', token: buyer.token, fields: { kind: 'FOUND', title: 'Found: Black Adidas Padel Bag', description: 'Near Court 1', eventDate: today, place: 'Court 1', privateDetails: 'Inside: car key with a blue tag and an Emirates ID card' } });
+      assert.equal(fo.ok, true, fo.error); foundId = fo.listing.id; assert.match(fo.listing.privateDetails, /Emirates ID/, 'the finder sees what they wrote');
+      const al = await rows(`select audience, "userId", kind, title from alerts where id like $1 order by at`, ['mka_' + saleId + '_%']);
+      assert.ok(al.some((a) => a.audience === 'PLAYER' && a.userId === seller.id && a.title === 'Listing submitted'));
+      assert.ok(al.some((a) => a.audience === 'ADMIN' && /new listing/.test(a.title)), 'organizers hear about it');
+      assert.ok((await rows(`select title from alerts where id like $1`, ['mka_' + lostId + '_%'])).some((a) => /Lost & Found/.test(a.title)));
+      assert.ok(files.some((x) => x.bucket === 'marketplace' && x.p.indexOf(saleId + '/') === 0), 'pictures in the private bucket');
+    });
+
+    await test('26cd market: four pictures at most (route and database), real picture types only, one main picture (spec 6)', async () => {
+      assert.equal((await mk({ action: 'market/image/add', token: seller.token, id: saleId, data: png() })).ok, true);
+      const r4 = await mk({ action: 'market/image/add', token: seller.token, id: saleId, data: jpg() }); assert.equal(r4.ok, true, r4.error);
+      assert.match((await mk({ action: 'market/image/add', token: seller.token, id: saleId, data: png() })).error, /at most 4 pictures/);
+      await assert.rejects(db0.query(`insert into market_images (id, listing_id, path, mime, bytes) values ('mi_x', $1, 'x/y.png', 'image/png', 10)`, [saleId]), /at most 4 pictures/);
+      assert.match((await mk({ action: 'market/image/add', token: seller.token, id: freeId, data: exe })).error, /not a JPG, PNG or WebP/);
+      assert.match((await mk({ action: 'market/image/add', token: seller.token, id: freeId, data: 'data:image/png;base64,' + Buffer.alloc(2200000, 1).toString('base64') })).error, /too large/);
+      assert.match((await mk({ action: 'market/image/add', token: seller.token, id: freeId, data: png(9000, 10) })).error, /too big in pixels/);
+      const imgs = await rows(`select id, is_primary, state from market_images where listing_id = $1 order by sort`, [saleId]);
+      assert.equal(imgs.length, 4); assert.equal(imgs.filter((i) => i.is_primary).length, 1); assert.ok(imgs[0].is_primary);
+      const p = await mk({ action: 'market/image/primary', token: seller.token, id: saleId, imageId: imgs[2].id }); assert.equal(p.ok, true, p.error);
+      assert.equal(p.listing.images.find((i) => i.primary).id, imgs[2].id);
+      const rm = await mk({ action: 'market/image/remove', token: seller.token, id: saleId, imageId: imgs[3].id }); assert.equal(rm.ok, true, rm.error);
+      assert.equal(rm.listing.images.length, 3, 'not public yet: removed at once');
+    });
+
+    await test('26cd market: pending listings are invisible to other players; owners and organizers see them (spec 7)', async () => {
+      assert.deepEqual((await listIds(buyer)).filter((id) => [saleId, freeId].includes(id)), []);
+      assert.equal((await mk({ action: 'market/get', token: buyer.token, id: saleId })).notFound, true);
+      assert.equal((await mk({ action: 'market/contact', token: buyer.token, id: saleId })).notFound, true);
+      assert.equal((await mk({ action: 'market/report', token: buyer.token, id: saleId, reason: 'SPAM' })).notFound, true);
+      const own = await mk({ action: 'market/get', token: seller.token, id: saleId }); assert.equal(own.ok, true); assert.equal(own.listing.status, 'PENDING'); assert.ok(own.listing.actions.includes('edit'));
+      const m = await mk({ action: 'market/get', token: mod1.token, id: saleId }); assert.equal(m.ok, true); assert.ok(m.listing.modActions.includes('approve'));
+    });
+
+    await test('26cd market: organizers approve, reject (reason required) and request changes; nobody approves their own listing (spec 8, 9)', async () => {
+      const own = await mk({ action: 'market/create', token: mod1.token, fields: sale({ title: 'Organizer racket bag' }) }); assert.equal(own.ok, true, own.error);
+      assert.match((await mk({ action: 'market/admin/moderate', token: mod1.token, id: own.listing.id, op: 'approve' })).error, /your own listing/);
+      await assert.rejects(db0.query(`update market_listings set status = 'PUBLISHED', approved_at = now(), approved_by = player_id where id = $1`, [own.listing.id]), /nobody approves their own/);
+      await assert.rejects(db0.query(`update market_listings set status = 'COMPLETED' where id = $1`, [own.listing.id]), /cannot go from PENDING to COMPLETED/);
+      await approve(own.listing.id, mod2);
+      const l = await approve(saleId); assert.equal(l.status, 'PUBLISHED'); assert.ok(l.expiresAt);
+      const days = (Date.parse(l.expiresAt) - Date.now()) / 86400000; assert.ok(days > 29.9 && days < 30.1, '30 days');
+      assert.ok((await listIds(buyer)).includes(saleId));
+      assert.match((await mk({ action: 'market/admin/moderate', token: mod1.token, id: saleId, op: 'approve' })).error, /cannot be done/, 'twice is refused');
+      assert.match((await mk({ action: 'market/admin/moderate', token: mod1.token, id: freeId, op: 'reject' })).error, /reason/);
+      const rj = await mk({ action: 'market/admin/moderate', token: mod1.token, id: freeId, op: 'reject', reason: 'Please add a real picture of the bag.' }); assert.equal(rj.ok, true, rj.error);
+      const mine = await mk({ action: 'market/mine', token: seller.token });
+      const it = mine.items.find((x) => x.id === freeId); assert.equal(it.status, 'REJECTED'); assert.equal(it.reason, 'Please add a real picture of the bag.'); assert.ok(it.actions.includes('resubmit'));
+      assert.ok((await rows(`select body from alerts where "userId" = $1 and title = 'Listing not approved'`, [seller.id]))[0].body.includes('real picture'));
+      const st = await mk({ action: 'market/status', token: seller.token, id: freeId, op: 'resubmit' }); assert.equal(st.ok, true, st.error); assert.equal(st.listing.status, 'PENDING');
+      const ch = await mk({ action: 'market/admin/moderate', token: mod1.token, id: freeId, op: 'changes', reason: 'Say where to collect it.' }); assert.equal(ch.listing.status, 'CHANGES');
+      const ed = await mk({ action: 'market/update', token: seller.token, id: freeId, fields: { locationId: 'parking', description: 'Collect at the parking' } }); assert.equal(ed.ok, true, ed.error);
+      assert.equal((await mk({ action: 'market/status', token: seller.token, id: freeId, op: 'resubmit' })).listing.status, 'PENDING');
+      for (const id of [freeId, wantedId, lostId, foundId]) await approve(id);
+      const hist = await mk({ action: 'market/admin/get', token: mod1.token, id: freeId });
+      assert.deepEqual(hist.history.map((h) => h.action).reverse().slice(0, 7), ['CREATE', 'REJECT', 'RESUBMIT', 'REQUEST_CHANGES', 'EDIT', 'RESUBMIT', 'APPROVE']);
+      await assert.rejects(db0.query(`update market_moderation set reason = 'x'`), /cannot be changed/);
+      await assert.rejects(db0.query(`delete from market_moderation`), /cannot be changed/);
+    });
+
+    await test('26cd market: players manage only their own listings (spec 10, 11)', async () => {
+      for (const [action, extra] of [['market/update', { fields: { title: 'Hacked' } }], ['market/status', { op: 'pause' }], ['market/status', { op: 'delete' }], ['market/image/add', { data: png() }], ['market/image/primary', { imageId: 'x' }]]) {
+        const r = await mk(Object.assign({ action, token: buyer.token, id: saleId }, extra)); assert.equal(r.ok, false, action); assert.equal(r.notFound, true, action);
+      }
+      const img = (await rows(`select id from market_images where listing_id = $1 limit 1`, [saleId]))[0].id;
+      assert.equal((await mk({ action: 'market/image/remove', token: buyer.token, id: saleId, imageId: img })).notFound, true);
+      assert.equal((await mk({ action: 'market/admin/moderate', token: buyer.token, id: saleId, op: 'suspend', reason: 'mine now' })).forbidden, true);
+      assert.equal((await rows(`select title, status from market_listings where id = $1`, [saleId]))[0].title, 'Wilson Bela Pro V2');
+      const p = await mk({ action: 'market/status', token: seller.token, id: saleId, op: 'pause' }); assert.equal(p.listing.status, 'PAUSED');
+      assert.equal((await listIds(buyer)).includes(saleId), false, 'paused: hidden');
+      assert.equal((await mk({ action: 'market/status', token: seller.token, id: saleId, op: 'reactivate' })).listing.status, 'PUBLISHED');
+      assert.match((await mk({ action: 'market/status', token: seller.token, id: saleId, op: 'renew' })).error, /cannot be done/);
+    });
+
+    await test('26cd market: editing a published listing waits for approval; price applies at once; new pictures wait too (spec 12)', async () => {
+      const cur = (await mk({ action: 'market/get', token: seller.token, id: saleId })).listing;
+      const ed = await mk({ action: 'market/update', token: seller.token, id: saleId, version: cur.version, fields: { title: 'Wilson Bela Pro V2 2025 edition', price: 320 } });
+      assert.equal(ed.ok, true, ed.error); assert.equal(ed.needsApproval, true);
+      const seen = (await mk({ action: 'market/get', token: buyer.token, id: saleId })).listing;
+      assert.equal(seen.title, 'Wilson Bela Pro V2', 'players still see the approved title'); assert.equal(seen.price, 320, 'price at once'); assert.equal(seen.revision, undefined);
+      assert.equal((await mk({ action: 'market/update', token: seller.token, id: saleId, version: cur.version, fields: { price: 1 } })).conflict, true, 'stale version');
+      const add = await mk({ action: 'market/image/add', token: seller.token, id: saleId, data: png(40, 40) }); assert.equal(add.needsApproval, true);
+      assert.equal((await mk({ action: 'market/get', token: buyer.token, id: saleId })).listing.images.length, 3, 'the new picture waits');
+      const own = (await mk({ action: 'market/get', token: seller.token, id: saleId })).listing; assert.equal(own.images.length, 4); assert.ok(own.revision.payload.title);
+      const dash = await mk({ action: 'market/admin/dashboard', token: mod1.token, filter: 'PENDING' }); assert.ok(dash.rows.some((r) => r.id === saleId && r.editWaiting));
+      const ap = await mk({ action: 'market/admin/moderate', token: mod1.token, id: saleId, op: 'revisionApprove' }); assert.equal(ap.ok, true, ap.error);
+      const after = (await mk({ action: 'market/get', token: buyer.token, id: saleId })).listing;
+      assert.equal(after.title, 'Wilson Bela Pro V2 2025 edition'); assert.equal(after.images.length, 4); assert.equal(after.status, 'PUBLISHED');
+      await mk({ action: 'market/update', token: seller.token, id: saleId, fields: { description: 'Spam spam spam' } });
+      const rr = await mk({ action: 'market/admin/moderate', token: mod1.token, id: saleId, op: 'revisionReject', reason: 'Keep the description about the racket.' }); assert.equal(rr.ok, true, rr.error);
+      assert.equal((await mk({ action: 'market/get', token: buyer.token, id: saleId })).listing.description, 'Excellent condition, used for one season.');
+      await mk({ action: 'market/update', token: seller.token, id: saleId, fields: { title: 'Temporary title' } });
+      await mk({ action: 'market/update', token: seller.token, id: saleId, fields: { title: 'Wilson Bela Pro V2 2025 edition' } });
+      assert.equal((await rows(`select count(*)::int c from market_revisions where listing_id = $1 and status = 'PENDING'`, [saleId]))[0].c, 0, 'an edit back to the live text drops the waiting edit');
+    });
+
+    await test('26cd market: Contact via WhatsApp builds a wa.me link with the prepared message; the number is never in lists (spec 13)', async () => {
+      const c = await mk({ action: 'market/contact', token: buyer.token, id: saleId }); assert.equal(c.ok, true, c.error);
+      const digits = seller.phone.replace(/\D/g, '');
+      assert.equal(c.url, 'https://wa.me/' + digits + '?text=' + encodeURIComponent("Hi! I saw your advertisement 'Wilson Bela Pro V2 2025 edition' on our Padel Community Marketplace. Is it still available?"));
+      assert.match((await mk({ action: 'market/contact', token: seller.token, id: saleId })).error, /your own listing/);
+      assert.match((await mk({ action: 'market/contact', token: buyer.token, id: freeId })).message, /free item 'Free Padel Bag'/);
+      assert.match((await mk({ action: 'market/contact', token: buyer.token, id: wantedId })).message, /your request/);
+      assert.match((await mk({ action: 'market/contact', token: buyer.token, id: lostId })).message, /lost item announcement/);
+      assert.match((await mk({ action: 'market/contact', token: other.token, id: foundId })).message, /might be mine/);
+      const list = JSON.stringify(await mk({ action: 'market/list', token: buyer.token })), one = JSON.stringify(await mk({ action: 'market/get', token: buyer.token, id: saleId }));
+      assert.equal(list.includes(digits.slice(-7)), false, 'no phone in the list'); assert.equal(one.includes(digits.slice(-7)), false, 'no phone in the details');
+      await mk({ action: 'market/update', token: seller.token, id: freeId, fields: { contactMode: 'OTHER', contactPhone: '00 44 7700 900123' } });
+      assert.match((await mk({ action: 'market/contact', token: buyer.token, id: freeId })).url, /^https:\/\/wa\.me\/447700900123\?text=/);
+      assert.equal((await rows(`select contacts from market_listings where id = $1`, [saleId]))[0].contacts, 1);
+      assert.equal((await mk({ action: 'market/get', token: seller.token, id: saleId })).listing.contacts, 1, 'the owner sees the count');
+    });
+
+    await test('26cd market: search, filters, sorting and pages work together; test players see test listings only (spec 14)', async () => {
+      const mkSale = async (title, price, cat, cond, u = seller) => { const r = await mk({ action: 'market/create', token: u.token, fields: sale({ title, price, categoryId: cat, condition: cond }) }); assert.equal(r.ok, true, r.error); await approve(r.listing.id); return r.listing.id; };
+      const a = await mkSale('Head Delta Motion shoes', 120, 'shoes', 'GOOD', other), b = await mkSale('Bullpadel Vertex shoes size 43', 260, 'shoes', 'NEW', other), c = await mkSale('Babolat padel balls x3', 30, 'balls', 'NEW', other);
+      const ids = async (f) => listIds(buyer, f);
+      assert.deepEqual(await ids({ category: 'shoes', sort: 'PRICE_ASC' }), [a, b]);
+      assert.deepEqual(await ids({ category: 'shoes', sort: 'PRICE_DESC' }), [b, a]);
+      assert.deepEqual(await ids({ category: 'shoes', condition: ['NEW'] }), [b]);
+      assert.deepEqual(await ids({ kind: 'SALE', min: 100, max: 300, q: 'shoes' }), [b, a]);
+      assert.deepEqual(await ids({ q: 'VERTEX 43' }), [b], 'every word must match, any case');
+      assert.deepEqual(await ids({ q: '100%' }), [], 'wildcards are text');
+      assert.deepEqual(await ids({ q: 'court 2' }), [lostId], 'the place lost is searched');
+      assert.deepEqual(await ids({ kind: 'LF', sort: 'OLDEST' }), [lostId, foundId]);
+      assert.deepEqual(await ids({ lf: 'FOUND' }), [foundId]);
+      const p1 = await mk({ action: 'market/list', token: buyer.token, kind: 'SALE', limit: 2, sort: 'PRICE_ASC' }), p2 = await mk({ action: 'market/list', token: buyer.token, kind: 'SALE', limit: 2, offset: 2, sort: 'PRICE_ASC' });
+      assert.equal(p1.items.length, 2); assert.ok(p1.total >= 4); assert.equal(p1.items[0].id, c);
+      assert.equal(p2.items.some((x) => p1.items.some((y) => y.id === x.id)), false, 'pages do not overlap');
+      assert.ok(p1.counts.SALE >= 4 && p1.counts.LOST === 1 && p1.counts.FOUND === 1);
+      assert.match(p1.items[0].images.length ? p1.items[0].images[0].url : 'https://signed.test/marketplace/', /^https:\/\/signed\.test\/marketplace\//);
+      const card = (await mk({ action: 'market/list', token: buyer.token, q: 'bela' })).items[0];
+      assert.equal(card.images.length, 1); assert.match(card.images[0].url, /ttl=3600/); assert.equal(card.playerName, 'Mkseller Market'); assert.equal(card.categoryName, 'Rackets'); assert.equal(card.locationName, 'Clubhouse');
+      const t = await mk({ action: 'market/create', token: tester.token, fields: sale({ title: 'Test racket only for testers' }) }); await approve(t.listing.id);
+      assert.deepEqual(await listIds(tester), [t.listing.id], 'a test player sees test listings only');
+      assert.equal((await ids()).includes(t.listing.id), false, 'real players never see test listings');
+      assert.equal((await mk({ action: 'market/get', token: buyer.token, id: t.listing.id })).notFound, true);
+      const sim = await mk({ action: 'market/duplicates', token: other.token, title: 'Wilson Bela Pro V2 2025' }); assert.ok(sim.similar.some((x) => x.id === saleId), 'duplicate warning');
+    });
+
+    await test('26cd market: a found item\'s private details reach only the finder and organizers (spec 15)', async () => {
+      const secret = 'Emirates ID';
+      for (const body of [{ action: 'market/list', token: other.token }, { action: 'market/list', token: other.token, kind: 'FOUND' }, { action: 'market/get', token: other.token, id: foundId }, { action: 'market/mine', token: other.token }]) {
+        assert.equal(JSON.stringify(await mk(body)).includes(secret), false, body.action);
+      }
+      assert.match((await mk({ action: 'market/get', token: buyer.token, id: foundId })).listing.privateDetails, /Emirates ID/);
+      assert.match((await mk({ action: 'market/get', token: mod1.token, id: foundId })).listing.privateDetails, /Emirates ID/);
+      const ed = await mk({ action: 'market/update', token: buyer.token, id: foundId, fields: { privateDetails: 'Inside: one key' } }); assert.equal(ed.needsApproval, true);
+      assert.equal(JSON.stringify(await mk({ action: 'market/get', token: other.token, id: foundId })).includes('one key'), false, 'not even inside a waiting edit');
+      await mk({ action: 'market/admin/moderate', token: mod1.token, id: foundId, op: 'revisionApprove' });
+      assert.equal((await rows(`select details from market_private_details where listing_id = $1`, [foundId]))[0].details, 'Inside: one key');
+    });
+
+    await test('26cd market: assisted return sends the claimant to the organizer number', async () => {
+      assert.equal((await mk({ action: 'market/admin/settings', token: boss.token, patch: { assistedPhone: 'abc' } })).ok, false);
+      const s = await mk({ action: 'market/admin/settings', token: boss.token, patch: { assistedPhone: '+971 4 555 0000' } }); assert.equal(s.ok, true, s.error); assert.equal(s.settings.assistedPhone, '+97145550000');
+      const ed = await mk({ action: 'market/update', token: buyer.token, id: foundId, fields: { assisted: true } }); assert.equal(ed.ok, true, ed.error);
+      const c = await mk({ action: 'market/contact', token: other.token, id: foundId }); assert.equal(c.viaOrganizer, true); assert.match(c.url, /^https:\/\/wa\.me\/97145550000\?/);
+    });
+
+    await test('26cd market: owners mark lost items recovered and found items returned; nobody else can; organizers can resolve (spec 16, 17)', async () => {
+      assert.equal((await mk({ action: 'market/status', token: buyer.token, id: lostId, op: 'complete' })).notFound, true);
+      const r = await mk({ action: 'market/status', token: other.token, id: lostId, op: 'complete' }); assert.equal(r.ok, true, r.error);
+      assert.equal(r.listing.status, 'COMPLETED'); assert.equal(r.listing.outcome, 'RECOVERED'); assert.equal(r.listing.lf.resolution, 'RECOVERED'); assert.ok(r.listing.lf.resolvedAt);
+      assert.match((await mk({ action: 'market/admin/moderate', token: buyer.token, id: foundId, op: 'resolve' })).error, /Only organizers/);
+      const o = await mk({ action: 'market/admin/moderate', token: mod1.token, id: foundId, op: 'resolve' }); assert.equal(o.ok, true, o.error); assert.equal(o.listing.outcome, 'RETURNED');
+      assert.deepEqual((await listIds(buyer, { lf: 'RESOLVED', sort: 'OLDEST' })).sort(), [foundId, lostId].sort());
+      assert.equal((await listIds(buyer, { kind: 'LF' })).length, 0, 'resolved: out of the available list');
+      const mine = await mk({ action: 'market/mine', token: other.token }); assert.equal(mine.items.find((x) => x.id === lostId).tab, 'LF_RESOLVED');
+      const sold = await mk({ action: 'market/status', token: seller.token, id: freeId, op: 'complete' }); assert.equal(sold.listing.outcomeLabel, 'Given away');
+      assert.ok((await rows(`select title from alerts where "userId" = $1 and id like $2`, [seller.id, 'mka_' + freeId + '_%'])).some((a) => a.title === 'Marked given away'));
+    });
+
+    await test('26cd market: reports: one open report per player, never on your own listing; organizers uphold with a suspension (spec 18)', async () => {
+      assert.match((await mk({ action: 'market/report', token: seller.token, id: saleId, reason: 'SPAM' })).error, /your own listing/);
+      assert.match((await mk({ action: 'market/report', token: buyer.token, id: saleId, reason: 'NOPE' })).error, /reason/);
+      assert.match((await mk({ action: 'market/report', token: buyer.token, id: saleId, reason: 'OTHER' })).error, /what the concern/);
+      assert.equal((await mk({ action: 'market/report', token: buyer.token, id: saleId, reason: 'MISLEADING', details: 'Picture is not this racket' })).ok, true);
+      assert.match((await mk({ action: 'market/report', token: buyer.token, id: saleId, reason: 'SPAM' })).error, /already reported/);
+      assert.equal((await mk({ action: 'market/report', token: other.token, id: saleId, reason: 'SPAM' })).ok, true);
+      const q = await mk({ action: 'market/admin/reports', token: mod1.token }); const g = q.groups.find((x) => x.listingId === saleId); assert.equal(g.reports.length, 2);
+      assert.equal((await mk({ action: 'market/admin/dashboard', token: mod1.token, filter: 'REPORTED' })).rows.some((x) => x.id === saleId && x.openReports === 2), true);
+      assert.match((await mk({ action: 'market/admin/report', token: mod1.token, listingId: saleId, decision: 'UPHOLD', op: 'suspend' })).error, /reason/);
+      const up = await mk({ action: 'market/admin/report', token: mod1.token, listingId: saleId, decision: 'UPHOLD', op: 'suspend', reason: 'Misleading pictures.', note: 'Checked' });
+      assert.equal(up.ok, true, up.error); assert.equal(up.reviewed, 2);
+      assert.equal((await mk({ action: 'market/get', token: buyer.token, id: saleId })).notFound, true, 'suspended: hidden');
+      assert.equal((await mk({ action: 'market/get', token: seller.token, id: saleId })).listing.reason, 'Misleading pictures.');
+      assert.equal((await rows(`select count(*)::int c from market_reports where listing_id = $1 and status = 'UPHELD'`, [saleId]))[0].c, 2);
+      assert.ok((await rows(`select title from alerts where id like $1`, ['mka_' + saleId + '_%'])).some((a) => a.title === 'Marketplace: listing reported'));
+      assert.equal((await mk({ action: 'market/admin/moderate', token: mod1.token, id: saleId, op: 'reinstate' })).listing.status, 'PUBLISHED');
+    });
+
+    await test('26cd market: expiry: a warning before, hidden after, renew goes back to approval; Lost & Found runs longer (spec 19)', async () => {
+      await mk({ action: 'whatsapp/settings', token: boss.token, enabled: true });
+      await db0.query(`update market_listings set expires_at = now() + interval '2 days', expiry_warned_at = null where id = $1`, [saleId]);
+      assert.match((await mk({ action: 'market/tick', secret: 'wrong' })).error, /sign in/i);
+      const t1 = await mk({ action: 'market/tick', secret: 'mk-cron-secret' }); assert.equal(t1.ok, true, t1.error); assert.ok(t1.warned >= 1);
+      assert.ok((await rows(`select expiry_warned_at from market_listings where id = $1`, [saleId]))[0].expiry_warned_at);
+      const wa = await rows(`select status, player_id from notification_queue where event = 'market_update' and dedupe_key like $1`, ['mk:expiring:' + saleId + ':%']);
+      assert.equal(wa.length, 1); assert.equal(wa[0].player_id, seller.id); assert.ok(mkMock.sent.some((m) => /expires on/.test(m.body)));
+      assert.equal((await mk({ action: 'market/tick', secret: 'mk-cron-secret' })).warned, 0, 'warned once');
+      await db0.query(`update market_listings set expires_at = now() - interval '1 minute' where id = $1`, [saleId]);
+      assert.equal((await listIds(buyer)).includes(saleId), false, 'past its date: hidden even before the tick');
+      const own = await mk({ action: 'market/get', token: seller.token, id: saleId }); assert.equal(own.listing.status, 'EXPIRED'); assert.ok(own.listing.actions.includes('renew'));
+      assert.equal((await rows(`select status from market_listings where id = $1`, [saleId]))[0].status, 'EXPIRED', 'expired on read');
+      const rn = await mk({ action: 'market/status', token: seller.token, id: saleId, op: 'renew' }); assert.equal(rn.listing.status, 'PENDING');
+      const a2 = await approve(saleId); assert.ok(Date.parse(a2.expiresAt) > Date.now() + 29 * 86400000);
+      const lo = await mk({ action: 'market/create', token: mod2.token, fields: { kind: 'LOST', title: 'Lost: white cap', description: 'Left on court 3' } }); assert.equal(lo.ok, true, lo.error); const l2 = await approve(lo.listing.id);
+      const d = (Date.parse(l2.expiresAt) - Date.now()) / 86400000; assert.ok(d > 59.9 && d < 60.1, 'Lost & Found: 60 days');
+      const ex = await mk({ action: 'market/admin/moderate', token: mod1.token, id: lo.listing.id, op: 'extend', days: 14 }); assert.ok(Date.parse(ex.listing.expiresAt) > Date.parse(l2.expiresAt) + 13 * 86400000);
+      const appr = await rows(`select count(*)::int c from notification_queue where event = 'market_update' and dedupe_key like 'mk:approved:%'`);
+      assert.ok(appr[0].c >= 1, 'approval messages go by WhatsApp');
+      const wt = await mk({ action: 'whatsapp/tick', secret: 'mk-cron-secret' }); assert.equal(wt.ok, true, wt.error); assert.ok(wt.marketplace && wt.marketplace.expired === 0);
+    });
+
+    await test('26cd market: admin lists, settings, moderation and posting switches; limits; dashboard numbers', async () => {
+      assert.equal((await mk({ action: 'market/admin/categories', token: mod1.token, op: 'create', name: 'Grips' })).forbidden, true);
+      const c = await mk({ action: 'market/admin/categories', token: boss.token, op: 'create', name: 'Grips', icon: 'grip' }); assert.equal(c.ok, true, c.error); assert.ok(c.items.some((x) => x.id === 'grips'));
+      assert.match((await mk({ action: 'market/admin/categories', token: boss.token, op: 'create', name: 'grips' })).error, /already/);
+      await mk({ action: 'market/admin/categories', token: boss.token, op: 'update', id: 'grips', active: false });
+      assert.equal((await mk({ action: 'market/meta', token: buyer.token })).categories.some((x) => x.id === 'grips'), false, 'inactive: not offered');
+      assert.match((await mk({ action: 'market/create', token: buyer.token, fields: sale({ categoryId: 'grips' }) })).error, /category from the list/);
+      const ids = (await mk({ action: 'market/admin/locations', token: boss.token })).items.map((x) => x.id);
+      assert.equal((await mk({ action: 'market/admin/locations', token: boss.token, op: 'reorder', ids: ids.slice().reverse() })).items[0].id, ids[ids.length - 1]);
+      assert.equal((await mk({ action: 'market/admin/settings', token: boss.token, patch: { expiryDays: 0 } })).ok, false);
+      const g = await mk({ action: 'market/admin/settings', token: boss.token, patch: { guidelines: 'Be kind. No spam. Honest pictures and prices only.' } }); assert.equal(g.settings.guidelinesVersion, 2);
+      assert.equal((await mk({ action: 'market/create', token: buyer.token, fields: sale() })).needGuidelines, true, 'new guidelines: accept again');
+      await accept(buyer);
+      const fresh = await mkUser('mkfresh'); await accept(fresh);
+      await mk({ action: 'market/admin/settings', token: boss.token, patch: { perDay: 1 } });
+      const n1 = await mk({ action: 'market/create', token: fresh.token, fields: sale({ title: 'Nox AT10 racket' }) }); assert.equal(n1.ok, true, n1.error);
+      assert.match((await mk({ action: 'market/create', token: fresh.token, fields: sale({ title: 'Siux racket' }) })).error, /1 listing a day/);
+      await mk({ action: 'market/admin/settings', token: boss.token, patch: { perDay: 5 } });
+      assert.equal((await mk({ action: 'market/admin/access', token: mod1.token, playerId: mod2.id, canModerate: false })).forbidden, true);
+      assert.equal((await mk({ action: 'market/admin/access', token: boss.token, playerId: mod2.id, canModerate: false })).ok, true);
+      assert.equal((await mk({ action: 'market/admin/dashboard', token: mod2.token })).forbidden, true, 'switched off: no moderation');
+      assert.equal((await mk({ action: 'market/admin/access', token: mod1.token, playerId: other.id, canPost: false })).cannotPost.some((p) => p.id === other.id), true);
+      assert.equal((await mk({ action: 'market/create', token: other.token, fields: sale({ title: 'Another racket' }) })).forbidden, true);
+      await mk({ action: 'market/admin/access', token: boss.token, playerId: other.id, canPost: true });
+      const d = await mk({ action: 'market/admin/dashboard', token: mod1.token }); assert.equal(d.ok, true, d.error);
+      for (const k of ['total', 'pending', 'published', 'sale', 'free', 'wanted', 'lost', 'found', 'resolved', 'reported']) assert.equal(typeof d.stats[k], 'number', k);
+      assert.ok(d.stats.resolved >= 2 && d.stats.pending >= 1 && d.stats.wanted === 1);
+      assert.ok(d.rows.every((r) => r.id && r.title && r.kind && r.playerName && r.submittedAt && r.status && r.priority));
+      const del = await mk({ action: 'market/status', token: fresh.token, id: n1.listing.id, op: 'delete' }); assert.equal(del.deleted, true);
+      assert.equal((await mk({ action: 'market/get', token: fresh.token, id: n1.listing.id })).notFound, true, 'deleted: gone for the owner');
+      assert.equal((await rows(`select status from market_listings where id = $1`, [n1.listing.id]))[0].status, 'REMOVED', 'kept for the audit');
+      const h = await mk({ action: 'market/health', token: boss.token }); assert.equal(h.ok, true, h.error); assert.equal(h.healthy, true, JSON.stringify(h.checks.filter((x) => !x.ok)));
+      for (const t of ['market_listings', 'market_private_details', 'market_images', 'market_moderation', 'market_reports']) {
+        assert.equal((await rows(`select relrowsecurity r from pg_class where relname = $1`, [t]))[0].r, true, t);
+        assert.equal((await rows(`select count(*)::int c from information_schema.role_table_grants where table_name = $1 and grantee in ('anon', 'authenticated')`, [t]))[0].c, 0, t);
+      }
+    });
+
+    await test('26cd market: a MARKET alert opens the listing for its owner and the management page for organizers', async () => {
+      const a = (await rows(`select * from alerts where kind = 'MARKET' and "userId" = $1 limit 1`, [seller.id]))[0];
+      const s = E.emptyState();
+      assert.match(E.alertLink(s, a, seller.id, false).href, /^#\/market\/l\/ml_/);
+      assert.match(E.alertLink(s, a, '', true).href, /^#\/coach\/market\/l\/ml_/);
     });
   }
   console.log(`\n${passed} tests passed in total`);
