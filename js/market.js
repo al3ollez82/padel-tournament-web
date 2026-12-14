@@ -381,7 +381,7 @@
     if (meta && meta.enabled === false && !(meta.can && meta.can.moderate)) return '';
     return '<a class="card mk-tile" href="' + BASE + '"><span class="mk-tile-ic">' + ico('bag', 26) + '</span><span class="grow"><b>Padel Community Marketplace</b><br><span class="muted small">Buy, sell, share, find and reunite' + (total ? ' · ' + total + ' listing' + (total === 1 ? '' : 's') + ' now' : '') + '</span></span><span class="go" aria-hidden="true">›</span></a>';
   };
-  UI.marketReset = function () { mk = fresh(); if (UI.mkPost) UI.mkPost.reset(); if (UI.mkLf) UI.mkLf.reset(); };
+  UI.marketReset = function () { mk = fresh(); if (UI.mkPost) UI.mkPost.reset(); if (UI.mkLf) UI.mkLf.reset(); if (UI.marketAdminReset) UI.marketAdminReset(); };
   /** v26cf: what js/marketpost.js (posting, editing, My Marketplace) shares with these pages. */
   UI.mkHost = {
     call: call, meta: loadMeta, one: loadOne, same: same, rerender: rerender, ico: ico, kindBadge: kindBadge, priceLine: priceLine, picture: picture, money: money, shortDay: shortDay,
