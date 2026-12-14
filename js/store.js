@@ -431,6 +431,18 @@
     return api(body);
   };
   /**
+   * v26ce: Padel Community Marketplace. JVT residents, organizers and admins (the server checks on every call).
+   *   store.market(action, args)   actions: see ROUTES in supabase/functions/api/market/service.js (sub-actions go in `op`)
+   */
+  store.marketAvailable = function () { return store.mode === 'supabase'; };
+  store.market = function (action, args) {
+    if (!store.session) return Promise.resolve({ ok: false, error: 'Please sign in again.' });
+    if (store.mode !== 'supabase') return Promise.resolve({ ok: false, error: 'The marketplace needs the Supabase server. It is not available in demo or Google Sheet mode.', unavailable: true });
+    var body = { action: String(action || ''), token: store.session.token };
+    Object.keys(args || {}).forEach(function (k) { if (k !== 'action' && k !== 'token') body[k] = args[k]; });
+    return api(body);
+  };
+  /**
    * v26bg: Social Media Manager (Instagram). Admins and organizers only; the "smm" edge function checks the role on every call
    * and answers 401 / 403 itself. Needs the Supabase server: in demo and Google Sheet mode the module is not offered.
    *   store.smm(action, args)   actions: see PERMISSIONS in supabase/functions/smm/core.js
