@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tournament overview · concept</title>
+<link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="ds.css"><link rel="stylesheet" href="shell.css"><link rel="stylesheet" href="pages.css">
+<style>
+  .round { display: flex; align-items: center; gap: var(--s3); padding: 10px var(--s5); background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: var(--t-sm); font-weight: var(--w-medium); color: var(--ink-2); }
+  .round span { color: var(--muted); font-weight: var(--w-regular); }
+  .fx { display: grid; grid-template-columns: 64px 76px minmax(0, 1fr) 84px minmax(0, 1fr) 120px; align-items: center; gap: var(--s4); padding: 12px var(--s5); border-bottom: 1px solid var(--line); font-size: var(--t-md); }
+  .fx:hover { background: var(--surface-2); }
+  .fx time { font-family: var(--mono); font-size: var(--t-sm); color: var(--ink-2); }
+  .fx .court-tag { font-size: var(--t-xs); color: var(--muted); }
+  .fx .t1 { text-align: right; }
+  .fx .lose { color: var(--muted); }
+  .fx .sc { justify-self: center; }
+  .fx .st { justify-self: end; display: flex; gap: var(--s2); align-items: center; }
+  .pos { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; font: var(--w-semibold) 12px/1 var(--mono); background: var(--surface-3); color: var(--ink-2); }
+  .pos.q { background: var(--navy); color: #fff; }
+  :root[data-mode="dark"] .pos.q { background: var(--ink); color: var(--midnight); }
+  .form-dots { display: inline-flex; gap: 3px; }
+  .form-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
+  .form-dots i.w { background: var(--success); }
+  .form-dots i.l { background: var(--danger); }
+  .legend { display: flex; gap: var(--s4); flex-wrap: wrap; font-size: var(--t-xs); color: var(--muted); padding: var(--s3) var(--s5); border-top: 1px solid var(--line); }
+  @media (max-width: 899px) {
+    .fx { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "meta st" "t1 sc" "t2 sc"; gap: 4px var(--s3); padding: var(--s3) var(--s4); }
+    .fx .when { grid-area: meta; display: flex; gap: var(--s2); align-items: center; }
+    .fx .t1 { grid-area: t1; text-align: left; } .fx .t2 { grid-area: t2; } .fx .sc { grid-area: sc; } .fx .st { grid-area: st; }
+    .fx .court-tag { display: none; }
+    .round { padding: 10px var(--s4); }
+  }
+</style>
+</head>
+<body data-page="tournaments" data-role="org" data-title="Spring Open" data-crumbs='["Tournaments","Spring Open"]'>
+<div id="page">
+  <header class="event-head">
+    <svg class="lines" viewBox="0 0 300 200" preserveAspectRatio="xMaxYMid slice" aria-hidden="true" fill="none" stroke="#5C6F94" stroke-width="1"><path d="M40 10h250v180H40z"/><path d="M40 100h250M165 40v120M40 40h250M40 160h250"/><circle cx="120" cy="140" r="6" fill="#B7F34A" stroke="none"/></svg>
+    <div class="badges"><span class="badge live">Knockout live</span><span class="badge">Mix Double</span><span class="badge">Group Stage</span><span class="badge">Main &amp; Plate draws</span></div>
+    <h1>Spring Open</h1>
+    <div class="event-facts">
+      <div><small>Date</small><b>Thu 17 Dec 2026</b></div>
+      <div><small>Venue</small><b>Westside Courts</b></div>
+      <div><small>Entries</small><b>16 of 16 pairs</b></div>
+      <div><small>Entry fee</small><b>AED 400</b></div>
+      <div><small>Who can register</small><b>Men and ladies (mixed pairs)</b></div>
+    </div>
+    <div class="progress-steps" aria-label="Stage"><div class="done">Registration</div><div class="done">Groups</div><div class="now">Knockout draws</div><div>Finished</div></div>
+    <div class="event-actions">
+      <a class="btn btn-secondary btn-sm" href="#">Player view</a>
+      <a class="btn btn-secondary btn-sm" href="#">Gallery</a>
+      <a class="btn btn-primary btn-sm" href="#">Edit</a>
+      <button class="btn btn-secondary btn-sm btn-icon" type="button" title="More actions: Delete tournament" aria-haspopup="menu"><svg class="ico sm" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg></button>
+    </div>
+  </header>
+
+  <nav class="tabs" style="margin-top:var(--s5)" aria-label="Tournament sections" id="tabs"></nav>
+  <div id="tab" style="margin-top:var(--s5)"></div>
+  <p class="xs muted" style="margin-top:var(--s6)">Sample data. Tabs, their order and every action are today's; Delete moves into the ⋯ menu beside Edit (same action, same confirmation).</p>
+</div>
+<script src="shell.js"></script>
+<script>
+{
+  const q = new URLSearchParams(location.search), cur = q.get('tab') || 'matches';
+  const tabs = [['pairs', 'Pairs', 16], ['groups', 'Groups'], ['matches', 'Matches'], ['standings', 'Standings'], ['overall', 'Overall Ranking'], ['draws', 'Draws'], ['stats', 'Statistics / Facts']];
+  const keep = (t) => '?' + ['mode', 'club'].filter((k) => q.get(k)).map((k) => k + '=' + q.get(k)).concat('tab=' + t).join('&');
+  document.getElementById('tabs').innerHTML = tabs.map(([k, l, n]) => `<a href="${keep(k)}"${k === cur ? ' aria-current="page"' : ''}>${l}${n ? ` <span class="count">${n}</span>` : ''}</a>`).join('');
+
+  const R = [
+    ['Semi-finals · Main Draw', 'Thursday 17 December', [
+      ['16:00', 'Court 1', 'Layla Nasser & Sam Ortiz', 'Hana Okafor & Ravi Shah', [3, 2], 'live'],
+      ['16:00', 'Court 2', 'Mia Laurent & Theo Brandt', 'Nora Ali & Lucas Moreau', null, 'next']]],
+    ['Quarter-finals · Main Draw', 'Thursday 17 December', [
+      ['14:30', 'Court 1', 'Layla Nasser & Sam Ortiz', 'Ines Duarte & Karl Holm', [6, 3], 'done'],
+      ['14:30', 'Court 2', 'Hana Okafor & Ravi Shah', 'Zoe Park & Adam Price', [4, 6], 'done2'],
+      ['14:30', 'Court 3', 'Mia Laurent & Theo Brandt', 'Elif Kaya & Dan Byrne', [6, 5], 'done'],
+      ['14:30', 'Court 4', 'Nora Ali & Lucas Moreau', 'Rosa Vidal & Ben Carter', [7, 5], 'done']]]];
+  const fx = ([time, court, a, b, s, st]) => {
+    const aw = s && s[0] > s[1], bw = s && s[1] > s[0];
+    const sc = s ? `<span class="score${st === 'live' ? ' live' : ''}"><b class="${st !== 'live' && aw ? 'win' : ''}">${s[0]}</b><b class="${st !== 'live' && bw ? 'win' : ''}">${s[1]}</b></span>` : '<span class="muted small">vs</span>';
+    const badge = st === 'live' ? '<span class="badge live">Live</span>' : st === 'next' ? '<span class="badge info dot">Up next</span>' : '<span class="badge success dot">Final</span>';
+    const act = st === 'live' ? '<a class="btn btn-secondary btn-sm" href="#">Score</a>' : st === 'next' ? '<a class="btn btn-ghost btn-sm" href="#">Edit</a>' : '';
+    return `<div class="fx"><div class="when"><time>${time}</time></div><div class="court-tag">${court}</div><div class="t1 ${bw ? 'lose' : ''}">${a}</div><div class="sc">${sc}</div><div class="t2 ${aw ? 'lose' : ''}">${b}</div><div class="st">${badge}${act}</div></div>`;
+  };
+  const matches = '<section class="card"><div class="toolbar"><div class="seg" role="group" aria-label="Show"><button aria-pressed="true">All</button><button>Live</button><button>To score</button><button>Finished</button></div><span class="grow"></span><select class="input" style="width:auto" aria-label="Court"><option>All courts</option></select></div>' +
+    R.map(([t, d, list]) => `<div class="round">${t} <span>· ${d}</span></div>` + list.map(fx).join('')).join('') + '</section>';
+
+  const G = [['Layla Nasser & Sam Ortiz', 3, 3, 0, 0, 9, '6.33', 19], ['Hana Okafor & Ravi Shah', 3, 2, 0, 1, 6, '5.67', 17], ['Ines Duarte & Karl Holm', 3, 1, 0, 2, 3, '4.33', 13], ['Rosa Vidal & Ben Carter', 3, 0, 0, 3, 0, '3.00', 9]];
+  const group = (name) => `<section class="card"><div class="card-head"><h2>${name}</h2><span class="badge success dot">Complete</span></div><div class="table-wrap"><table class="dtable"><thead><tr><th style="width:44px">#</th><th>Team</th><th class="num">P</th><th class="num">W</th><th class="num hide-sm">T</th><th class="num hide-sm">L</th><th class="num">Pts</th><th class="num hide-sm">Games / match</th><th class="num">Games won</th></tr></thead><tbody>` +
+    G.map((r, i) => `<tr class="${i === 1 ? 'cut' : ''}"><td><span class="pos ${i < 2 ? 'q' : ''}">${i + 1}</span></td><td>${r[0]}${i < 2 ? ' <span class="badge info hide-sm">Main Draw</span>' : ' <span class="badge hide-sm">Plate Draw</span>'}</td><td class="num">${r[1]}</td><td class="num">${r[2]}</td><td class="num hide-sm">${r[3]}</td><td class="num hide-sm">${r[4]}</td><td class="num"><b>${r[5]}</b></td><td class="num hide-sm">${r[6]}</td><td class="num">${r[7]}</td></tr>`).join('') +
+    '</tbody></table></div><div class="legend"><span>Top 2 go to the Main Draw, the rest to the Plate Draw</span><span>P played · W won · T tied · L lost · Pts match points (same columns and order as today)</span></div></section>';
+  const standings = '<div class="g-2">' + group('Group A') + group('Group B') + '</div>';
+  document.getElementById('tab').innerHTML = cur === 'standings' ? standings : matches;
+}
+</script>
+</body>
+</html>
