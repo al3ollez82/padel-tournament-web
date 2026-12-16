@@ -271,3 +271,24 @@
 :root:is([data-theme="default"], [data-theme="dark"]) .card.flat > .pick { padding-top: 13px; padding-bottom: 13px; }
 :root:is([data-theme="default"], [data-theme="dark"]) .card.flat > a.pick:hover, :root:is([data-theme="default"], [data-theme="dark"]) .card.flat > .pick[data-act]:hover { background: var(--bl-surface-2, var(--bl-bg)); }
 :root:is([data-theme="default"], [data-theme="dark"]) .pick .avatar.sm { box-shadow: 0 0 0 1px var(--bl-line); }
+
+/* ==========================================================================
+   26co Phase 5c: marketplace, events and leagues (styles only).
+   ========================================================================== */
+/* Label/value rows: the label never breaks inside a word ("Division s"); long values wrap instead */
+:root:is([data-theme="default"], [data-theme="dark"]) .kv { align-items: baseline; gap: 20px; }
+:root:is([data-theme="default"], [data-theme="dark"]) .kv > span:first-child { flex: none; white-space: nowrap; overflow-wrap: normal; font-size: 0.9rem; }
+:root:is([data-theme="default"], [data-theme="dark"]) .kv > span:last-child { min-width: 0; overflow-wrap: break-word; }
+/* League cards: tighter fact rows */
+:root:is([data-theme="default"], [data-theme="dark"]) a.tcard .kv { padding: 8px 0; }
+/* Data tables (marketplace management and others): compact cells so every column fits on laptop screens */
+:root:is([data-theme="default"], [data-theme="dark"]) .tbl th { font-size: 0.74rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--bl-muted); white-space: nowrap; }
+:root:is([data-theme="default"], [data-theme="dark"]) .tbl td { vertical-align: middle; }
+@media (min-width: 1100px) {
+  :root:is([data-theme="default"], [data-theme="dark"]) .tbl th, :root:is([data-theme="default"], [data-theme="dark"]) .tbl td { padding-left: 10px; padding-right: 10px; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .mk-table td { font-size: 0.88rem; }
+}
+/* Marketplace: cards lift a little on hover, like the other card lists */
+@media (hover: hover) {
+  :root:is([data-theme="default"], [data-theme="dark"]) .mk .card:is(a):hover { box-shadow: var(--bl-shadow-2, var(--bl-shadow-1)); border-color: var(--bl-line-strong); }
+}
