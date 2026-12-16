@@ -1,0 +1,187 @@
+/* ==========================================================================
+   css/baseline.css: 26ck Baseline component layer (premium SaaS redesign, Phase 3).
+   Applies to the Default (light) and Dark themes only; every other theme keeps its own look.
+   Styles only: no element, class name or behaviour of the app changes. Tokens live in css/themes.css (--bl-*).
+   ========================================================================== */
+
+/* ---- base ---- */
+:root:is([data-theme="default"], [data-theme="dark"]) body { font-family: var(--bl-font); font-size: 15px; line-height: 1.5; background: var(--bl-bg); color: var(--bl-ink); -webkit-font-smoothing: antialiased; font-feature-settings: 'ss01', 'cv11'; }
+:root:is([data-theme="default"], [data-theme="dark"]) body::before { display: none; }
+:root:is([data-theme="default"], [data-theme="dark"]) h1 { font-size: clamp(1.6rem, 3.2vw, 1.9rem); font-weight: 600; letter-spacing: -0.025em; line-height: 1.2; color: var(--ivory); }
+:root:is([data-theme="default"], [data-theme="dark"]) h2 { font-size: 1.2rem; font-weight: 600; letter-spacing: -0.015em; color: var(--ivory); }
+:root:is([data-theme="default"], [data-theme="dark"]) h3, :root:is([data-theme="default"], [data-theme="dark"]) h4 { font-family: var(--bl-font); font-weight: 600; letter-spacing: -0.01em; color: var(--ivory); }
+:root:is([data-theme="default"], [data-theme="dark"]) a:hover { color: var(--bl-brand-hover); }
+:root:is([data-theme="default"], [data-theme="dark"]) :focus-visible { outline: 2px solid var(--bl-brand); outline-offset: 2px; }
+:root:is([data-theme="default"], [data-theme="dark"]) .muted { color: var(--bl-muted); }
+:root:is([data-theme="default"], [data-theme="dark"]) code { font-family: var(--bl-mono); font-size: .9em; }
+
+/* ---- shell: midnight top bar, light bottom bar, side panel ---- */
+:root:is([data-theme="default"], [data-theme="dark"]) .topbar { background: var(--bl-nav-bg); border-bottom: 1px solid var(--bl-nav-line); backdrop-filter: none; }
+:root:is([data-theme="default"], [data-theme="dark"]) .wordmark { color: #FFFFFF; font-family: var(--bl-font); font-weight: 600; letter-spacing: -0.01em; font-size: 0.98rem; text-transform: none; }
+:root:is([data-theme="default"], [data-theme="dark"]) .wordmark .pmark { color: #FFFFFF; }
+:root:is([data-theme="default"], [data-theme="dark"]) .tabnav { background: transparent; border: 0; padding: 0; gap: 2px; }
+:root:is([data-theme="default"], [data-theme="dark"]) .tn-link { color: var(--bl-nav-ink); font-weight: 500; font-size: 0.9rem; border-radius: var(--bl-r-md); min-height: 38px; padding: 0 12px; }
+:root:is([data-theme="default"], [data-theme="dark"]) .tn-link:hover { color: #FFFFFF; background: var(--bl-nav-hover); }
+:root:is([data-theme="default"], [data-theme="dark"]) .tn-link[aria-current='page'] { background: var(--bl-nav-active); color: #FFFFFF; box-shadow: inset 0 -2px 0 var(--bl-signal); }
+:root:is([data-theme="default"], [data-theme="dark"]) .tab-badge { background: var(--bl-signal); color: var(--bl-signal-ink); font-weight: 700; }
+:root:is([data-theme="default"], [data-theme="dark"]) .top-actions a.nav-ico { color: var(--bl-nav-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .top-actions a.nav-ico:hover { color: #FFFFFF; background: var(--bl-nav-hover); }
+:root:is([data-theme="default"], [data-theme="dark"]) .burger { background: transparent; border-color: var(--bl-nav-line); border-radius: var(--bl-r-md); }
+:root:is([data-theme="default"], [data-theme="dark"]) .burger span { background: #FFFFFF; }
+:root:is([data-theme="default"], [data-theme="dark"]) .burger-dot { background: var(--bl-signal); border-color: var(--bl-nav-bg); }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer { background: var(--bl-nav-bg); border-left: 1px solid var(--bl-nav-line); box-shadow: var(--bl-shadow-3); color: var(--bl-nav-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-head { border-bottom-color: var(--bl-nav-line); }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-head b { color: #FFFFFF; font-weight: 600; }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-head .muted { color: var(--bl-nav-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-x { border-color: var(--bl-nav-line); color: #FFFFFF; }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-link { color: var(--bl-nav-ink); font-size: 0.94rem; font-weight: 500; min-height: 42px; border-radius: var(--bl-r-md); }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-link:hover { background: var(--bl-nav-hover); color: #FFFFFF; }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-link[aria-current='page'] { background: var(--bl-nav-active); color: #FFFFFF; box-shadow: inset 3px 0 0 var(--bl-signal); }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-link.logout { color: #F08A8A; }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-link .badge { background: rgba(255, 255, 255, .12); color: #FFFFFF; }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-sep { border-top-color: var(--bl-nav-line); }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-sep span { background: var(--bl-nav-bg); color: #6B7891; letter-spacing: .02em; text-transform: none; font-size: .72rem; font-weight: 500; }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-nav .muted { color: #6B7891; }
+:root:is([data-theme="default"], [data-theme="dark"]) .drawer-back { background: var(--bl-overlay); }
+@media (max-width: 760px) {
+  :root:is([data-theme="default"], [data-theme="dark"]) .tabbar { background: var(--bl-surface); border: 1px solid var(--bl-line); box-shadow: var(--bl-shadow-3); border-radius: 18px; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .tb-link { color: var(--bl-muted); font-weight: 500; border-radius: 14px; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .tb-link:hover { color: var(--bl-ink); }
+  :root:is([data-theme="default"], [data-theme="dark"]) .tb-link[aria-current='page'] { background: var(--bl-brand-soft); color: var(--bl-brand); }
+  :root:is([data-theme="default"], [data-theme="dark"]) .tb-link .tab-badge { background: var(--bl-brand); color: #FFFFFF; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .tb-link[aria-current='page'] .tab-badge { background: var(--bl-brand); color: #FFFFFF; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .tb-link:focus-visible { outline-color: var(--bl-brand); }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sticky-cta { background: linear-gradient(180deg, transparent, var(--bl-bg) 40%); }
+}
+:root:is([data-theme="default"], [data-theme="dark"]) .sync { color: var(--bl-muted); font-size: 0.75rem; }
+:root:is([data-theme="default"], [data-theme="dark"]) .sync b { color: var(--bl-ink-2); font-weight: 600; }
+
+/* ---- buttons ---- */
+:root:is([data-theme="default"], [data-theme="dark"]) .btn { font-family: var(--bl-font); font-weight: 500; font-size: 0.9rem; border-radius: var(--bl-r-md); padding: 0 16px; min-height: 40px; background: var(--bl-brand); border: 1px solid var(--bl-brand); color: var(--bl-brand-ink); box-shadow: var(--bl-shadow-1); transition: background .16s, border-color .16s, color .16s; }
+:root:is([data-theme="default"], [data-theme="dark"]) .btn:hover { background: var(--bl-brand-hover); border-color: var(--bl-brand-hover); color: var(--bl-brand-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .btn.ghost { background: var(--bl-surface); color: var(--bl-ink); border-color: var(--bl-line-strong); }
+:root:is([data-theme="default"], [data-theme="dark"]) .btn.ghost:hover { background: var(--bl-surface-2); border-color: var(--bl-faint); color: var(--bl-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .btn.danger { background: var(--bl-surface); color: var(--bl-danger-ink); border-color: color-mix(in srgb, var(--bl-danger) 40%, var(--bl-line)); }
+:root:is([data-theme="default"], [data-theme="dark"]) .btn.danger:hover { background: var(--bl-danger-soft); color: var(--bl-danger-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .btn.gold { background: var(--bl-brand); border-color: var(--bl-brand); color: var(--bl-brand-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .btn.small { min-height: 32px; padding: 0 12px; font-size: 0.84rem; border-radius: var(--bl-r-sm); }
+:root:is([data-theme="default"], [data-theme="dark"]) .btn.wa { background: #25D366; border-color: #25D366; color: #06210F; }
+:root:is([data-theme="default"], [data-theme="dark"]) .btn.wa:hover { background: #3BE07B; border-color: #3BE07B; }
+:root:is([data-theme="default"], [data-theme="dark"]) .chip-btn { border-radius: var(--bl-r-full, 999px); border-color: var(--bl-line-strong); background: var(--bl-surface); color: var(--bl-ink-2); font-weight: 500; }
+:root:is([data-theme="default"], [data-theme="dark"]) .chip-btn:hover, :root:is([data-theme="default"], [data-theme="dark"]) .chip-btn:focus-visible { border-color: var(--bl-brand); color: var(--bl-brand); }
+@media (max-width: 760px) { :root:is([data-theme="default"], [data-theme="dark"]) .btn { min-height: 44px; } :root:is([data-theme="default"], [data-theme="dark"]) .btn.small { min-height: 36px; } }
+
+/* ---- form fields ---- */
+:root:is([data-theme="default"], [data-theme="dark"]) .field > span, :root:is([data-theme="default"], [data-theme="dark"]) .field > legend, :root:is([data-theme="default"], [data-theme="dark"]) fieldset.field > legend { font-size: 0.84rem; font-weight: 500; color: var(--bl-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .input, :root:is([data-theme="default"], [data-theme="dark"]) select.input, :root:is([data-theme="default"], [data-theme="dark"]) textarea.input { background: var(--bl-surface); border: 1px solid var(--bl-line-strong); border-radius: var(--bl-r-md); color: var(--bl-ink); font-family: var(--bl-font); }
+:root:is([data-theme="default"], [data-theme="dark"]) .input::placeholder { color: var(--bl-faint); }
+:root:is([data-theme="default"], [data-theme="dark"]) .input:hover { border-color: var(--bl-faint); }
+:root:is([data-theme="default"], [data-theme="dark"]) .input:focus { border-color: var(--bl-brand); box-shadow: var(--bl-ring); }
+:root:is([data-theme="default"], [data-theme="dark"]) .input.ro { background: var(--bl-surface-2); color: var(--bl-muted); }
+:root:is([data-theme="default"], [data-theme="dark"]) .choice { background: var(--bl-surface); border-color: var(--bl-line-strong); border-radius: var(--bl-r-md); font-weight: 500; }
+:root:is([data-theme="default"], [data-theme="dark"]) .choice:has(input:checked) { border-color: var(--bl-brand); background: var(--bl-brand-soft); box-shadow: inset 0 0 0 1px var(--bl-brand); }
+:root:is([data-theme="default"], [data-theme="dark"]) .choice.big { border-radius: var(--bl-r-lg); }
+:root:is([data-theme="default"], [data-theme="dark"]) .choice.big small { color: var(--bl-muted); }
+:root:is([data-theme="default"], [data-theme="dark"]) .switch { width: 40px; height: 24px; }
+:root:is([data-theme="default"], [data-theme="dark"]) .switch i { background: var(--bl-line-strong); border: 0; }
+:root:is([data-theme="default"], [data-theme="dark"]) .switch i::after { top: 3px; left: 3px; width: 18px; height: 18px; background: #FFFFFF; box-shadow: var(--bl-shadow-1); }
+:root:is([data-theme="default"], [data-theme="dark"]) .switch input:checked + i { background: var(--bl-brand); }
+:root:is([data-theme="default"], [data-theme="dark"]) .switch input:checked + i::after { transform: translateX(16px); background: #FFFFFF; }
+
+/* ---- cards and panels ---- */
+:root:is([data-theme="default"], [data-theme="dark"]) .card { background: var(--bl-surface); border: 1px solid var(--bl-line); border-radius: var(--bl-r-lg); box-shadow: var(--bl-shadow-1); }
+:root:is([data-theme="default"], [data-theme="dark"]) .card::after { display: none; }
+:root:is([data-theme="default"], [data-theme="dark"]) .card.gold { border-color: color-mix(in srgb, var(--bl-brand) 35%, var(--bl-line)); }
+:root:is([data-theme="default"], [data-theme="dark"]) a.card:hover { border-color: var(--bl-line-strong); box-shadow: var(--bl-shadow-2); }
+:root:is([data-theme="default"], [data-theme="dark"]) .section-head h2 { font-size: 1.05rem; font-weight: 600; }
+:root:is([data-theme="default"], [data-theme="dark"]) .banner { background: var(--bl-surface-2); color: var(--bl-ink-2); border: 1px solid var(--bl-line); border-radius: var(--bl-r-md); }
+:root:is([data-theme="default"], [data-theme="dark"]) .banner.ok { background: var(--bl-success-soft); color: var(--bl-success-ink); border-color: transparent; }
+:root:is([data-theme="default"], [data-theme="dark"]) .banner.bad { background: var(--bl-danger-soft); color: var(--bl-danger-ink); border-color: transparent; }
+:root:is([data-theme="default"], [data-theme="dark"]) .stats { background: var(--bl-line); border-color: var(--bl-line); border-radius: var(--bl-r-lg); }
+:root:is([data-theme="default"], [data-theme="dark"]) .stat { background: var(--bl-surface); }
+:root:is([data-theme="default"], [data-theme="dark"]) .stat b { font-family: var(--bl-font); font-weight: 600; letter-spacing: -0.02em; color: var(--bl-ink); font-variant-numeric: tabular-nums; }
+:root:is([data-theme="default"], [data-theme="dark"]) .stat span { color: var(--bl-muted); }
+:root:is([data-theme="default"], [data-theme="dark"]) .empty { padding: 40px 20px; }
+:root:is([data-theme="default"], [data-theme="dark"]) .empty h3 { font-size: 1rem; }
+:root:is([data-theme="default"], [data-theme="dark"]) .empty p { color: var(--bl-muted); }
+
+/* the organizer's "needs you" cards and the player's next match: midnight cards */
+:root:is([data-theme="default"], [data-theme="dark"]) .act-card .ac-k { color: var(--bl-muted); font-weight: 500; }
+:root:is([data-theme="default"], [data-theme="dark"]) .act-card .ac-n { font-family: var(--bl-font); font-weight: 600; letter-spacing: -0.03em; color: var(--bl-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .act-card .ac-sub { color: var(--bl-muted); }
+:root:is([data-theme="default"], [data-theme="dark"]) .act-card.dark, :root:is([data-theme="default"], [data-theme="dark"]) .next-up { background: var(--bl-navy); border: 1px solid var(--bl-navy); color: #C9D2E1; }
+:root:is([data-theme="default"], [data-theme="dark"]) .act-card.dark .ac-k, :root:is([data-theme="default"], [data-theme="dark"]) .next-up .nu-k { color: var(--bl-signal); }
+:root:is([data-theme="default"], [data-theme="dark"]) .act-card.dark .ac-n { color: #FFFFFF; }
+:root:is([data-theme="default"], [data-theme="dark"]) .act-card.dark .ac-sub, :root:is([data-theme="default"], [data-theme="dark"]) .next-up .nu-when, :root:is([data-theme="default"], [data-theme="dark"]) .next-up .nu-meta { color: #9AA7BC; }
+:root:is([data-theme="default"], [data-theme="dark"]) .act-card.dark .btn.gold, :root:is([data-theme="default"], [data-theme="dark"]) .next-up .btn.gold { background: #FFFFFF; border-color: #FFFFFF; color: var(--bl-midnight); }
+:root:is([data-theme="default"], [data-theme="dark"]) .next-up .nu-vs { font-family: var(--bl-font); font-weight: 600; letter-spacing: -0.02em; }
+:root:is([data-theme="default"], [data-theme="dark"]) .next-up .nu-score { color: var(--bl-signal); font-family: var(--bl-mono); }
+:root:is([data-theme="default"], [data-theme="dark"]) .next-up .nu-court { border-color: rgba(255, 255, 255, .18); background: linear-gradient(90deg, transparent calc(50% - .75px), rgba(255, 255, 255, .16) calc(50% - .75px), rgba(255, 255, 255, .16) calc(50% + .75px), transparent calc(50% + .75px)), var(--bl-navy-2); }
+
+/* ---- badges, pills, counters ---- */
+:root:is([data-theme="default"], [data-theme="dark"]) .badge { background: var(--bl-brand); color: #FFFFFF; font-weight: 600; }
+:root:is([data-theme="default"], [data-theme="dark"]) .pill { font-weight: 500; font-size: 0.75rem; background: var(--bl-surface-3); color: var(--bl-ink-2); border-radius: 999px; }
+:root:is([data-theme="default"], [data-theme="dark"]) .pill.gold { background: var(--bl-info-soft); color: var(--bl-info-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .pill.ok { background: var(--bl-success-soft); color: var(--bl-success-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .pill.bad { background: var(--bl-danger-soft); color: var(--bl-danger-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .pill.closed { background: var(--bl-surface-3); color: var(--bl-muted); border-color: transparent; text-transform: none; letter-spacing: 0; }
+:root:is([data-theme="default"], [data-theme="dark"]) .pill.live { background: var(--bl-navy); color: var(--bl-signal); letter-spacing: .02em; text-transform: none; font-weight: 600; }
+:root:is([data-theme="default"], [data-theme="dark"]) .pill.live .blink { background: var(--bl-signal); }
+:root:is([data-theme="default"], [data-theme="dark"]) .chip { border-color: var(--bl-line-strong); color: var(--bl-ink-2); }
+
+/* ---- tabs and segmented controls (all five tab styles look alike) ---- */
+:root:is([data-theme="default"], [data-theme="dark"]) .seg { background: var(--bl-surface-3); border: 0; border-radius: var(--bl-r-md); padding: 3px; }
+:root:is([data-theme="default"], [data-theme="dark"]) .seg a, :root:is([data-theme="default"], [data-theme="dark"]) .seg button { border-radius: 8px; color: var(--bl-muted); font-weight: 500; font-size: 0.88rem; }
+:root:is([data-theme="default"], [data-theme="dark"]) .seg [aria-selected='true'], :root:is([data-theme="default"], [data-theme="dark"]) .seg button[aria-pressed="true"] { background: var(--bl-surface); color: var(--bl-ink); font-weight: 600; box-shadow: var(--bl-shadow-1); }
+:root:is([data-theme="default"], [data-theme="dark"]) .st-tabs a { border-radius: var(--bl-r-md); border-color: var(--bl-line-strong); color: var(--bl-ink-2); font-weight: 500; background: var(--bl-surface); }
+:root:is([data-theme="default"], [data-theme="dark"]) .st-tabs a[aria-selected='true'] { background: var(--bl-ink); color: var(--bl-surface); border-color: var(--bl-ink); box-shadow: none; }
+:root:is([data-theme="default"], [data-theme="dark"]) .lg-tabs a { border-radius: var(--bl-r-md); font-weight: 500; }
+
+/* ---- tables ---- */
+:root:is([data-theme="default"], [data-theme="dark"]) table.tbl { font-size: 0.9rem; }
+:root:is([data-theme="default"], [data-theme="dark"]) .tbl th { background: var(--bl-surface-2); color: var(--bl-muted); font-size: 0.75rem; font-weight: 500; padding: 10px 10px; border-bottom: 1px solid var(--bl-line); }
+:root:is([data-theme="default"], [data-theme="dark"]) .tbl td { padding: 11px 10px; border-bottom: 1px solid var(--bl-line); font-family: var(--bl-font); }
+:root:is([data-theme="default"], [data-theme="dark"]) .tbl tbody tr:hover td { background: var(--bl-surface-2); }
+:root:is([data-theme="default"], [data-theme="dark"]) .tbl tr.me td { background: var(--bl-brand-soft); }
+:root:is([data-theme="default"], [data-theme="dark"]) .tbl td.pts { color: var(--bl-ink); font-weight: 700; }
+
+/* ---- matches and scores ---- */
+:root:is([data-theme="default"], [data-theme="dark"]) .match .side.win { color: var(--bl-ink); font-weight: 600; }
+:root:is([data-theme="default"], [data-theme="dark"]) .match .score { font-family: var(--bl-mono); font-weight: 600; background: var(--bl-surface-3); border-color: transparent; border-radius: var(--bl-r-sm); color: var(--bl-ink); }
+:root:is([data-theme="default"], [data-theme="dark"]) .match .score.is-vs { background: none; color: var(--bl-muted); font-family: var(--bl-font); font-weight: 500; }
+:root:is([data-theme="default"], [data-theme="dark"]) .match.is-live { background: transparent; box-shadow: inset 3px 0 0 var(--bl-signal); }
+:root:is([data-theme="default"], [data-theme="dark"]) .match.is-live .score { background: var(--bl-navy); color: var(--bl-signal); border-color: var(--bl-navy); }
+:root:is([data-theme="default"], [data-theme="dark"]) .match.mine { background: var(--bl-brand-soft); }
+:root:is([data-theme="default"], [data-theme="dark"]) .tie.is-live { border-color: var(--bl-brand); box-shadow: 0 0 0 1px var(--bl-brand) inset; }
+:root:is([data-theme="default"], [data-theme="dark"]) .tie .foot .blink { background: var(--bl-signal); }
+:root:is([data-theme="default"], [data-theme="dark"]) .draw-block > .row h3 { text-transform: none; letter-spacing: -0.01em; font-weight: 600; font-size: 1rem; }
+:root:is([data-theme="default"], [data-theme="dark"]) .round > h4 { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 0.78rem; }
+:root:is([data-theme="default"], [data-theme="dark"]) .avatar { font-family: var(--bl-font); font-weight: 600; background: var(--bl-brand-soft); color: var(--bl-brand); }
+
+/* ---- sign in ---- */
+:root:is([data-theme="default"], [data-theme="dark"]) .hero { background: var(--hero-bg); border-bottom: 0; color: #C9D2E1; }
+:root:is([data-theme="default"], [data-theme="dark"]) .hero h1 { color: #FFFFFF; }
+:root:is([data-theme="default"], [data-theme="dark"]) .hero .wordmark { color: #FFFFFF; }
+:root:is([data-theme="default"], [data-theme="dark"]) .hero .muted { color: #9AA7BC; }
+:root:is([data-theme="default"], [data-theme="dark"]) .hero svg.court { opacity: .2; }
+
+/* ---- feedback: toast, dialogs, loading ---- */
+:root:is([data-theme="default"], [data-theme="dark"]) .toast { background: var(--bl-navy); color: #FFFFFF; border: 0; border-radius: var(--bl-r-md); box-shadow: var(--bl-shadow-3); font-size: 0.9rem; }
+:root:is([data-theme="default"], [data-theme="dark"]) .toast.bad { background: var(--bl-danger); color: #FFFFFF; }
+:root:is([data-theme="default"], [data-theme="dark"]) .modal-back { background: var(--bl-overlay); }
+:root:is([data-theme="default"], [data-theme="dark"]) .modal { background: var(--bl-surface); border: 1px solid var(--bl-line); box-shadow: var(--bl-shadow-3); }
+:root:is([data-theme="default"], [data-theme="dark"]) .modal-x { background: var(--bl-surface-3); border-color: transparent; color: var(--bl-ink); }
+@media (min-width: 640px) { :root:is([data-theme="default"], [data-theme="dark"]) .modal { border-radius: var(--bl-r-xl); } }
+:root:is([data-theme="default"], [data-theme="dark"]) .loading { color: var(--bl-muted); }
+
+/* ---- old Default-theme decorations off ---- */
+:root:is([data-theme="default"], [data-theme="dark"]) .fx-hof { background: radial-gradient(ellipse 70% 60% at 50% 0%, rgba(37, 99, 235, .22), transparent 70%), var(--bl-navy); color: #FFFFFF; }
+
+/* the default tournament picture (gold court lines, drawn in js/ui.js) is turned to the Baseline blue; organizer photos are untouched */
+:root:is([data-theme="default"], [data-theme="dark"]) .tbanner .timg[src^="data:image/svg+xml"] { filter: hue-rotate(170deg) saturate(.55) brightness(.9); }
+:root:is([data-theme="default"], [data-theme="dark"]) .tbanner { background: var(--bl-navy); }
+:root:is([data-theme="default"], [data-theme="dark"]) .tbanner::after { background: linear-gradient(0deg, rgba(11, 18, 32, .9), rgba(11, 18, 32, .2) 60%, rgba(11, 18, 32, .4)); }
+:root:is([data-theme="default"], [data-theme="dark"]) .tb-in h1 { color: #FFFFFF; text-shadow: none; }
+:root:is([data-theme="default"], [data-theme="dark"]) .tb-in .pill { background: rgba(255, 255, 255, .14); color: #FFFFFF; }
+:root:is([data-theme="default"], [data-theme="dark"]) .next-up .nu-side { font-weight: 600; text-shadow: none; }
+:root:is([data-theme="default"], [data-theme="dark"]) .next-up .nu-side.mine { color: var(--bl-signal); }
