@@ -1077,6 +1077,22 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cj — Marketplace listing page polish
+
+The listing page (`#/market/l/<id>`) looked unfinished: the details list had no inner spacing, Lost & Found showed the same
+place twice ("Where it was found" and "Area"), and "Availability: Available" read oddly for lost or found items.
+- **Details as tiles** with icons (date and place first for Lost & Found, then location, condition, category) in a padded
+  card; the area is left out when it says the same as the place; condition shows only where it means something.
+- **Who posted it** as a strip with initials and the date: "Posted by" / "Asked by" / "Reported by" / "Found by".
+- **Status chip** next to the price in the kind's colour: Available, Still available, Still looking, Still missing,
+  Waiting for its owner, or the outcome (Sold, Returned to owner...). The owner sees their approval status in "Your listing".
+  Lost & Found no longer repeats "Lost item" / "Found item" under the title.
+- **About this item**: description and extra details in one card with a coloured edge; private details in a dashed card
+  with a lock.
+- Pictures that do not fill the frame get a blurred copy of themselves behind them instead of black bars.
+- The organizer "Extend by" box no longer overlaps its arrow.
+- No SQL, no server change. Deploy: upload the site.
+
 ## Update 26ci — Padel Community Marketplace, testing and release check (phase 7 of the Marketplace plan)
 
 The last Marketplace phase: tests across the whole module and one layout fix found while testing.

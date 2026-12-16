@@ -149,7 +149,12 @@
       wa: '<path d="M3.5 20.5l1.3-4.1A8.5 8.5 0 1 1 8 19.6z"/><path d="M9 8.5c0 3.2 2.3 6 5.6 6.6l1.1-1.3-2-1-.8.8a4.4 4.4 0 0 1-2.4-2.4l.8-.8-1-2L9 8.5z"/>',
       flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
       img: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/>',
-      star: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>'
+      star: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',
+      cal: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+      box: '<path d="M3.5 7.5L12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5L12 12l8.5-4.5M12 12v9"/>',
+      spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18"/>',
+      lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+      clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'
     };
     var s = size || 20;
     return '<svg viewBox="0 0 24 24" width="' + s + '" height="' + s + '" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (P[name] || '') + '</svg>';
@@ -168,6 +173,9 @@
     return l.kind === 'LOST' ? 'Lost' : 'Found';
   }
   UI.marketPriceLine = priceLine;
+  var AVAIL_TEXT = { SALE: 'Available', FREE: 'Still available', WANTED: 'Still looking', LOST: 'Still missing', FOUND: 'Waiting for its owner' };
+  function norm(x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); }
+  function initials(name) { return String(name || '?').trim().split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('') || '?'; }
   function placeOf(l) { return (l.lf && l.lf.place) || l.locationName || l.locationText || ''; }
   function picture(l, cls) {
     var im = (l.images || [])[0], src = im ? UI.safeImg(im.url) : '';
@@ -293,7 +301,7 @@
     var thumbs = imgs.length > 1 ? '<div class="mk-thumbs">' + imgs.map(function (x, k) {
       return '<button type="button" class="mk-thumb" data-act="mk-img" data-id="' + esc(l.id) + '" data-i="' + k + '" aria-label="Picture ' + (k + 1) + '"' + (k === i ? ' aria-current="true"' : '') + '><img src="' + esc(UI.safeImg(x.url)) + '" alt="" loading="lazy"></button>';
     }).join('') + '</div>' : '';
-    return '<div class="mk-gallery"><div class="mk-main"><a href="' + esc(UI.safeImg(cur.url)) + '" target="_blank" rel="noopener" aria-label="Open the picture full size"><img src="' + esc(UI.safeImg(cur.url)) + '" alt="' + esc(l.title) + ' picture ' + (i + 1) + '"></a>' + nav + '</div>' + thumbs + '</div>';
+    return '<div class="mk-gallery"><div class="mk-main"><img class="mk-blur" src="' + esc(UI.safeImg(cur.url)) + '" alt="" aria-hidden="true"><a href="' + esc(UI.safeImg(cur.url)) + '" target="_blank" rel="noopener" aria-label="Open the picture full size"><img src="' + esc(UI.safeImg(cur.url)) + '" alt="' + esc(l.title) + ' picture ' + (i + 1) + '"></a>' + nav + '</div>' + thumbs + '</div>';
   }
   function reportForm(l, meta) {
     if (mk.report !== l.id) return '';
@@ -319,14 +327,27 @@
     if (!l) return '<div class="stack mk">' + back + loading() + '</div>';
     if (l.error) return '<div class="stack mk">' + back + (l.notFound ? UI.empty('Listing not found', 'It may have been sold, given away, resolved or taken down.', '<a class="btn" href="' + BASE + '">Back to the marketplace</a>') : errorBox(l.error)) + '</div>';
     var lf = l.lf, rows = [];
-    if (l.kind === 'SALE' && l.conditionLabel) rows.push(['Condition', esc(l.conditionLabel)]);
-    if (l.categoryName) rows.push(['Category', esc(l.categoryName)]);
-    if (lf) { if (lf.date) rows.push([l.kind === 'LOST' ? 'Date lost' : 'Date found', esc(shortDay(lf.date))]); if (lf.place) rows.push([l.kind === 'LOST' ? 'Where it was lost' : 'Where it was found', esc(lf.place)]); }
-    if (l.locationName || l.locationText) rows.push([lf ? 'Area' : 'Pick-up location', esc([l.locationName, l.locationText].filter(Boolean).join(' · '))]);
-    rows.push(['Posted by', esc(l.playerName || 'A community member')]);
-    if (l.postedAt) rows.push(['Posted', esc(shortDay(l.postedAt)) + ' <span class="muted small">(' + esc(UI.timeAgo(l.postedAt)) + ')</span>']);
-    rows.push(['Availability', l.available ? '<span class="mk-av on">Available</span>' : '<span class="mk-av">' + esc(l.outcomeLabel || l.statusLabel || 'Not available') + '</span>']);
-    var price = '<div class="mk-dprice ' + (KIND_CLS[l.kind] || '') + '">' + esc(l.kind === 'FREE' ? 'FREE' : l.kind === 'SALE' ? (l.price != null ? money(l.price, l.currency) : '') : l.kind === 'WANTED' ? (l.price != null ? 'Budget ' + money(l.price, l.currency) : 'Looking for') : (l.kind === 'LOST' ? 'Lost item' : 'Found item')) + '</div>';
+    // 26cj: facts as tiles; the area is left out when it says the same as the place; Lost & Found gets its date and place first
+    if (lf) {
+      if (lf.date) rows.push(['cal', l.kind === 'LOST' ? 'Date lost' : 'Date found', esc(shortDay(lf.date))]);
+      if (lf.place) rows.push(['pin', l.kind === 'LOST' ? 'Where it was lost' : 'Where it was found', esc(lf.place)]);
+    }
+    var area = [l.locationName, l.locationText].filter(Boolean).join(' · ');
+    if (area && !(lf && lf.place && norm(lf.place) === norm(area)) && !(lf && lf.place && norm(lf.place) === norm(l.locationName || ''))) rows.push(['pin', lf ? 'Area' : (l.kind === 'WANTED' ? 'Location' : 'Pick-up location'), esc(area)]);
+    if (l.conditionLabel && l.kind !== 'LOST' && l.kind !== 'FOUND') rows.push(['spark', l.kind === 'WANTED' ? 'Preferred condition' : 'Condition', esc(l.conditionLabel)]);
+    if (l.categoryName) rows.push(['box', 'Category', esc(l.categoryName)]);
+    var who = l.playerName || 'A community member';
+    var poster = '<div class="mk-poster"><span class="mk-avatar" aria-hidden="true">' + esc(initials(who)) + '</span><span class="grow"><span class="muted small">' + (l.kind === 'FOUND' ? 'Found by' : l.kind === 'LOST' ? 'Reported by' : l.kind === 'WANTED' ? 'Asked by' : 'Posted by') + '</span><b>' + esc(who) + '</b></span>' +
+      (l.postedAt ? '<span class="mk-posted muted small">' + ico('clock', 14) + '<span>' + esc(shortDay(l.postedAt)) + ' · ' + esc(UI.timeAgo(l.postedAt)) + '</span></span>' : '') + '</div>';
+    var facts = '<section class="card mk-facts" aria-label="Details">' + (rows.length ? '<dl class="mk-factgrid">' + rows.map(function (x) {
+      return '<div class="mk-fact"><dt>' + ico(x[0], 16) + '<span>' + esc(x[1]) + '</span></dt><dd>' + x[2] + '</dd></div>';
+    }).join('') + '</dl>' : '') + poster + '</section>';
+    // the chip says where the item stands for everybody; the owner's own approval status is in the "Your listing" box
+    var live = l.status === 'PUBLISHED' && l.available !== false, done = l.status === 'COMPLETED';
+    var avail = live ? (AVAIL_TEXT[l.kind] || 'Available') : done ? (l.outcomeLabel || 'Completed') : (!l.mine ? (l.statusLabel || 'Not available') : '');
+    var priceText = l.kind === 'FREE' ? 'FREE' : l.kind === 'SALE' ? (l.price != null ? money(l.price, l.currency) : '') : l.kind === 'WANTED' ? (l.price != null ? 'Budget ' + money(l.price, l.currency) : '') : '';
+    var price = '<div class="mk-dprice-row">' + (priceText ? '<span class="mk-dprice ' + (KIND_CLS[l.kind] || '') + '">' + esc(priceText) + '</span>' : '') +
+      (avail ? '<span class="mk-status ' + (live ? 'on ' + (KIND_CLS[l.kind] || '') : done ? 'done' : '') + '">' + esc(avail) + '</span>' : '') + '</div>';
     var badges = '<div class="row wrap">' + kindBadge(l.kind) + (l.featured ? '<span class="mk-flag feat">' + ico('star', 12) + ' Featured</span>' : '') + (l.priority === 'URGENT' && l.available ? '<span class="mk-flag urgent">Urgent</span>' : '') + '</div>';
     var contact = '';
     if (!l.mine && l.available) {
@@ -335,12 +356,14 @@
         '<p class="muted small mk-wa-note">' + (lf && lf.assisted ? 'This item is returned through an organizer: your message goes to the organizers, who hold it. Be ready to describe your item. ' : '') + (l.kind === 'FOUND' && !(lf && lf.assisted) ? 'Opens WhatsApp with a message ready to send. Be ready to describe your item so the finder knows it is yours.' : 'Opens WhatsApp with a message ready to send. The phone number is never shown on the marketplace.') + '</p>';
     } else if (!l.mine && !l.available) contact = UI.banner('This listing is no longer available.');
     var report = !l.mine ? '<button type="button" class="btn ghost small mk-report-btn" data-act="mk-report" data-id="' + (mk.report === l.id ? '' : esc(l.id)) + '">' + ico('flag', 16) + '<span>Report</span></button>' : '';
-    var extra = lf && lf.extra ? '<section class="card stack-s"><h3>' + (l.kind === 'FOUND' ? 'More details' : 'Identifying details') + '</h3><p class="pre-wrap">' + esc(lf.extra) + '</p></section>' : '';
-    var priv = l.kind === 'FOUND' && l.privateDetails ? '<section class="card stack-s mk-private"><h3>Private details</h3><p class="muted small">' + (l.mine ? 'Only you and the organizers see this. Ask the owner to describe it before you hand the item over.' : 'Only the finder and the organizers see this. Check the owner describes it before the item is handed over.') + '</p><p class="pre-wrap">' + esc(l.privateDetails) + '</p></section>' : '';
+    var extra = lf && lf.extra ? '<div class="mk-about-part"><h3>' + (l.kind === 'FOUND' ? 'More details' : 'Identifying details') + '</h3><p class="pre-wrap">' + esc(lf.extra) + '</p></div>' : '';
+    var desc = l.description ? '<div class="mk-about-part"><h3>Description</h3><p class="pre-wrap">' + esc(l.description) + '</p></div>' : '';
+    var about = desc || extra ? '<section class="card mk-about ' + (KIND_CLS[l.kind] || '') + '">' + desc + extra + '</section>' : '';
+    var priv = l.kind === 'FOUND' && l.privateDetails ? '<section class="card mk-private"><h3>' + ico('lock', 18) + '<span>Private details</span></h3><p class="muted small">' + (l.mine ? 'Only you and the organizers see this. Ask the owner to describe it before you hand the item over.' : 'Only the finder and the organizers see this. Check the owner describes it before the item is handed over.') + '</p><p class="pre-wrap">' + esc(l.privateDetails) + '</p></section>' : '';
     return '<div class="stack mk mk-detail">' + back +
       '<div class="mk-dgrid"><div class="mk-dleft">' + gallery(l) + '</div><div class="mk-dright stack">' + badges + '<h1 class="mk-dtitle">' + esc(l.title) + '</h1>' + price +
-        contact + (UI.mkLf ? UI.mkLf.detail(l) : '') + ownerBox(l) + '<section class="card flat mk-facts">' + rows.map(function (x) { return UI.kv(x[0], x[1]); }).join('') + '</section></div></div>' +
-      (l.description ? '<section class="card stack-s"><h3>Description</h3><p class="pre-wrap">' + esc(l.description) + '</p></section>' : '') + extra + priv +
+        contact + (UI.mkLf ? UI.mkLf.detail(l) : '') + ownerBox(l) + facts + '</div></div>' +
+      about + priv +
       '<div class="row wrap">' + report + '</div>' + reportForm(l, meta) + '</div>';
   }
 

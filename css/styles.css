@@ -1602,9 +1602,39 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .btn.mk-wa { background: #25d366; border-color: #25d366; color: #0b2a17; font-weight: 800; letter-spacing: .03em; min-height: 52px; }
 .btn.mk-wa:hover { background: #1fbe5b; color: #0b2a17; }
 .mk-wa-note { margin-top: 2px; }
-.mk-facts { padding: 4px 16px; }
-.mk-av { font-weight: 700; color: var(--warm); }
-.mk-av.on { color: var(--mk-free); }
+/* 26cj: the listing page facts as tiles, poster strip, status chip, About card, blurred picture backdrop */
+.mk-dprice-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mk-status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; font-size: .85rem; font-weight: 700; background: var(--wash); color: var(--warm); border: 1px solid var(--line-soft); }
+.mk-status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: .7; }
+.mk-status.on { color: var(--mk-free); border-color: color-mix(in srgb, var(--mk-free) 35%, transparent); background: color-mix(in srgb, var(--mk-free) 10%, transparent); }
+.mk-status.on.wanted { color: var(--mk-wanted); border-color: color-mix(in srgb, var(--mk-wanted) 35%, transparent); background: color-mix(in srgb, var(--mk-wanted) 10%, transparent); }
+.mk-status.on.lost { color: var(--mk-lost); border-color: color-mix(in srgb, var(--mk-lost) 35%, transparent); background: color-mix(in srgb, var(--mk-lost) 10%, transparent); }
+.mk-status.on.found { color: var(--mk-found); border-color: color-mix(in srgb, var(--mk-found) 35%, transparent); background: color-mix(in srgb, var(--mk-found) 10%, transparent); }
+.mk-status.done { color: var(--ivory); }
+.card.mk-facts { padding: 16px; display: grid; gap: 14px; }
+.mk-factgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; }
+.mk-fact { padding: 10px 12px; border-radius: var(--radius-s); background: var(--wash); border: 1px solid var(--line-soft); min-width: 0; }
+.mk-fact dt { display: flex; align-items: center; gap: 6px; color: var(--warm); font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.mk-fact dt svg { flex: none; color: var(--accent); }
+.mk-fact dd { margin: 4px 0 0; font-weight: 700; color: var(--ivory); overflow-wrap: anywhere; }
+.mk-poster { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.mk-factgrid:empty + .mk-poster, .mk-facts > .mk-poster:first-child { padding-top: 0; border-top: 0; }
+.mk-poster .grow { display: flex; flex-direction: column; min-width: 0; }
+.mk-avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--btn-bg); color: var(--on-accent); font-weight: 800; font-size: .9rem; }
+.mk-posted { display: inline-flex; align-items: center; gap: 6px; }
+.card.mk-about { padding: 18px 20px; display: grid; gap: 16px; border-left: 4px solid var(--accent); }
+.card.mk-about.free { border-left-color: var(--mk-free); } .card.mk-about.wanted { border-left-color: var(--mk-wanted); } .card.mk-about.lost { border-left-color: var(--mk-lost); } .card.mk-about.found { border-left-color: var(--mk-found); }
+.mk-about-part h3 { margin: 0 0 6px; font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--warm); }
+.mk-about-part p { margin: 0; line-height: 1.55; }
+.mk-about-part + .mk-about-part { padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.card.mk-private { padding: 18px 20px; display: grid; gap: 6px; border: 1px dashed color-mix(in srgb, var(--mk-found) 55%, transparent); background: color-mix(in srgb, var(--mk-found) 7%, var(--surface)); }
+.mk-private h3 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--mk-found); }
+.mk-private p { margin: 0; }
+.mk-main .mk-blur { position: absolute; inset: -20px; width: calc(100% + 40px); height: calc(100% + 40px); object-fit: cover; filter: blur(22px) brightness(.55); aspect-ratio: auto; background: none; pointer-events: none; }
+.mk-main > a { position: relative; }
+.mk-main > a img { background: transparent; }
+.mk-extend select.input.small { min-width: 96px; padding-right: 28px; }
+@media (max-width: 420px) { .mk-factgrid { grid-template-columns: 1fr; } .card.mk-about, .card.mk-private { padding: 16px; } }
 .mk-stats { display: flex; gap: 16px; flex-wrap: wrap; font-size: .9rem; color: var(--warm); }
 .mk-stats b { color: var(--ivory); }
 .mk-report-btn { color: var(--warm); }
