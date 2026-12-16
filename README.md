@@ -1077,6 +1077,14 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cl — Baseline app shell (phase 4 of the premium SaaS redesign)
+
+Visual only. On wide screens (1100px and up) the Default and Dark themes now show a fixed midnight sidebar instead of the top tabs and the menu button. The sidebar lists exactly the same entries as before (the top tabs plus the side panel, with the same visibility rules and badges), grouped as Competition, Members, Community and Outreach for organizers, and Play and Community for players, with Settings, Logout and your name at the bottom. Tablets and phones keep the top bar, the bottom bar and the side panel. Every other theme is unchanged.
+
+- `js/menu.js`: `UI.sideNav(org)` builds the sidebar from `tabItems` and `items` (no new links); `js/app.js` adds it to the shell.
+- `css/baseline.css`: sidebar styles, scoped to Default and Dark from 1100px.
+- Deploy: upload the site. No SQL, no function deploy.
+
 ## Update 26ck — Baseline design system (phase 3 of the premium SaaS redesign)
 
 The first step of the approved redesign (audit and concept in `design/saas-concept/`): the app gets the new "Baseline"

@@ -95,6 +95,49 @@
       '<button type="button" class="tb-link tb-more" data-act="menu-toggle" aria-controls="drawer" aria-expanded="' + open + '"' + (meOn ? ' aria-current="page"' : '') + '>' + ico(org ? ICONS.more : ICONS.user) + '<span>' + (org ? 'More' : 'Me') + '</span>' + (n ? '<i class="tab-badge" aria-label="' + n + ' unread">' + n + '</i>' : '') + '</button></nav>';
   };
 
+  /* ---------------------------------------------------------------- v26cl app shell: the desktop sidebar */
+  /** Sidebar groups by address. Every entry comes from the top tabs and the side panel above (same rules, same order inside a group);
+   *  an address not listed here still shows, under "More", so nothing can go missing. */
+  var GROUP_OF = {
+    '#/coach': 0, '#/home': 0, '#/coach/alerts': 0, '#/alerts': 0,
+    '#/tournaments': 1, '#/coach/events': 1, '#/league': 1, '#/results': 1, '#/live': 1, '#/rankings': 1, '#/history': 1,
+    '#/coach/players': 2, '#/coach/registrations': 2, '#/coach/organizers': 2, '#/players': 2, '#/requests': 2,
+    '#/market': 3, '#/coach/market': 3, '#/match/new': 3, '#/matches?s=open': 3, '#/games': 3,
+    '#/coach/whatsapp': 4, '#/profile': 6
+  };
+  var SIDE_ICON = { '#/live': 'live', '#/rankings': 'podium', '#/results': 'board', '#/coach/players': 'users', '#/players': 'users', '#/coach/registrations': 'check', '#/games': 'racket', '#/requests': 'users', '#/coach': 'dash', '#/home': 'home' };      // icons only
+  function sideGroups(org) {
+    var it = items(org), seen = {}, all = [];
+    function add(x) {
+      var b = x[4] ? (String(x[4]).charAt(0) === '<' ? x[4] : badge(x[4])) : '';
+      if (seen[x[0]]) { var y = seen[x[0]]; y[3] = y[3] || x[3]; if (!y[4]) y[4] = b; return; }
+      var e = [x[0], x[1], SIDE_ICON[x[0]] || x[2], !!x[3], b]; seen[x[0]] = e; all.push(e);
+    }
+    tabItems(org).forEach(add); it.main.forEach(add); it.more.forEach(add);
+    var names = org ? ['', 'Competition', 'Members', 'Community', 'Outreach', 'More', 'Account'] : ['', 'Play', 'Community', 'Community', 'More', 'More', 'Account'];
+    var g = [[], [], [], [], [], [], []];
+    all.forEach(function (x) { var k = GROUP_OF[x[0]]; g[k == null ? 5 : k].push(x); });
+    if (!org) {      // players: matches and games under Play; players, partner requests and the marketplace under Community
+      g[1] = g[1].concat(g[3].filter(function (x) { return x[0] !== '#/market'; }));
+      g[2] = g[2].concat(g[3].filter(function (x) { return x[0] === '#/market'; })); g[3] = []; g[5] = g[4].concat(g[5]); g[4] = [];
+    }
+    it.social.forEach(function (x) { g[4].push([x[0], x[1], x[2], !!x[3], '']); });
+    return g.map(function (list, i) { return { label: names[i], items: list }; }).filter(function (x) { return x.items.length; });
+  }
+  /** Wide screens on the Default and Dark themes (shown from 1100px by the component stylesheet): the same entries as the top tabs and the side panel, grouped. */
+  UI.sideNav = function (org) {
+    var me = S.me(), it = items(org);
+    return '<aside class="sidenav" aria-label="Main menu"><a class="sn-brand" href="#/">' + UI.padelMark() + '<span>' + esc(E.BRAND) + '</span></a>' +
+      '<nav class="sn-nav">' + sideGroups(org).map(function (grp) {
+        return '<div class="sn-group">' + (grp.label ? '<div class="sn-label">' + esc(grp.label) + '</div>' : '') + grp.items.map(function (x) {
+          return '<a class="sn-link" href="' + x[0] + '"' + (x[3] ? ' aria-current="page"' : '') + '>' + ico(ICONS[x[2]] || ICONS.dot) + '<span>' + esc(x[1]) + '</span>' + (x[4] || '') + '</a>';
+        }).join('') + '</div>';
+      }).join('') + '</nav>' +
+      '<div class="sn-foot">' + '<a class="sn-link" href="' + it.settings[0] + '"' + (it.settings[3] ? ' aria-current="page"' : '') + '>' + ico(ICONS.gear) + '<span>Settings</span></a>' +
+      '<button type="button" class="sn-link sn-logout" data-act="logout">' + ico(ICONS.out) + '<span>Logout</span></button>' +
+      '<div class="sn-user">' + (me ? UI.avatar(me, 'small') : '') + '<div class="grow"><b>' + esc(me ? E.fullName(me) : '') + '</b><small>' + (org ? (S.role() === 'admin' ? 'Admin' : 'Organizer') : 'Player') + ' · ' + esc(E.APP_VERSION) + '</small></div>' + UI.instagramLink() + '</div></div></aside>';
+  };
+
   /** The top-bar actions: Instagram, alerts bell and the hamburger button. */
   UI.menuButton = function (org) {
     var n = E.unreadCountFor(S.state, S.session.userId) + (org ? E.unreadAdminCount(S.state) : 0);
