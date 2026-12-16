@@ -1077,6 +1077,13 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cm — Dashboards and tournament pages (phase 5a of the premium SaaS redesign)
+
+Visual only, Default and Dark themes only. The organizer dashboard shows its "needs you" cards in one row and the key numbers as separate tiles, four to a row, on wide screens (no more grey joined grid). Section titles and live matches use the brand colour on light pages; lime stays for dark fills. On wide screens, fact lists such as a tournament's details run in two columns.
+
+- `css/baseline.css`: the 26cm section. No markup, route or rule changes.
+- Deploy: upload the site. No SQL, no function deploy.
+
 ## Update 26cl — Baseline app shell (phase 4 of the premium SaaS redesign)
 
 Visual only. On wide screens (1100px and up) the Default and Dark themes now show a fixed midnight sidebar instead of the top tabs and the menu button. The sidebar lists exactly the same entries as before (the top tabs plus the side panel, with the same visibility rules and badges), grouped as Competition, Members, Community and Outreach for organizers, and Play and Community for players, with Settings, Logout and your name at the bottom. Tablets and phones keep the top bar, the bottom bar and the side panel. Every other theme is unchanged.
