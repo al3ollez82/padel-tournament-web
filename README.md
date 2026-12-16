@@ -1077,6 +1077,13 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26co — Marketplace, events and leagues (phase 5c of the premium SaaS redesign)
+
+Visual only, Default and Dark themes only. Labels in fact rows never break inside a word any more (a league card showed "Division s"); long values wrap instead. Data tables, such as Marketplace management, get compact cells and quiet uppercase headers so every column fits on laptop screens. Marketplace cards lift slightly on hover. The Events pages need the Supabase server and could not be shown in demo mode, so they only get the shared Baseline components.
+
+- `css/baseline.css`: the 26co section. No markup, route or rule changes.
+- Deploy: upload the site. No SQL, no function deploy.
+
 ## Update 26cn — Players, registrations, organizers and alerts (phase 5b of the premium SaaS redesign)
 
 Visual only, Default and Dark themes only. In the organizer player list every row now has the same shape: name and details on top, the account controls (block, JVT resident switch, new password, reset, email new password) on one line under them, or all on one line on very wide screens. Before, the controls wrapped differently from row to row. People and alert lists get a little more space and a soft hover.
