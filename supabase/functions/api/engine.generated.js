@@ -20,7 +20,7 @@
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26cq-1';
+  var APP_VERSION = '26cr-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -7364,7 +7364,15 @@
       return !!acc.weeks[w.id];
     };
     var seesContent = function (w) { return !!w && (acc.divisions[w.divisionId] === 'FULL' || acc.weeks[w.id] === 'FULL'); };
-    out.leagues = (s.leagues || []).filter(function (l) { return acc.leagues[l.id]; });
+    // v26cr: a closed league without a stored top three gets it worked out here from the FULL table, so a player who only receives
+    // his own ranking lines (a former member, a sub) never ranks himself 1st and wears the League Champion crown by mistake
+    out.leagues = (s.leagues || []).filter(function (l) { return acc.leagues[l.id]; }).map(function (l) {
+      if (l.podium || l.status === 'cancelled' || !leagueEnded(s, l)) return l;
+      var pod = leaguePodium(s, l), c = {};
+      Object.keys(l).forEach(function (k) { c[k] = l[k]; });
+      c.podium = JSON.stringify(pod || { gold: '', silver: '', bronze: '' });
+      return c;
+    });
     out.leagueDivisions = (s.leagueDivisions || []).filter(function (d) { return acc.divisions[d.id]; });
     out.leagueMembers = (s.leagueMembers || []).filter(function (m) { return (m.kind === 'MEMBER' && acc.divisions[m.divisionId] === 'FULL') || (m.kind === 'WAITING' && m.playerId === userId); });
     out.leagueWeeks = (s.leagueWeeks || []).filter(seesWeek);
