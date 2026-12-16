@@ -225,3 +225,30 @@
 @media (min-width: 1100px) and (prefers-reduced-motion: no-preference) {
   :root:is([data-theme="default"], [data-theme="dark"]) .sn-link { transition: background .14s, color .14s; }
 }
+
+/* ==========================================================================
+   26cm Phase 5a: dashboards and tournament pages (styles only).
+   ========================================================================== */
+/* Section titles: the round marker uses the brand colour on light pages (lime stays for dark fills only) */
+:root[data-theme="default"] .section-head h2::before { background: var(--bl-brand); box-shadow: none; width: 0.38em; height: 0.38em; }
+:root[data-theme="dark"] .section-head h2::before { box-shadow: none; width: 0.38em; height: 0.38em; }
+:root:is([data-theme="default"], [data-theme="dark"]) .section-head { margin-top: 8px; }
+:root:is([data-theme="default"], [data-theme="dark"]) .section-head h2 { font-size: 1.08rem; font-weight: 600; letter-spacing: -0.01em; }
+/* Live matches on light pages: a brand edge (lime on white is hard to see) */
+:root[data-theme="default"] .match.is-live { box-shadow: inset 3px 0 0 var(--bl-brand); }
+/* Organizer key numbers: separate tiles, never the grey joined grid */
+:root:is([data-theme="default"], [data-theme="dark"]) .stats.org-stats { background: none; border: 0; border-radius: 0; gap: 12px; }
+:root:is([data-theme="default"], [data-theme="dark"]) .stats.org-stats .stat { border: 1px solid var(--bl-line); border-radius: var(--bl-r-lg); background: var(--bl-surface); box-shadow: var(--bl-shadow-1); padding: 16px; }
+:root:is([data-theme="default"], [data-theme="dark"]) .stats.org-stats .stat b { color: var(--bl-ink); font-size: 1.75rem; }
+:root:is([data-theme="default"], [data-theme="dark"]) .stats.org-stats .stat span { font-size: 0.82rem; }
+@media (min-width: 1100px) {
+  /* the "needs you" cards in one row, the key numbers four to a row */
+  :root:is([data-theme="default"], [data-theme="dark"]) .act-grid { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+  :root:is([data-theme="default"], [data-theme="dark"]) .stats.org-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* fact lists (a card holding only label/value rows) in two columns */
+  :root:is([data-theme="default"], [data-theme="dark"]) .card:has(> .kv:first-child):not(:has(> :not(.kv))) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; padding-top: 6px; padding-bottom: 6px; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .card:has(> .kv:first-child):not(:has(> :not(.kv))) > .kv { border-bottom: 1px solid var(--bl-line-soft, var(--bl-line)); padding: 12px 0; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .card:has(> .kv:first-child):not(:has(> :not(.kv))) > .kv:nth-last-child(-n+2):nth-child(odd), :root:is([data-theme="default"], [data-theme="dark"]) .card:has(> .kv:first-child):not(:has(> :not(.kv))) > .kv:last-child { border-bottom: 0; }
+}
+:root:is([data-theme="default"], [data-theme="dark"]) .kv span:first-child { color: var(--bl-muted); }
+:root:is([data-theme="default"], [data-theme="dark"]) .kv span:last-child { color: var(--bl-ink); }
