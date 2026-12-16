@@ -11,7 +11,8 @@
  */
 /* Default (v26ay, Concept A look on the design D layout): premium black and gold. It is also the base values (:root),
    so every other theme starts from a complete set. */
-:root, [data-theme="default"] {
+/* 26ck: the old black/gold values stay as the base (:root) so every decorative theme keeps a complete set; Default itself is now Baseline (below). */
+:root {
   color-scheme: dark;
   --canvas: #0b0b0c;
   --surface: #151517;
@@ -52,16 +53,137 @@
   --heading-spacing: 0;
   --heading-transform: none;
 }
-/* Concept A details: premium cards with a soft gold edge, a gentle lift on hover, serif only for big headings */
-:root[data-theme="default"] .card { background: linear-gradient(180deg, #18181b, #131315); }
-:root[data-theme="default"] a.card, :root[data-theme="default"] .tcard, :root[data-theme="default"] .inv-card { transition: transform .2s ease, border-color .2s ease; }
-:root[data-theme="default"] a.card:hover, :root[data-theme="default"] .tcard:hover, :root[data-theme="default"] .inv-card:hover { transform: translateY(-2px); border-color: rgba(212, 175, 95, 0.45); }
-:root[data-theme="default"] h1 { font-size: clamp(2.1rem, 6vw, 3rem); line-height: 1.05; color: #f6ecd3; }
-:root[data-theme="default"] h2 { font-size: 1.6rem; color: #f6ecd3; }
-:root[data-theme="default"] h3, :root[data-theme="default"] h4 { font-family: var(--font-body); font-weight: 700; letter-spacing: -0.01em; }
-:root[data-theme="default"] .wordmark { font-family: var(--font-body); letter-spacing: 0.2em; }
-:root[data-theme="default"] .stat b, :root[data-theme="default"] .ac-n { font-family: var(--font-display); font-weight: 700; }
-@media (prefers-reduced-motion: reduce) { :root[data-theme="default"] a.card:hover, :root[data-theme="default"] .tcard:hover, :root[data-theme="default"] .inv-card:hover { transform: none; } }
+/* ==========================================================================
+   26ck Baseline design system (Phase 3 of the premium SaaS redesign).
+   Default = Baseline light, Dark = Baseline dark. Components are drawn by css/baseline.css.
+   A club's identity is --bl-brand / --bl-brand-hover / --bl-brand-soft / --bl-signal (and the logo).
+   ========================================================================== */
+@font-face { font-family: 'Geist'; src: url('../fonts/Geist-Variable.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'Geist Mono'; src: url('../fonts/GeistMono-Variable.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+:root[data-theme="default"], [data-theme="default"] {
+  color-scheme: light;
+  /* Baseline tokens */
+  --bl-midnight: #0B1220; --bl-navy: #101827; --bl-navy-2: #18233A;
+  --bl-brand: #2563EB; --bl-brand-hover: #1D4FD8; --bl-brand-ink: #FFFFFF; --bl-brand-soft: #EEF4FF;
+  --bl-signal: #B7F34A; --bl-signal-ink: #1B2A05;
+  --bl-bg: #F5F7FA; --bl-surface: #FFFFFF; --bl-surface-2: #F8FAFC; --bl-surface-3: #EEF2F7;
+  --bl-ink: #172033; --bl-ink-2: #3A4558; --bl-muted: #64748B; --bl-faint: #94A3B8;
+  --bl-line: #E5EAF1; --bl-line-strong: #D3DBE6; --bl-overlay: rgba(11, 18, 32, .48);
+  --bl-nav-bg: #0B1220; --bl-nav-ink: #AEB8C9; --bl-nav-hover: rgba(255, 255, 255, .06); --bl-nav-active: rgba(255, 255, 255, .09); --bl-nav-line: rgba(255, 255, 255, .08);
+  --bl-success: #16A36A; --bl-success-soft: #E7F7EF; --bl-success-ink: #0E7A4E;
+  --bl-warning: #E9A23B; --bl-warning-soft: #FDF3E2; --bl-warning-ink: #9A6212;
+  --bl-danger: #DC4C4C; --bl-danger-soft: #FCECEC; --bl-danger-ink: #B42F2F;
+  --bl-info-soft: #EEF4FF; --bl-info-ink: #1D4ED8;
+  --bl-font: 'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --bl-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --bl-r-sm: 6px; --bl-r-md: 10px; --bl-r-lg: 14px; --bl-r-xl: 20px;
+  --bl-shadow-1: 0 1px 2px rgba(16, 24, 40, .05);
+  --bl-shadow-2: 0 1px 2px rgba(16, 24, 40, .04), 0 4px 12px rgba(16, 24, 40, .06);
+  --bl-shadow-3: 0 12px 32px rgba(16, 24, 40, .16);
+  --bl-ring: 0 0 0 3px rgba(37, 99, 235, .25);
+  /* the app's own variables, mapped onto the tokens */
+  --canvas: var(--bl-bg);
+  --surface: var(--bl-surface);
+  --surface-hi: var(--bl-surface-3);
+  --line: var(--bl-line-strong);
+  --line-soft: var(--bl-line);
+  --accent: var(--bl-brand);
+  --accent-rgb: 37, 99, 235;
+  --glow: var(--bl-brand-hover);
+  --dim: #93B4F5;
+  --wash: rgba(37, 99, 235, .08);
+  --secondary: var(--bl-muted);
+  --secondary-rgb: 100, 116, 139;
+  --ivory: var(--bl-ink);
+  --warm: var(--bl-ink-2);
+  --muted: var(--bl-muted);
+  --on-accent: var(--bl-brand-ink);
+  --on-image: #FFFFFF;
+  --on-image-soft: #DCE3EE;
+  --ok: var(--bl-success-ink);
+  --ok-wash: var(--bl-success-soft);
+  --bad: var(--bl-danger-ink);
+  --bad-wash: var(--bl-danger-soft);
+  --forced: var(--bl-danger);
+  --radius: var(--bl-r-lg);
+  --radius-s: var(--bl-r-md);
+  --shadow: var(--bl-shadow-1);
+  --btn-bg: var(--bl-brand);
+  --btn-bg-hover: var(--bl-brand-hover);
+  --btn-radius: var(--bl-r-md);
+  --btn-shadow: var(--bl-shadow-1);
+  --bg-image: none;
+  --hero-bg: radial-gradient(ellipse 70% 90% at 85% 0%, rgba(37, 99, 235, .30), transparent 70%), var(--bl-midnight);
+  --topbar-bg: var(--bl-nav-bg);
+  --font-display: var(--bl-font);
+  --font-body: var(--bl-font);
+  --heading-weight: 600;
+  --heading-spacing: -0.02em;
+  --heading-transform: none;
+  --court-art: none;
+  --ball: var(--bl-signal);
+}
+:root[data-theme="dark"], [data-theme="dark"] {
+  color-scheme: dark;
+  --bl-midnight: #0B1220; --bl-navy: #101827; --bl-navy-2: #18233A;
+  --bl-brand: #3B82F6; --bl-brand-hover: #5B95F7; --bl-brand-ink: #FFFFFF; --bl-brand-soft: rgba(59, 130, 246, .14);
+  --bl-signal: #B7F34A; --bl-signal-ink: #1B2A05;
+  --bl-bg: #0B1220; --bl-surface: #111A2B; --bl-surface-2: #0F1727; --bl-surface-3: #1A2538;
+  --bl-ink: #E8EDF5; --bl-ink-2: #C2CBDA; --bl-muted: #8B98AE; --bl-faint: #5D6A80;
+  --bl-line: #1F2B40; --bl-line-strong: #2A3852; --bl-overlay: rgba(2, 6, 14, .66);
+  --bl-nav-bg: #070C16; --bl-nav-ink: #AEB8C9; --bl-nav-hover: rgba(255, 255, 255, .06); --bl-nav-active: rgba(255, 255, 255, .09); --bl-nav-line: rgba(255, 255, 255, .08);
+  --bl-success: #16A36A; --bl-success-soft: rgba(22, 163, 106, .14); --bl-success-ink: #4ADE98;
+  --bl-warning: #E9A23B; --bl-warning-soft: rgba(233, 162, 59, .14); --bl-warning-ink: #F4C072;
+  --bl-danger: #DC4C4C; --bl-danger-soft: rgba(220, 76, 76, .14); --bl-danger-ink: #F08A8A;
+  --bl-info-soft: rgba(59, 130, 246, .14); --bl-info-ink: #93B8FB;
+  --bl-font: 'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --bl-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --bl-r-sm: 6px; --bl-r-md: 10px; --bl-r-lg: 14px; --bl-r-xl: 20px;
+  --bl-shadow-1: 0 1px 2px rgba(0, 0, 0, .3);
+  --bl-shadow-2: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 16px rgba(0, 0, 0, .25);
+  --bl-shadow-3: 0 16px 40px rgba(0, 0, 0, .5);
+  --bl-ring: 0 0 0 3px rgba(59, 130, 246, .35);
+  --canvas: var(--bl-bg);
+  --surface: var(--bl-surface);
+  --surface-hi: var(--bl-surface-3);
+  --line: var(--bl-line-strong);
+  --line-soft: var(--bl-line);
+  --accent: var(--bl-brand);
+  --accent-rgb: 59, 130, 246;
+  --glow: var(--bl-brand-hover);
+  --dim: #2F5FB8;
+  --wash: rgba(59, 130, 246, .14);
+  --secondary: var(--bl-muted);
+  --secondary-rgb: 139, 152, 174;
+  --ivory: var(--bl-ink);
+  --warm: var(--bl-ink-2);
+  --muted: var(--bl-muted);
+  --on-accent: var(--bl-brand-ink);
+  --on-image: #FFFFFF;
+  --on-image-soft: #DCE3EE;
+  --ok: var(--bl-success-ink);
+  --ok-wash: var(--bl-success-soft);
+  --bad: var(--bl-danger-ink);
+  --bad-wash: var(--bl-danger-soft);
+  --forced: var(--bl-danger);
+  --radius: var(--bl-r-lg);
+  --radius-s: var(--bl-r-md);
+  --shadow: var(--bl-shadow-1);
+  --btn-bg: var(--bl-brand);
+  --btn-bg-hover: var(--bl-brand-hover);
+  --btn-radius: var(--bl-r-md);
+  --btn-shadow: var(--bl-shadow-1);
+  --bg-image: none;
+  --hero-bg: radial-gradient(ellipse 70% 90% at 85% 0%, rgba(37, 99, 235, .28), transparent 70%), var(--bl-midnight);
+  --topbar-bg: var(--bl-nav-bg);
+  --font-display: var(--bl-font);
+  --font-body: var(--bl-font);
+  --heading-weight: 600;
+  --heading-spacing: -0.02em;
+  --heading-transform: none;
+  --court-art: none;
+  --ball: var(--bl-signal);
+}
 
 /* Light (v26ay; the v26ax design D look): warm off-white pages, white cards, black buttons, gold accents, Manrope. */
 [data-theme="light"] {
@@ -483,7 +605,7 @@
 
 /* v26az padel look: the faint court behind the pages and the padel-ball colour (used by css/styles.css "Update 26az"). Other themes: no court. */
 :root { --court-art: none; --ball: var(--accent); }
-:root:not([data-theme]), :root[data-theme="default"] { --court-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 200' preserveAspectRatio='xMidYMid meet'%3E%3Cg fill='none' stroke='%23d4af5f' stroke-opacity='0.14' stroke-width='0.6'%3E%3Crect x='2' y='2' width='96' height='196' rx='1'/%3E%3Cpath d='M0 100h100M2 30.5h96M2 169.5h96M50 30.5v139'/%3E%3C/g%3E%3Cpath d='M0 100h100' stroke='%23d4af5f' stroke-opacity='0.28' stroke-width='1.4' stroke-dasharray='1.4 1.4'/%3E%3C/svg%3E"); --ball: #d7e84a; }
+:root:not([data-theme]) { --court-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 200' preserveAspectRatio='xMidYMid meet'%3E%3Cg fill='none' stroke='%23d4af5f' stroke-opacity='0.14' stroke-width='0.6'%3E%3Crect x='2' y='2' width='96' height='196' rx='1'/%3E%3Cpath d='M0 100h100M2 30.5h96M2 169.5h96M50 30.5v139'/%3E%3C/g%3E%3Cpath d='M0 100h100' stroke='%23d4af5f' stroke-opacity='0.28' stroke-width='1.4' stroke-dasharray='1.4 1.4'/%3E%3C/svg%3E"); --ball: #d7e84a; }
 :root[data-theme="light"] { --court-art: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 200' preserveAspectRatio='xMidYMid meet'%3E%3Cg fill='none' stroke='%23121212' stroke-opacity='0.07' stroke-width='0.6'%3E%3Crect x='2' y='2' width='96' height='196' rx='1'/%3E%3Cpath d='M0 100h100M2 30.5h96M2 169.5h96M50 30.5v139'/%3E%3C/g%3E%3Cpath d='M0 100h100' stroke='%23121212' stroke-opacity='0.14' stroke-width='1.4' stroke-dasharray='1.4 1.4'/%3E%3C/svg%3E"); --ball: #c8d93a; }
 
 /* v26ce: Marketplace kind colours, the same in every theme (For Sale gold, Free green, Looking For blue, Lost red, Found teal) */

@@ -15,7 +15,8 @@ test('themes: default is black and gold, light is a theme, black-gold is gone', 
   assert.ok(E.THEME_KEYS.indexOf('default') === 0 && E.THEME_KEYS.indexOf('light') >= 0 && E.THEME_KEYS.indexOf('black-gold') < 0);
   assert.ok(E.THEME_KEYS.indexOf('uae-national-day') >= 0);
   const css = rd('css/themes.css');
-  assert.ok(/:root, \[data-theme="default"\] \{[^}]*--canvas: #0b0b0c/.test(css), 'default canvas is black');
+  // 26ck: the black and gold values stay as the base (:root) for the decorative themes; Default itself is Baseline (tests/v26ck.test.js)
+  assert.ok(/:root \{[^}]*--canvas: #0b0b0c/.test(css), 'base canvas is black');
   assert.ok(/\[data-theme="light"\] \{[^}]*--canvas: #f1efea/.test(css), 'light theme exists');
   assert.ok(/data-theme="default"/.test(rd('index.html')));
 });

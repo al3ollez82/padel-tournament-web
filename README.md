@@ -1077,6 +1077,22 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26ck — Baseline design system (phase 3 of the premium SaaS redesign)
+
+The first step of the approved redesign (audit and concept in `design/saas-concept/`): the app gets the new "Baseline"
+look by default, without any change to pages, routes, permissions or business rules.
+- **Default theme is now Baseline light**: midnight top bar, light pages, white cards, blue buttons, a lime "live" signal,
+  Geist and Geist Mono fonts (self-hosted in `fonts/`, OFL). The old black and gold values stay as the base for the
+  decorative themes, which look exactly as before.
+- **New Dark theme** (`dark`): the same design at night, chosen on the Themes page. Engine `THEME_KEYS` gains `dark`;
+  SQL `56_theme_baseline.sql` adds its row to `public.themes` and updates the Default row (keys of players and
+  tournaments are untouched).
+- **css/baseline.css**: the component layer (buttons, inputs, switches, cards, badges, tabs, tables, scores, toasts,
+  dialogs, top bar, bottom bar, side panel), scoped to the Default and Dark themes. Tokens (`--bl-*`) in `css/themes.css`;
+  a club identity is `--bl-brand`, `--bl-brand-hover`, `--bl-brand-soft`, `--bl-signal`.
+- The default tournament picture is shown in blue under these two themes; organizer photos are untouched.
+- Deploy: run `supabase/56_theme_baseline.sql`, `supabase functions deploy api`, upload the site.
+
 ## Update 26cj — Marketplace listing page polish
 
 The listing page (`#/market/l/<id>`) looked unfinished: the details list had no inner spacing, Lost & Found showed the same
