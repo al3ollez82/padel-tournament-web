@@ -1077,6 +1077,14 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cr — League crown from the full table
+
+Fix. A league closed without the Close League button has no stored top three, and each browser used to work it out from the league data it received. A player outside the division (for example on the waiting list) only receives her own ranking lines, so her own screen ranked her 1st and showed the League Champion crown and gold medal. The server now works out the top three of such a league from the full table before it sends the league to a player, so everyone sees the same champion. A stored top three is sent as it is. Organizers are unchanged.
+
+- `js/engine.js` `leagueStateFor`; test `tests/v26cr.test.js`.
+- `supabase/57_fix_ladies_beginners_podium.sql`: one-off data fix that stores the real Ladies Beginners League top three (Zahra Malik, Reine Daou, Natasha Smallwood). Run it once in the SQL editor; it is not a migration.
+- Deploy: run the one-off SQL, `supabase functions deploy api`, upload the site.
+
 ## Update 26cq — Responsive pass and final check (phases 6 and 7 of the premium SaaS redesign)
 
 Visual only. Every main page was checked at 1920, 1440, 1280, 768, 390 and 360 px wide in the Default (light) and Dark themes, as a guest, a player and the admin: no JavaScript errors, no sideways scrolling, and the desktop sidebar holds exactly the links of the old menus. On phones the statistics ℹ and +N buttons were too small to tap and are now 28 px. Decorative themes (Halloween and the others) render the same as before.

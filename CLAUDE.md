@@ -1,7 +1,7 @@
 # CLAUDE.md: JVT Padel Community (read this first)
 
 Padel tournament + league web app (design D layout in black/gold with padel motifs by default; light and other themes selectable; PWA). Vanilla JS, no framework, no bundler, no top-level package.json.
-Current version: `APP_VERSION` in `js/engine.js` (26cq-1 at time of writing; next is 26cr-1).
+Current version: `APP_VERSION` in `js/engine.js` (26cr-1 at time of writing; next is 26cs-1).
 
 ## Golden rules
 1. **Do not change existing behaviour without explicit approval.** Rankings, qualification, draws, scheduling, courts, recorders and tournament settings are production business rules (see `docs/BUSINESS_RULES.md`).
@@ -34,7 +34,7 @@ node services/test.mjs                                      # 20 expected
 node worker/smm-render/test.mjs                             # Reel worker (renders a sample Reel if FFmpeg is installed)
 ```
 ## Release convention (per update)
-Bump `APP_VERSION`; add README "Update <version>" section; new SQL migration goes in the file lists in `supabase/tests/run.mjs` and `api.test.mjs` (one-off/seed scripts 32, 33, 36, 38 are not in the lists); new tournament/player columns need: Apps Script `TABLES`, `core.js` `COLS`, SQL migration, `SCHEMA_VERSION` bump (Apps Script currently '30'); rebuild generated files; zip the inner `padel-tournament-web` folder (`zip -qr padel-tournament-web.zip padel-tournament-web -x "*/node_modules/*"`).
+Bump `APP_VERSION`; add README "Update <version>" section; new SQL migration goes in the file lists in `supabase/tests/run.mjs` and `api.test.mjs` (one-off/seed scripts 32, 33, 36, 38, 57 are not in the lists); new tournament/player columns need: Apps Script `TABLES`, `core.js` `COLS`, SQL migration, `SCHEMA_VERSION` bump (Apps Script currently '30'); rebuild generated files; zip the inner `padel-tournament-web` folder (`zip -qr padel-tournament-web.zip padel-tournament-web -x "*/node_modules/*"`).
 Deploy: Netlify static upload of the inner folder; Supabase: run new SQL, `supabase functions deploy api` (and `supabase functions deploy smm --no-verify-jwt` when `supabase/functions/smm/` changed).
 
 ## Gotchas
