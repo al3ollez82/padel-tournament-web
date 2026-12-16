@@ -1748,3 +1748,7 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .mk-diff { table-layout: fixed; }
 .mk-diff th:first-child, .mk-diff td:first-child { width: 24%; }
 .mk-diff td { overflow-wrap: anywhere; }
+
+/* v26cl: the desktop sidebar (UI.sideNav) is hidden unless css/baseline.css shows it (Default and Dark themes, 1100px and up). */
+.sidenav { display: none; }
+@media print { .sidenav { display: none !important; } #app { padding-left: 0 !important; } }

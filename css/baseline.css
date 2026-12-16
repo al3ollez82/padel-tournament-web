@@ -185,3 +185,43 @@
 :root:is([data-theme="default"], [data-theme="dark"]) .tb-in .pill { background: rgba(255, 255, 255, .14); color: #FFFFFF; }
 :root:is([data-theme="default"], [data-theme="dark"]) .next-up .nu-side { font-weight: 600; text-shadow: none; }
 :root:is([data-theme="default"], [data-theme="dark"]) .next-up .nu-side.mine { color: var(--bl-signal); }
+
+/* ==========================================================================
+   26cl Baseline app shell (Phase 4): a fixed sidebar on wide screens.
+   The sidebar (UI.sideNav in js/menu.js) lists the same entries as the top tabs and the side panel.
+   It shows only on the Default and Dark themes from 1100px; below that, and on every other theme, the shell is unchanged.
+   ========================================================================== */
+@media (min-width: 1100px) {
+  :root:is([data-theme="default"], [data-theme="dark"]) { --bl-side-w: 256px; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sidenav { display: flex; flex-direction: column; position: fixed; z-index: 30; top: 0; bottom: 0; left: 0; width: var(--bl-side-w); background: var(--bl-nav-bg); border-right: 1px solid var(--bl-nav-line); color: var(--bl-nav-ink); padding: 18px 12px 12px; padding-left: max(12px, env(safe-area-inset-left)); }
+  :root:is([data-theme="default"], [data-theme="dark"]) #app:has(> .sidenav) { padding-left: var(--bl-side-w); }
+  :root:is([data-theme="default"], [data-theme="dark"]) #app:has(> .sidenav) > .topbar { display: none; }
+  :root:is([data-theme="default"], [data-theme="dark"]) #app:has(> .sidenav) > .page { max-width: 1200px; padding: 32px 40px 64px; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px; color: #FFFFFF; font-weight: 600; font-size: 0.98rem; letter-spacing: -0.01em; text-decoration: none; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-brand:hover { color: #FFFFFF; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-brand .pmark { color: #FFFFFF; flex: none; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-nav { flex: 1; overflow-y: auto; overscroll-behavior: contain; margin: 0 -4px; padding: 0 4px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .14) transparent; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-group { display: flex; flex-direction: column; gap: 1px; margin-bottom: 14px; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-label { padding: 6px 10px 4px; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #6B7891; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-link { display: flex; align-items: center; gap: 11px; min-height: 36px; padding: 0 10px; border-radius: var(--bl-r-md); color: var(--bl-nav-ink); font: inherit; font-size: 0.89rem; font-weight: 500; text-decoration: none; background: none; border: 0; width: 100%; text-align: left; cursor: pointer; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-link svg { width: 18px; height: 18px; flex: none; opacity: .9; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-link:hover { background: var(--bl-nav-hover); color: #FFFFFF; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-link[aria-current='page'] { background: var(--bl-nav-active); color: #FFFFFF; box-shadow: inset 3px 0 0 var(--bl-signal); }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-link .badge { margin-left: auto; flex: none; background: rgba(255, 255, 255, .12); color: #FFFFFF; font-family: var(--bl-mono); font-weight: 600; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-link[aria-current='page'] .badge { background: var(--bl-signal); color: var(--bl-signal-ink); }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-link:focus-visible { outline: 2px solid var(--bl-signal); outline-offset: -2px; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-foot { border-top: 1px solid var(--bl-nav-line); padding-top: 10px; display: flex; flex-direction: column; gap: 1px; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-logout { color: #F08A8A; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-logout:hover { color: #FFB4B4; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-user { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 10px; border-radius: var(--bl-r-md); background: rgba(255, 255, 255, .04); }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-user .avatar { width: 34px; height: 34px; flex: none; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-user .grow { min-width: 0; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-user b { display: block; color: #FFFFFF; font-size: 0.86rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-user small { display: block; color: #6B7891; font-size: 0.74rem; font-family: var(--bl-mono); }
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-user .nav-ico { color: var(--bl-nav-ink); flex: none; }
+}
+@media (min-width: 1100px) and (prefers-reduced-motion: no-preference) {
+  :root:is([data-theme="default"], [data-theme="dark"]) .sn-link { transition: background .14s, color .14s; }
+}
