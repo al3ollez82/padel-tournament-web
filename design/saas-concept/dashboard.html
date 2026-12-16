@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Organizer dashboard · concept</title>
+<link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="ds.css"><link rel="stylesheet" href="shell.css"><link rel="stylesheet" href="pages.css">
+</head>
+<body data-page="dash" data-role="org" data-title="Dashboard" data-crumbs='["Dashboard"]'>
+<div id="page">
+  <div class="page-head">
+    <div><h1>Good morning, Omar</h1><p>Wednesday 16 December · 2 matches on court now</p></div>
+    <div class="actions">
+      <a class="btn btn-ghost hide-sm" href="#">History</a>
+      <a class="btn btn-secondary hide-sm" href="#">Register as player</a>
+      <a class="btn btn-secondary hide-sm" href="#">Add organizer</a>
+      <a class="btn btn-primary" href="#"><svg class="ico sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Create tournament</a>
+    </div>
+  </div>
+
+  <!-- the four action cards that exist today, now ranked by urgency -->
+  <div class="g-kpi">
+    <div class="card kpi attention"><div class="kpi-label"><svg class="ico" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M12 8v8"/></svg>Results to enter</div><div class="kpi-value">9</div><div class="kpi-foot"><span>Live or finished without a score</span><a href="#">Enter results →</a></div></div>
+    <div class="card kpi"><div class="kpi-label"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>Live now</div><div class="kpi-value">2</div><div class="kpi-foot"><span class="badge live">On court</span><a href="#">Follow live →</a></div></div>
+    <div class="card kpi"><div class="kpi-label"><svg class="ico" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6z"/></svg>New members</div><div class="kpi-value">2</div><div class="kpi-foot"><span>Waiting for approval</span><a href="#">Review →</a></div></div>
+    <div class="card kpi"><div class="kpi-label"><svg class="ico" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/></svg>Organizer alerts</div><div class="kpi-value">11</div><div class="kpi-foot"><span>Unread</span><a href="#">Open alerts →</a></div></div>
+  </div>
+
+  <div class="g-main" style="margin-top:var(--s4)">
+    <div class="stack">
+      <section class="card">
+        <div class="card-head"><div><h2>Live now</h2><div class="sub">Scores update within seconds</div></div><a class="btn btn-secondary btn-sm" href="#">All results</a></div>
+        <div class="match">
+          <div class="team w">Layla Nasser &amp; Sam Ortiz<small>Main Draw · Semi-final</small></div>
+          <span class="score live"><b>3</b><b>2</b></span>
+          <div class="team r">Hana Okafor &amp; Ravi Shah<small>Court 1</small></div>
+          <div class="meta"><span class="badge live">Live</span><span>Spring Open</span><span>·</span><span>Started 10:05</span></div>
+        </div>
+        <div class="match">
+          <div class="team w">Mia Laurent &amp; Theo Brandt<small>Group A · Round 4</small></div>
+          <span class="score live"><b>7</b><b>5</b></span>
+          <div class="team r">Nora Ali &amp; Lucas Moreau<small>Court 3</small></div>
+          <div class="meta"><span class="badge live">Live</span><span>Weekend Americano</span><span>·</span><span>Started 09:30</span></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><div><h2>Matches played</h2><div class="sub">Per month, tournaments and leagues</div></div>
+          <div class="seg" role="group" aria-label="Statistics view"><button aria-pressed="true">All</button><button>Leagues</button><button>Tournaments</button></div></div>
+        <div class="card-body">
+          <div class="cols" id="cols"></div>
+          <div class="axis" id="axis"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><div><h2>Tournaments</h2><div class="sub">3 active · 11 closed</div></div><a class="btn btn-secondary btn-sm" href="#">Tournament statistics</a></div>
+        <div class="table-wrap">
+          <table class="dtable stack">
+            <thead><tr><th>Tournament</th><th>Format</th><th>Date</th><th>Stage</th><th>Entries</th></tr></thead>
+            <tbody>
+              <tr><td><b style="font-weight:500">Spring Open</b><div class="xs muted">Mix Double · Westside Courts</div></td><td data-l="Format">Group Stage</td><td data-l="Date">Thu 17 Dec</td><td><span class="badge live">Knockout</span></td><td><div class="fill"><div class="t"><i style="width:100%"></i></div><span>16/16</span></div></td></tr>
+              <tr><td><b style="font-weight:500">Weekend Americano</b><div class="xs muted">Men · Court 1-4</div></td><td data-l="Format">Americano</td><td data-l="Date">Wed 16 Dec</td><td><span class="badge info dot">Groups</span></td><td><div class="fill"><div class="t"><i style="width:100%"></i></div><span>24/24</span></div></td></tr>
+              <tr><td><b style="font-weight:500">Night Cup</b><div class="xs muted">Ladies · Harbour Club</div></td><td data-l="Format">Fixed pairs</td><td data-l="Date">Sat 9 Jan</td><td><span class="badge success dot">Registration</span></td><td><div class="fill"><div class="t"><i style="width:62%"></i></div><span>5/8</span></div></td></tr>
+              <tr><td><b style="font-weight:500">Autumn Classic</b><div class="xs muted">Mix Double · Westside Courts</div></td><td data-l="Format">Group Stage</td><td data-l="Date">Sat 14 Nov</td><td><span class="badge">Finished</span></td><td><div class="fill"><div class="t"><i style="width:100%"></i></div><span>12/12</span></div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="stack">
+      <section class="card">
+        <div class="card-head"><h2>Club at a glance</h2></div>
+        <div class="strip" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <div><div class="l">Registered players</div><div class="v">128</div></div>
+          <div style="border-left:1px solid var(--line)"><div class="l">Matches played</div><div class="v">642</div></div>
+          <div style="border-top:1px solid var(--line);border-left:0"><div class="l">Tournaments</div><div class="v">14</div><div class="d">3 active</div></div>
+          <div style="border-top:1px solid var(--line);border-left:1px solid var(--line)"><div class="l">Leagues</div><div class="v">2</div><div class="d">48 league players</div></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>Players by level</h2><span class="sub">128 players</span></div>
+        <div class="card-body hbars" id="levels"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>Recent alerts</h2><a class="small" href="#">View all</a></div>
+        <div class="lrow"><span class="ic"><svg class="ico" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/></svg></span><div class="tx"><b>Result entered: Group B, round 3</b><small>Weekend Americano</small></div><time>4 min</time></div>
+        <div class="lrow"><span class="ic"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><div class="tx"><b>New registration: Jonas Weber</b><small>Waiting for approval</small></div><time>22 min</time></div>
+        <div class="lrow"><span class="ic"><svg class="ico" viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12.1a1 1 0 0 1-1 .9H7.2a1 1 0 0 1-1-.9z"/><path d="M9 10V6.5a3 3 0 0 1 6 0V10"/></svg></span><div class="tx"><b>Listing waiting: used racket for sale</b><small>Marketplace</small></div><time>1 h</time></div>
+        <div class="lrow"><span class="ic"><svg class="ico" viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4z"/></svg></span><div class="tx"><b>Night Cup reached 5 of 8 teams</b><small>Registration</small></div><time>3 h</time></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>Leagues</h2><a class="small" href="#">Open leagues</a></div>
+        <div class="lrow"><span class="ic"><svg class="ico" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><div class="tx"><b>Winter League</b><small>3 divisions · league day 6 of 10</small></div><span class="badge success dot">Active</span></div>
+        <div class="lrow"><span class="ic"><svg class="ico" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span><div class="tx"><b>Ladies Thursday League</b><small>2 divisions · league day 3 of 8</small></div><span class="badge success dot">Active</span></div>
+      </section>
+    </div>
+  </div>
+  <p class="xs muted" style="margin-top:var(--s6)">Sample data. Every number on this page already exists on today's organizer dashboard; nothing new is calculated.</p>
+</div>
+<script src="shell.js"></script>
+<script>
+{
+  const months = [['Jul', 38], ['Aug', 41], ['Sep', 56], ['Oct', 71], ['Nov', 88], ['Dec', 64]];
+  const max = Math.max(...months.map((m) => m[1]));
+  document.getElementById('cols').innerHTML = months.map(([m, v]) => `<div class="c" title="${m}: ${v} matches"><b style="bottom:calc(${v / max * 100}% + 6px)">${v}</b><i style="height:${v / max * 100}%"></i></div>`).join('');
+  document.getElementById('axis').innerHTML = months.map((m) => `<span>${m[0]}</span>`).join('');
+  const lv = [['A', 9], ['B', 22], ['C+', 31], ['C', 38], ['D', 28]];
+  document.getElementById('levels').innerHTML = lv.map(([l, n]) => `<div class="hbar" title="Level ${l}: ${n} players"><span>Level ${l}</span><span class="t"><i style="width:${n / 38 * 100}%"></i></span><span class="n">${n}</span></div>`).join('');
+}
+</script>
+</body>
+</html>

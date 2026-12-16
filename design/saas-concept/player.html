@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Player home · concept</title>
+<link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="ds.css"><link rel="stylesheet" href="shell.css"><link rel="stylesheet" href="pages.css">
+<style>
+  .next { position: relative; overflow: hidden; border-radius: var(--r-xl); background: var(--navy); color: #C9D2E1; padding: var(--s6); isolation: isolate; }
+  .next::after { content: ''; position: absolute; inset: 0; z-index: -1; background: radial-gradient(ellipse 70% 100% at 100% 0%, rgba(37, 99, 235, .3), transparent 70%); }
+  .next .court { position: absolute; z-index: -1; inset: 0; opacity: .18; }
+  .next .top-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+  .next .vs { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--s4); margin: var(--s6) 0; }
+  .next .pair { display: grid; gap: 4px; color: #fff; font-weight: var(--w-medium); font-size: var(--t-lg); }
+  .next .pair small { color: #8B98AE; font-weight: var(--w-regular); font-size: var(--t-xs); }
+  .next .pair.r { text-align: right; }
+  .next .big { display: flex; gap: 6px; font: var(--w-semibold) 40px/1 var(--mono); color: var(--signal); }
+  .next .big span { color: #5D6A80; }
+  .next .info { display: flex; gap: var(--s5); flex-wrap: wrap; font-size: var(--t-sm); }
+  .next .info b { color: #fff; font-weight: var(--w-medium); }
+  .next .btn-primary { background: #fff; color: var(--midnight); }
+  .stats4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .stats4 > div { padding: var(--s4) var(--s5); border-left: 1px solid var(--line); }
+  .stats4 > div:first-child { border-left: 0; }
+  .stats4 .v { font: var(--w-semibold) 26px/1.1 var(--font); letter-spacing: -.02em; }
+  .stats4 .l { font-size: var(--t-sm); color: var(--muted); }
+  .tcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--s4); }
+  .tcard { display: grid; gap: var(--s2); padding: var(--s4) var(--s5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); color: var(--ink); text-decoration: none !important; box-shadow: var(--shadow-1); }
+  .tcard:hover { border-color: var(--line-strong); box-shadow: var(--shadow-2); }
+  .tcard b { font-weight: var(--w-semibold); }
+  .tcard small { color: var(--muted); font-size: var(--t-sm); }
+  @media (max-width: 599px) {
+    .next { padding: var(--s5); border-radius: var(--r-lg); }
+    .next .vs { gap: var(--s3); margin: var(--s5) 0; }
+    .next .pair { font-size: var(--t-md); }
+    .next .big { font-size: 30px; }
+    .stats4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stats4 > div:nth-child(3) { border-left: 0; }
+    .stats4 > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body data-page="home" data-role="player" data-title="Home" data-crumbs='["Home"]'>
+<div id="page">
+  <div class="page-head"><div><h1>Hello, Maya</h1><p>You have a match on court now and one tournament open for entries.</p></div><div class="actions hide-sm"><a class="btn btn-secondary" href="#">History</a></div></div>
+
+  <section class="next" aria-label="Your match">
+    <svg class="court" viewBox="0 0 400 200" preserveAspectRatio="none" fill="none" stroke="#fff" stroke-width="1.2" aria-hidden="true"><path d="M10 10h380v180H10zM200 10v180M10 60h380M10 140h380"/></svg>
+    <div class="top-row"><span class="badge live">Live now</span><span class="small">Weekend Americano · Group A</span></div>
+    <div class="vs">
+      <div class="pair">You &amp; Nadia Rahal<small>Level C+</small></div>
+      <div class="big"><b>7</b><span>–</span><b>5</b></div>
+      <div class="pair r">Clara Mendes &amp; Yara Nasser<small>Level C</small></div>
+    </div>
+    <div class="row between wrap"><div class="info"><span>Court <b>1</b></span><span>Started <b>09:30</b></span><span>Wed <b>16 Dec</b></span></div><a class="btn btn-primary" href="#">Open match</a></div>
+  </section>
+
+  <div class="section-title"><h2>My tournaments</h2><a href="#">All tournaments</a></div>
+  <div class="tcards">
+    <a class="tcard" href="#"><div class="row between"><b>Weekend Americano</b><span class="badge info dot">Groups</span></div><small>Wed 16 Dec · Mix Double</small><small>Your group: <b style="color:var(--ink);font-weight:500">Group A</b></small></a>
+    <a class="tcard" href="#"><div class="row between"><b>Spring Open</b><span class="badge live">Knockout</span></div><small>Thu 17 Dec · Mix Double</small><small>Your pair: <b style="color:var(--ink);font-weight:500">Maya &amp; Omar</b></small></a>
+    <a class="tcard" href="#"><div class="row between"><b>Night Cup</b><span class="badge success dot">Open for entries</span></div><small>Sat 9 Jan · Ladies · 5 of 8 teams</small><small style="color:var(--brand);font-weight:500">Enroll →</small></a>
+  </div>
+
+  <div class="section-title"><h2>My statistics</h2><a href="#">My history</a></div>
+  <section class="card stats4">
+    <div><div class="l">Matches</div><div class="v">38</div></div>
+    <div><div class="l">Wins</div><div class="v">24</div></div>
+    <div><div class="l">Win rate</div><div class="v">63%</div></div>
+    <div><div class="l">Titles</div><div class="v">2</div></div>
+  </section>
+
+  <div class="section-title"><h2>Latest results</h2><a href="#">My games</a></div>
+  <section class="card">
+    <div class="match"><div class="team w">You &amp; Nadia Rahal<small>Group A · Round 3</small></div><span class="score"><b class="win">6</b><b>4</b></span><div class="team r">Hana Okafor &amp; Zoe Park<small>Court 2</small></div></div>
+    <div class="match"><div class="team">You &amp; Nadia Rahal<small>Group A · Round 2</small></div><span class="score"><b>3</b><b class="win">6</b></span><div class="team r w">Elif Kaya &amp; Rosa Vidal<small>Court 4</small></div></div>
+  </section>
+  <p class="xs muted" style="margin-top:var(--s6)">Sample data. The same sections as today's player home, reordered so the next match and open entries come first.</p>
+</div>
+<script src="shell.js"></script>
+</body>
+</html>
