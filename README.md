@@ -1077,6 +1077,13 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cq — Responsive pass and final check (phases 6 and 7 of the premium SaaS redesign)
+
+Visual only. Every main page was checked at 1920, 1440, 1280, 768, 390 and 360 px wide in the Default (light) and Dark themes, as a guest, a player and the admin: no JavaScript errors, no sideways scrolling, and the desktop sidebar holds exactly the links of the old menus. On phones the statistics ℹ and +N buttons were too small to tap and are now 28 px. Decorative themes (Halloween and the others) render the same as before.
+
+- `css/baseline.css`: the 26cq section. `tools/app-ui-check.js`: the repeatable check (`node tools/app-ui-check.js [shotsFolder]`, needs Playwright; not part of `npm run check`).
+- Deploy: upload the site. No SQL, no function deploy.
+
 ## Update 26cp — Sign-in, profile and settings (phase 5d of the premium SaaS redesign)
 
 Visual only, Default and Dark themes only. On wide screens the sign-in page is a split screen: the midnight brand panel on the left, the form on the right (phones keep the banner above the form). The demo-mode note keeps its text inside its box. Profile forms keep a comfortable field width on wide screens, and file pickers look like the other buttons. The Social Media Manager and WhatsApp pages need the Supabase server and could not be shown in demo mode, so they only get the shared Baseline components.

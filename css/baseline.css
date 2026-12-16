@@ -319,3 +319,12 @@
 :root:is([data-theme="default"], [data-theme="dark"]) input[type="file"]::file-selector-button:hover { background: var(--bl-surface-2); }
 /* Settings cards: title and text with a little more rhythm */
 :root:is([data-theme="default"], [data-theme="dark"]) .card.stack-s > h3 { font-size: 1rem; margin: 0; }
+
+/* ==========================================================================
+   26cq Phases 6 and 7: responsive pass (styles only).
+   ========================================================================== */
+/* Phones: the statistics info buttons (ℹ) are big enough to tap */
+@media (max-width: 760px) {
+  :root:is([data-theme="default"], [data-theme="dark"]) .fx-info, :root:is([data-theme="default"], [data-theme="dark"]) .fx-tile .fx-info { width: 28px; height: 28px; font-size: 0.8rem; }
+  :root:is([data-theme="default"], [data-theme="dark"]) .fx-more { min-height: 28px; padding: 3px 10px; }
+}
