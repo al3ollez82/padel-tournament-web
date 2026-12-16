@@ -1077,6 +1077,13 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cn — Players, registrations, organizers and alerts (phase 5b of the premium SaaS redesign)
+
+Visual only, Default and Dark themes only. In the organizer player list every row now has the same shape: name and details on top, the account controls (block, JVT resident switch, new password, reset, email new password) on one line under them, or all on one line on very wide screens. Before, the controls wrapped differently from row to row. People and alert lists get a little more space and a soft hover.
+
+- `css/baseline.css`: the 26cn section. No markup, route or rule changes.
+- Deploy: upload the site. No SQL, no function deploy.
+
 ## Update 26cm — Dashboards and tournament pages (phase 5a of the premium SaaS redesign)
 
 Visual only, Default and Dark themes only. The organizer dashboard shows its "needs you" cards in one row and the key numbers as separate tiles, four to a row, on wide screens (no more grey joined grid). Section titles and live matches use the brand colour on light pages; lime stays for dark fills. On wide screens, fact lists such as a tournament's details run in two columns.

@@ -252,3 +252,22 @@
 }
 :root:is([data-theme="default"], [data-theme="dark"]) .kv span:first-child { color: var(--bl-muted); }
 :root:is([data-theme="default"], [data-theme="dark"]) .kv span:last-child { color: var(--bl-ink); }
+
+/* ==========================================================================
+   26cn Phase 5b: players, registrations, organizers and alerts (styles only).
+   ========================================================================== */
+/* Organizer player list: every row has the same shape. The name and details on top, the account controls on one line under them
+   (on very wide screens, everything on one line). Before, the controls wrapped differently from row to row. */
+:root:is([data-theme="default"], [data-theme="dark"]) form.pick[data-form="reset-pw"] { gap: 8px 10px; padding: 14px 16px; }
+:root:is([data-theme="default"], [data-theme="dark"]) form.pick[data-form="reset-pw"] > .grow { flex: 1 1 calc(100% - 60px); }
+@media (min-width: 761px) { :root:is([data-theme="default"], [data-theme="dark"]) form.pick[data-form="reset-pw"] > .grow + * { margin-left: 46px; } }
+:root:is([data-theme="default"], [data-theme="dark"]) form.pick[data-form="reset-pw"] > .input { min-height: 34px; height: 34px; font-size: 0.86rem; }
+:root:is([data-theme="default"], [data-theme="dark"]) form.pick[data-form="reset-pw"] .res-switch { white-space: nowrap; }
+@media (min-width: 1400px) {
+  :root:is([data-theme="default"], [data-theme="dark"]) form.pick[data-form="reset-pw"] { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; align-items: center; }
+  :root:is([data-theme="default"], [data-theme="dark"]) form.pick[data-form="reset-pw"] > .grow + * { margin-left: 0; }
+}
+/* Lists of people and alerts: a little more air, a soft hover */
+:root:is([data-theme="default"], [data-theme="dark"]) .card.flat > .pick { padding-top: 13px; padding-bottom: 13px; }
+:root:is([data-theme="default"], [data-theme="dark"]) .card.flat > a.pick:hover, :root:is([data-theme="default"], [data-theme="dark"]) .card.flat > .pick[data-act]:hover { background: var(--bl-surface-2, var(--bl-bg)); }
+:root:is([data-theme="default"], [data-theme="dark"]) .pick .avatar.sm { box-shadow: 0 0 0 1px var(--bl-line); }
