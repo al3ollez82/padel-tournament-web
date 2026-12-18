@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -1223,7 +1223,7 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, Center Co
     const res = await db.rpc('events_write', { p: { eventId: 'ev_bu1', actorId: 'x', actorRole: 'admin', create: { commitKey: 'test:bu1', importId: imp.id, draftHash: c.draftHash, event: { name: 'Pairs Cup', format: 'TOURNAMENT', event_date: '2027-01-23' } }, ops: out.ops } });
     assert.equal(res.error, null, res.error && res.error.message);
     assert.equal((await rows(`select count(*)::int c from tournaments`))[0].c, before, 'no tournament');
-    assert.deepEqual(out.totals, { groups: 2, members: 4, matches: 2, pairs: 4, rounds: 0, courts: 2, players: 4, enrolled: 4, unresolved: 0 });
+    assert.deepEqual(out.totals, { groups: 2, members: 4, matches: 2, knockouts: 0, pairs: 4, rounds: 0, courts: 2, players: 4, enrolled: 4, unresolved: 0 });
     assert.equal((await rows(`select model from events where id = 'ev_bu1'`))[0].model, 'GROUPS');
     assert.equal((await rows(`select count(*)::int c from event_matches where event_id = 'ev_bu1' and court_id in ('c1','c2')`))[0].c, 2);
     assert.equal((await rows(`select count(*)::int c from event_match_players where event_id = 'ev_bu1'`))[0].c, 8);
@@ -1636,6 +1636,69 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
     good(await sv({ action: 'events/import/apply', token: org.token, importId: up.id, draftHash: ch.draftHash || up.draftHash, version: ch.event.version, accept: ch.changes.filter((x) => !x.locked).map((x) => x.key), reject: [] }));
     const gu = good(await sv({ action: 'events/get', token: org.token, id: ce.event.id }));
     assert.equal(gu.event.settings.hideRounds, true); assert.equal(gu.play.hideRounds, true);
+  });
+  await test('26ct knockouts: imported with flight places and winners, filled from the flight ranking (set points) and from winners', async () => {
+    const R4 = of(4).slice(0, 4), B5 = of(5).slice(0, 4), nmP = (id) => { const p = people.find((x) => x.id === id); return p.first + ' ' + p.last; };
+    const [r1, r2, r3, r4] = R4.map(nmP), [b1, b2, b3, b4] = B5.map(nmP);
+    const doc = '# Squad Cup\nSaturday 17 April 2027 at JVT Padel Club, 45 minutes.\nTeam Reds: ' + [r1, r2, r3, r4].join(', ') + '\nTeam Blues: ' + [b1, b2, b3, b4].join(', ') + '\n' +
+      'Match 1 | Round 1 | Flight One | C1 | 18:00 | ' + r1 + ' & ' + r2 + ' vs ' + b1 + ' & ' + b2 + '\nMatch 2 | Round 1 | Flight One | C2 | 18:00 | ' + r3 + ' & ' + r4 + ' vs ' + b3 + ' & ' + b4 + '\n' +
+      'Match 3 | Round 2 | Flight One | C1 | 19:00 | ' + r1 + ' & ' + r2 + ' vs ' + b3 + ' & ' + b4 + '\nMatch 4 | Round 2 | Flight One | C2 | 19:00 | ' + r3 + ' & ' + r4 + ' vs ' + b1 + ' & ' + b2 + '\n' +
+      'Match 5 | QF1 | Cup | C1 | 20:00 | Flight One Reds 1 vs Flight One Blues 2\nMatch 6 | QF2 | Cup | C2 | 20:00 | Flight One Blues 1 vs Flight One Reds 2\nMatch 7 | Final | Cup | C1 | 21:00 | Winner Match 5 vs Winner Match 6';
+    const mt = (no, round, start, court, s1, s2) => ({ number: String(no), round, group: 'Flight One', side1: s1, side2: s2, court, date: '', start, end: '', format: '', notes: '', quote: 'Match ' + no });
+    reply = { fields: [{ field: 'name', value: 'Squad Cup', quote: 'Squad Cup' }, { field: 'eventDate', value: '2027-04-17', quote: 'Saturday 17 April 2027' }, { field: 'venue', value: 'JVT Padel Club', quote: 'JVT Padel Club' }, { field: 'matchMinutes', value: '45', quote: '45 minutes' }, { field: 'format', value: 'TEAM_CHALLENGE', quote: 'Squad' }],
+      courts: [], groups: [], missing: [], teams: [], players: [],
+      squads: [{ name: 'Team Reds', captain: '', players: [r1, r2, r3, r4], quote: 'Team Reds' }, { name: 'Team Blues', captain: '', players: [b1, b2, b3, b4], quote: 'Team Blues' }],
+      matches: [mt(1, 'Round 1', '18:00', 'C1', [r1, r2], [b1, b2]), mt(2, 'Round 1', '18:00', 'C2', [r3, r4], [b3, b4]), mt(3, 'Round 2', '19:00', 'C1', [r1, r2], [b3, b4]), mt(4, 'Round 2', '19:00', 'C2', [r3, r4], [b1, b2]),
+        { number: '7', round: 'Final', group: 'Cup', side1: ['Winner Match 5'], side2: ['Winner Match 6'], court: 'C1', date: '', start: '21:00', end: '', format: '', notes: '', quote: 'Match 7' }],
+      knockouts: [{ number: '5', bracket: 'Cup', round: 'QF1', side1: 'Flight One Reds 1', side2: 'Flight One Blues 2', court: 'C1', date: '', start: '20:00', end: '', quote: 'Match 5' },
+        { number: '6', bracket: 'Cup', round: 'QF2', side1: 'Flight One Blues 1', side2: 'Flight One Reds 2', court: 'C2', date: '', start: '20:00', end: '', quote: 'Match 6' }] };
+    const imp = good(await sv({ action: 'events/analyze', token: adminTok, source: 'PASTE', text: doc })).import;
+    const st = good(await sv({ action: 'events/import/structure', token: adminTok, importId: imp.id }));
+    assert.equal(st.plan.kind, 'GROUPS'); assert.equal(st.plan.matches.length, 4, 'the winner match went to the knockouts, not the group matches');
+    assert.deepEqual(st.plan.knockouts.map((k) => [k.number, k.textA, k.textB]), [['5', 'Flight One Reds 1', 'Flight One Blues 2'], ['6', 'Flight One Blues 1', 'Flight One Reds 2'], ['7', 'Winner Match 5', 'Winner Match 6']]);
+    assert.ok(!st.plan.players.some((p) => /Winner|Flight/.test(p.name)), 'positions are not players');
+    const v = good(await sv({ action: 'events/import/validate', token: adminTok, importId: imp.id }));
+    assert.equal(v.validation.counts.error, 0, JSON.stringify(v.validation.issues.filter((i) => i.level === 'error')));
+    const a = good(await sv({ action: 'events/import/approve', token: adminTok, importId: imp.id, draftHash: v.draftHash, acks: v.validation.issues.filter((i) => i.level === 'warning').map((i) => i.key) }));
+    const c = good(await sv({ action: 'events/import/create', token: adminTok, importId: imp.id, draftHash: a.draftHash }));
+    assert.deepEqual([c.totals.groups, c.totals.matches, c.totals.knockouts, c.totals.pairs], [2, 7, 3, 8]);
+    good(await sv({ action: 'events/status', token: adminTok, id: c.eventId, change: 'publish' }));
+    let g = good(await sv({ action: 'events/get', token: adminTok, id: c.eventId }));
+    const ko = (no) => g.play.matches.find((m) => m.no === no);
+    assert.deepEqual([ko(5).stage, ko(5).bracket, ko(5).koRound, ko(5).slotA, ko(7).slotB], ['KNOCKOUT', 'Cup', 'QF1', 'Flight One · Team Reds 1', 'Winner of match 6']);
+    assert.deepEqual([ko(5).groupA.name, ko(5).groupB.name, ko(7).groupA.name, ko(5).pairA.length], ['Team Reds', 'Team Blues', '', 0]);
+    assert.equal(g.play.flights[0].flight, 'Flight One');
+    const res = async (no, sets, extra) => { const m = ko(no); const r = await sv(Object.assign({ action: 'events/result', token: adminTok, id: c.eventId, matchId: m.id, version: m.version, step: 'ENTER', setScores: sets, confirm: true }, extra || {})); if (r.ok) g = r; return r; };
+    assert.match((await res(1, '', { scoreA: 6, scoreB: 2 })).error, /set scores/, 'a flight match needs set scores');
+    assert.match((await res(1, '5-5')).error, /level/);
+    good(await res(1, '5-3 4-5 10-8')); good(await res(2, '2-5 1-5')); good(await res(3, '5-0 5-1'));
+    assert.equal(ko(5).pairA.length, 0, 'not filled before the flight is finished');
+    const last = good(await res(4, '5-4 5-4'));
+    assert.equal(last.filled, 2, 'both quarter-finals filled');
+    const tbl = g.play.flights[0], reds = tbl.groups.find((x) => x.name === 'Team Reds'), blues = tbl.groups.find((x) => x.name === 'Team Blues');
+    assert.equal(tbl.done, true);
+    // Reds: r1&r2 won 2-1 and 2-0 (4 set points), r3&r4 lost 0-2 and won 2-0 (2). Blues: b3&b4 won 2-0, lost 0-2 (2); b1&b2 lost 1-2, lost 0-2 (1)
+    assert.deepEqual(reds.pairs.map((p) => [p.points, p.won]), [[4, 2], [2, 1]]); assert.deepEqual(blues.pairs.map((p) => [p.points, p.won]), [[2, 1], [1, 0]]);
+    assert.deepEqual(reds.pairs[0].playerIds.slice().sort(), [R4[0], R4[1]].sort()); assert.deepEqual(blues.pairs[0].playerIds.slice().sort(), [B5[2], B5[3]].sort());
+    assert.deepEqual(ko(5).pairA.map((p) => p.playerId).sort(), [R4[0], R4[1]].sort(), 'Reds 1'); assert.deepEqual(ko(5).pairB.map((p) => p.playerId).sort(), [B5[0], B5[1]].sort(), 'Blues 2');
+    assert.deepEqual(ko(6).pairA.map((p) => p.playerId).sort(), [B5[2], B5[3]].sort(), 'Blues 1'); assert.deepEqual(ko(6).pairB.map((p) => p.playerId).sort(), [R4[2], R4[3]].sort(), 'Reds 2');
+    const standBefore = JSON.stringify(g.play.standings.map((r) => [r.groupId, r.points, r.gamesWon]));
+    // both quarter-finals won by Reds pairs: the final is Reds v Reds, which a knockout match allows
+    good(await res(5, '5-2 5-1')); assert.equal(ko(7).pairA.length, 2);
+    assert.match((await res(6, '3-5 5-4')).error, /winner|level/i, 'a knockout match needs a winner');
+    good(await res(6, '3-5 2-5'));
+    assert.deepEqual([ko(7).groupA.name, ko(7).groupB.name], ['Team Reds', 'Team Reds']);
+    assert.deepEqual(ko(7).pairB.map((p) => p.playerId).sort(), [R4[2], R4[3]].sort());
+    assert.equal(JSON.stringify(g.play.standings.map((r) => [r.groupId, r.points, r.gamesWon])), standBefore, 'knockout matches do not count in the group standings');
+    // correcting a quarter-final changes the final's pair while the final is unplayed
+    const m6 = ko(6); g = good(await sv({ action: 'events/result', token: adminTok, id: c.eventId, matchId: m6.id, version: m6.version, step: 'EDIT', setScores: '5-3 5-2', confirm: true, reason: 'wrong sheet' }));
+    assert.deepEqual([ko(7).groupB.name, ko(7).pairB.map((p) => p.playerId).sort().join()], ['Team Blues', [B5[2], B5[3]].sort().join()]);
+    const fin = good(await res(7, '5-4 4-5 10-6'));
+    assert.equal(fin.play.matches.find((m) => m.no === 7).setScores, '5-4 4-5 10-6');
+    assert.deepEqual((await rows(`select score_a, score_b, sets_a, sets_b from event_matches where event_id = $1 and match_no = 7`, [c.eventId]))[0], { score_a: 10, score_b: 9, sets_a: 2, sets_b: 1 }, 'a match tie-break is one game');
+    assert.equal((await rows(`select set_scores from event_match_results where event_id = $1 order by seq desc limit 1`, [c.eventId]))[0].set_scores, '5-4 4-5 10-6');
+    // the database itself refuses a knockout result without a winner, and a group match between two pairs of one group
+    await assert.rejects(rows(`update event_matches set group_b_id = group_a_id where event_id = $1 and match_no = 1`, [c.eventId]));
   });
 }
 await test('unknown action', async () => { assert.equal((await call({ action: 'dropEverything' })).ok, false); });

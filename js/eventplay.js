@@ -37,9 +37,10 @@
   function pairText(p) { return p && p.length ? p.map(function (x) { return x.name; }).join(' & ') : 'Pair to be set'; }
   var STATUS_CLS = { SCHEDULED: '', LIVE: 'gold', PLAYED: 'warn', CONFIRMED: 'ok', CANCELLED: 'bad' };
   function statusPill(m) { return UI.pill(m.statusLabel || m.status, STATUS_CLS[m.status] || ''); }
-  function matchLabel(m) { return m.stage === 'FINAL' ? 'Championship Final' : 'Match ' + m.no; }
+  function matchLabel(m) { return m.stage === 'FINAL' ? 'Championship Final' : m.stage === 'KNOCKOUT' ? [m.bracket, m.koRound].filter(Boolean).join(' ') + (m.bracket || m.koRound ? ' · ' : '') + 'Match ' + m.no : 'Match ' + m.no; }
+  function usesSets(m) { return m.stage === 'KNOCKOUT' || !!m.flight; }      // 26ct: these results are entered as set scores
   function whenText(m) { return [m.date ? day(m.date) : 'Date to be set', m.start ? tm(m.start) + (m.end ? '–' + tm(m.end) : '') : 'time to be set', m.court || 'court to be set'].join(' · '); }
-  function scoreText(m) { return m.scoreA == null ? '' : m.scoreA + '–' + m.scoreB; }
+  function scoreText(m) { return m.scoreA == null ? '' : m.setScores ? m.setScores.replace(/-/g, '–') : m.scoreA + '–' + m.scoreB; }
   function byTime(a, b) { return String(a.date || '9999').localeCompare(String(b.date || '9999')) || String(a.start || '99').localeCompare(String(b.start || '99')) || a.no - b.no; }
   function groupLink(base, g) { return '<a href="' + esc(base + (base.indexOf('?') >= 0 ? '&' : '?') + 'g=' + encodeURIComponent(g.id)) + '">' + dot(g) + esc(g.name) + '</a>'; }
   function groupOf(play, id) { return play.groups.filter(function (g) { return g.id === id; })[0] || null; }
@@ -48,9 +49,13 @@
   function matchCard(m, play, extra, mine) {
     if (m.hidden) return hiddenCard(m);
     var win = m.winner;
-    var side = function (g, pair, w) { var gg = groupOf(play, g.id) || g; return '<div class="ev-side' + (w ? ' won' : '') + '"><b>' + dot(gg) + esc(g.name) + '</b><span class="small">' + esc(pairText(pair)) + '</span></div>'; };
-    return '<section class="card ev-match' + (m.stage === 'FINAL' ? ' ev-final-match' : '') + (mine ? ' ev-mine-match' : '') + '"><div class="row between wrap"><span class="small muted">' + esc(matchLabel(m) + (m.round && m.stage !== 'FINAL' ? ' · ' + m.round : '') + ' · ' + whenText(m)) + '</span>' + statusPill(m) + '</div>' +
-      '<div class="ev-vs">' + side(m.groupA, m.pairA, win === 'A') + '<div class="ev-score">' + (m.scoreA != null ? esc(scoreText(m)) : '<span class="muted">v</span>') + '</div>' + side(m.groupB, m.pairB, win === 'B') + '</div>' + (m.notes ? '<p class="muted small">' + esc(m.notes) + '</p>' : '') + (extra || '') + '</section>';
+    var side = function (g, pair, w, slot) {
+      var gg = groupOf(play, g.id) || g;
+      if (m.stage === 'KNOCKOUT' && pair.length !== 2) return '<div class="ev-side"><b>' + (g.name ? dot(gg) + esc(g.name) : '<span class="muted">To be decided</span>') + '</b><span class="small muted">' + esc(slot || 'Pair to be set') + '</span></div>';
+      return '<div class="ev-side' + (w ? ' won' : '') + '"><b>' + dot(gg) + esc(g.name) + '</b><span class="small">' + esc(pairText(pair)) + '</span>' + (m.stage === 'KNOCKOUT' && slot ? '<span class="small muted">' + esc(slot) + '</span>' : '') + '</div>';
+    };
+    return '<section class="card ev-match' + (m.stage === 'FINAL' ? ' ev-final-match' : '') + (mine ? ' ev-mine-match' : '') + '"><div class="row between wrap"><span class="small muted">' + esc(matchLabel(m) + (m.round && m.stage === 'GROUP' ? ' · ' + m.round : '') + (m.flight ? ' · ' + m.flight : '') + ' · ' + whenText(m)) + '</span>' + statusPill(m) + '</div>' +
+      '<div class="ev-vs">' + side(m.groupA, m.pairA, win === 'A', m.slotA) + '<div class="ev-score">' + (m.scoreA != null ? esc(scoreText(m)) : '<span class="muted">v</span>') + '</div>' + side(m.groupB, m.pairB, win === 'B', m.slotB) + '</div>' + (m.notes ? '<p class="muted small">' + esc(m.notes) + '</p>' : '') + (extra || '') + '</section>';
   }
 
   /** 26cb: a match of a round that is still hidden from players: blurred, with only its time and court. */
@@ -172,7 +177,7 @@
 
   function matchForm(d, m) {
     var e = d.event, play = d.play, dr = st.edit.draft;
-    var gA = groupOf(play, dr.groupA), gB = groupOf(play, dr.groupB), fin = m && m.stage === 'FINAL';
+    var gA = groupOf(play, dr.groupA), gB = groupOf(play, dr.groupB), fin = m && (m.stage === 'FINAL' || m.stage === 'KNOCKOUT');      // 26ct: a knockout match's groups and pairs are filled by the app
     var mem = function (g) { return g ? g.members.map(function (x) { return [x.playerId, x.name]; }) : []; };
     var pairSel = function (side, g, i) { var cur = (side === 'A' ? dr.pairA : dr.pairB)[i] || ''; return '<select class="input" name="pair' + side + i + '"' + (fin ? ' disabled' : '') + ' aria-label="' + (g ? esc(g.name) : 'Side ' + side) + ' player ' + (i + 1) + '"><option value="">' + (g ? 'Player ' + (i + 1) : 'Choose the group first') + '</option>' + opts(mem(g), cur) + '</select>'; };
     var groupSel = function (side, val) { return '<select class="input" name="group' + side + '" data-change="evm-group" data-side="' + side + '"' + (fin ? ' disabled' : '') + ' required><option value="">Choose a group</option>' + opts(play.groups.map(function (g) { return [g.id, g.name]; }), val) + '</select>'; };
@@ -210,7 +215,7 @@
     }
     var edit = st.edit && st.edit.eventId === e.id ? matchForm(d, st.edit.id ? play.matches.filter(function (m) { return m.id === st.edit.id; })[0] : null) : '';
     var rounds = {}, order = [];
-    play.matches.slice().sort(byTime).forEach(function (m) { var k = m.round || (m.stage === 'FINAL' ? 'Final' : 'Matches'); if (!rounds[k]) { rounds[k] = []; order.push(k); } rounds[k].push(m); });
+    play.matches.slice().sort(byTime).forEach(function (m) { var k = m.stage === 'KNOCKOUT' ? (m.bracket || 'Knockout') : m.round || (m.stage === 'FINAL' ? 'Final' : 'Matches'); if (!rounds[k]) { rounds[k] = []; order.push(k); } rounds[k].push(m); });
     var list = order.map(function (k) {
       return UI.sectionHead(k, UI.pill(String(rounds[k].length))) + '<div class="stack-s">' + rounds[k].map(function (m) {
         var done = m.status === 'PLAYED' || m.status === 'CONFIRMED';
@@ -218,7 +223,7 @@
           (m.status !== 'LIVE' && m.status !== 'CANCELLED' && m.pairA.length === 2 && m.pairB.length === 2 ? '<button class="btn ghost small" data-act="evm-status" data-id="' + esc(e.id) + '" data-match="' + esc(m.id) + '" data-status="LIVE">Mark live</button>' : '') +
           (m.status === 'LIVE' || m.status === 'CANCELLED' ? '<button class="btn ghost small" data-act="evm-status" data-id="' + esc(e.id) + '" data-match="' + esc(m.id) + '" data-status="SCHEDULED">Back to scheduled</button>' : '') +
           (m.stage !== 'FINAL' && m.status !== 'CANCELLED' ? '<button class="btn ghost small" data-act="evm-status" data-id="' + esc(e.id) + '" data-match="' + esc(m.id) + '" data-status="CANCELLED">Cancel</button>' : '') +
-          (m.stage !== 'FINAL' ? '<button class="btn ghost small danger" data-act="evm-delete" data-id="' + esc(e.id) + '" data-match="' + esc(m.id) + '">Delete</button>' : '') + '</div>' : '';
+          (m.stage === 'GROUP' ? '<button class="btn ghost small danger" data-act="evm-delete" data-id="' + esc(e.id) + '" data-match="' + esc(m.id) + '">Delete</button>' : '') + '</div>' : '';
         return matchCard(m, play, ops2);
       }).join('') + '</div>';
     }).join('');
@@ -229,21 +234,25 @@
   function resultsTab(d) {
     var e = d.event, play = d.play, can = d.can || {}, c = play.counts;
     var head = '<section class="card stack-s"><div class="row wrap ev-counts">' + [['Matches', c.matches], ['Live', c.live], ['To confirm', c.entered], ['Confirmed', c.confirmed]].map(function (k) { return '<div><b>' + esc(k[1]) + '</b><span class="muted small">' + esc(k[0]) + '</span></div>'; }).join('') + '</div>' +
-      (can.results ? '<p class="muted small">Enter the games each pair won. A result counts for the two groups once it is confirmed. Changing or clearing a confirmed result needs a reason and is kept in Event History.</p>' :
+      (can.results ? '<p class="muted small">Enter the games each pair won' + (play.matches.some(usesSets) ? ', or the set scores (for example 5-3 4-5 10-8) where a match asks for them; knockout pairs fill in by themselves once the matches before them are confirmed' : '') + '. A result counts for the two groups once it is confirmed. Changing or clearing a confirmed result needs a reason and is kept in Event History.</p>' :
         '<div class="banner">' + (e.status === 'COMPLETED' ? 'This event is completed. Only an admin can change its results.' : 'Results can be entered once the event is published.') + '</div>') + '</section>';
     var live = play.matches.filter(function (m) { return m.status !== 'CANCELLED'; }).sort(function (a, b) {
       var w = { LIVE: 0, PLAYED: 1, SCHEDULED: 2, CONFIRMED: 3 };
       return (w[a.status] - w[b.status]) || byTime(a, b);
     });
     // 26cb: say up front why some matches take no result (a missing pair, usually a name without an account)
-    var unpaired = can.results ? live.filter(function (m) { return !(m.pairA.length === 2 && m.pairB.length === 2); }).length : 0;
+    var unpaired = can.results ? live.filter(function (m) { return m.stage !== 'KNOCKOUT' && !(m.pairA.length === 2 && m.pairB.length === 2); }).length : 0;
     if (unpaired) head += '<div class="banner">' + esc(plural(unpaired, 'match', 'matches')) + ' cannot take a result yet because a pair is not set. This usually means a name from the document is not linked to a player account: see Players, “Names without an account”, add the right accounts to their groups, then set the pairs in Match Schedule.</div>';
     var cards = live.map(function (m) {
       if (!can.results) return matchCard(m, play);
-      var ready = m.pairA.length === 2 && m.pairB.length === 2, f = 'data-id="' + esc(e.id) + '" data-match="' + esc(m.id) + '" data-version="' + esc(m.version) + '"';
+      var ready = m.pairA.length === 2 && m.pairB.length === 2, sets = usesSets(m), f = 'data-id="' + esc(e.id) + '" data-match="' + esc(m.id) + '" data-version="' + esc(m.version) + '"' + (sets ? ' data-sets="1"' : '');
       var form;
-      if (!ready) form = '<p class="muted small">Set both pairs first (Match Schedule' + (m.stage === 'FINAL' ? ', or the captains in Championship Final' : '') + ').</p>';
+      if (!ready) form = '<p class="muted small">' + (m.stage === 'KNOCKOUT' ? 'The pairs are filled in by the app once the flight or the earlier match is confirmed.' : 'Set both pairs first (Match Schedule' + (m.stage === 'FINAL' ? ', or the captains in Championship Final' : '') + ').') + '</p>';
       else if (m.status === 'CONFIRMED') form = '<div class="row wrap"><button class="btn ghost small" data-act="evr-edit" ' + f + '>Correct the result</button><button class="btn ghost small danger" data-act="evr-clear" ' + f + '>Clear the result</button></div>';
+      else if (sets) form = '<form class="row wrap ev-score-form" data-form="evResult" ' + f + ' data-status="' + esc(m.status) + '">' +
+        '<label class="field ev-sets-in"><span class="small">Set scores, ' + esc(m.groupA.name) + ' first</span><input class="input" name="sets" required autocomplete="off" placeholder="5-3 4-5 10-8" value="' + esc(m.setScores || '') + '"></label>' +
+        '<button class="btn small" type="submit" value="confirm">Save and confirm</button><button class="btn ghost small" type="submit" value="enter">' + (m.status === 'PLAYED' ? 'Save' : 'Save, confirm later') + '</button>' +
+        (m.status === 'PLAYED' ? '<button class="btn ghost small" type="button" data-act="evr-confirm" ' + f + '>Confirm ' + esc(scoreText(m)) + '</button><button class="btn ghost small danger" type="button" data-act="evr-clear" ' + f + '>Clear</button>' : '') + '</form>';
       else form = '<form class="row wrap ev-score-form" data-form="evResult" ' + f + ' data-status="' + esc(m.status) + '">' +
         '<label class="ev-score-in"><span class="small">' + esc(m.groupA.name) + '</span><input class="input" type="number" name="a" min="0" max="99" inputmode="numeric" required value="' + esc(m.scoreA == null ? '' : m.scoreA) + '"></label>' +
         '<label class="ev-score-in"><span class="small">' + esc(m.groupB.name) + '</span><input class="input" type="number" name="b" min="0" max="99" inputmode="numeric" required value="' + esc(m.scoreB == null ? '' : m.scoreB) + '"></label>' +
@@ -252,6 +261,23 @@
       return matchCard(m, play, form);
     }).join('');
     return head + (cards ? '<div class="stack-s">' + cards + '</div>' : UI.empty('No matches yet', 'Make the schedule first.'));
+  }
+
+  // 26ct: inside each flight, the pairs of each group in order: set points, matches won, set difference, game difference, fewest games conceded.
+  function flightsHtml(play, manageId) {
+    var fl = play.flights || [];
+    if (!fl.length) return '';
+    var ko = play.counts && play.counts.knockouts;
+    return '<section class="card stack-s"><div class="row between wrap"><h3>Flight tables</h3>' + (manageId && ko ? '<button class="btn ghost small" data-act="evk-fill" data-id="' + esc(manageId) + '">Fill the knockout pairs again</button>' : '') + '</div>' +
+      '<p class="muted small">Inside each flight, the pairs of each group: 1 point per set won (the match tie-break counts as a set), then matches won, set difference, game difference and fewest games conceded. Only confirmed results count.' + (ko ? ' When every match of a flight is confirmed, its places go into the knockout matches.' : '') + '</p>' +
+      fl.map(function (f) {
+        return '<details class="ev-section"' + (f.done ? '' : ' open') + '><summary><b>' + esc(f.flight) + '</b> ' + UI.pill(f.done ? 'Finished' : f.confirmed + ' of ' + f.matches + ' confirmed', f.done ? 'ok' : '') + '</summary>' +
+          f.groups.map(function (g) {
+            return '<h4 class="small">' + esc(g.name) + '</h4>' + table(['#', 'Pair', 'P', 'W', 'Pts', 'Sets +/−', 'Games +/−', 'Conceded'], g.pairs.map(function (p) {
+              return '<tr>' + td(p.rank + (p.level ? ' =' : '')) + td(p.names.join(' & ')) + td(p.played) + td(p.won) + '<td><b>' + esc(p.points) + '</b></td>' + td(p.setDiff) + td(p.gameDiff) + td(p.gamesLost) + '</tr>';
+            }), 'ev-flight') + (g.pairs.some(function (p) { return p.level; }) ? '<p class="muted small">"=" level on everything: listed in schedule order. Check before the knockouts.</p>' : '');
+          }).join('') + '</details>';
+      }).join('') + '</section>';
   }
 
   function standingsTab(d) {
@@ -265,7 +291,7 @@
         (canSet ? '<form class="row wrap" data-form="evTie" data-id="' + esc(e.id) + '">' + c.rows.map(function (r, i) { return field(r.name, '<select class="input" name="pos_' + esc(r.groupId) + '">' + opts(c.rows.map(function (x, j) { return [String(j + 1), String(j + 1)]; }), String(i + 1)) + '</select>'); }).join('') +
           '<button class="btn small" type="submit">Save the order</button></form>' : '') + '</section>';
     }).join('');
-    return '<section class="card stack-s"><h3>Group standings</h3>' + standingsTable(play, base) + '</section>' + ties + (play.champion ? '<div class="banner gold ev-champion">🏆 Champion: <b>' + esc(play.champion.name) + '</b></div>' : '');
+    return '<section class="card stack-s"><h3>Group standings</h3>' + standingsTable(play, base) + '</section>' + ties + flightsHtml(play, can.results || can.play ? e.id : '') + (play.champion ? '<div class="banner gold ev-champion">🏆 Champion: <b>' + esc(play.champion.name) + '</b></div>' : '');
   }
 
   function finalTab(d) {
@@ -344,6 +370,10 @@
         '<div><button class="btn gold" type="submit">' + (pair.length ? 'Change the pair' : 'Pick this pair') + '</button></div></form></section>';
     }
     var finalCard = f ? '<section class="card stack-s"><h3>Championship Final</h3>' + (play.matches.filter(function (m) { return m.id === f.matchId; }).map(function (m) { return matchCard(m, play); }).join('')) + '</section>' : '';
+    // 26ct: the knockout matches by bracket; a side shows its position until the app fills its pair
+    var kos = play.matches.filter(function (m) { return m.stage === 'KNOCKOUT' && m.status !== 'CANCELLED'; }).sort(byTime), brk = {}, border = [];
+    kos.forEach(function (m) { var k = m.bracket || 'Knockout'; if (!brk[k]) { brk[k] = []; border.push(k); } brk[k].push(m); });
+    finalCard += border.map(function (k) { return '<details class="card ev-section"><summary><b>' + esc(k) + '</b> <span class="badge">' + esc(brk[k].length) + '</span></summary><div class="stack-s">' + brk[k].map(function (m) { return matchCard(m, play, '', (me.matchIds || []).indexOf(m.id) >= 0); }).join('') + '</div></details>'; }).join('');
     var rounds = {}, order = [];
     play.matches.filter(function (m) { return m.stage === 'GROUP' && m.status !== 'CANCELLED'; }).sort(byTime).forEach(function (m) { var k = m.round || 'Matches'; if (!rounds[k]) { rounds[k] = []; order.push(k); } rounds[k].push(m); });
     var roundsHtml = order.map(function (k) { return '<h4>' + esc(k) + '</h4>' + rounds[k].map(function (m) { return matchCard(m, play, '', (me.matchIds || []).indexOf(m.id) >= 0); }).join(''); }).join('');
@@ -353,7 +383,7 @@
       : '<details class="card ev-section"><summary><b>All matches</b> <span class="badge">' + esc(play.counts.matches) + '</span></summary><div class="stack-s">' + roundsHtml + '</div></details>';
     return (play.champion ? '<div class="banner gold ev-champion">🏆 Champion: <b>' + esc(play.champion.name) + '</b>' + (myG && play.champion.groupId === myG.id ? ' Congratulations!' : '') + '</div>' : '') + you + pick +
       UI.sectionHead('Your matches', mine.length ? UI.pill(String(mine.length)) : '') + (mine.length ? '<div class="stack-s">' + mine.map(function (m) { return matchCard(m, play, '', true); }).join('') + '</div>' : UI.banner(hiddenLeft ? 'Your matches appear round by round, when each round ends.' : myG ? 'No match is set for you yet. Your captain or the organizer sets the pairs.' : 'You are not in a group of this event.')) +
-      UI.sectionHead('Group standings') + '<section class="card">' + standingsTable(play, base) + '</section>' + finalCard + all;
+      UI.sectionHead('Group standings') + '<section class="card">' + standingsTable(play, base) + '</section>' + flightsHtml(play, '') + finalCard + all;
   }
 
   UI.evPlay = { tab: function (name, d) {
@@ -461,11 +491,15 @@
     return call('events/result', Object.assign({ id: id, matchId: el.dataset.match, version: Number(el.dataset.version), step: step }, extra || {})).then(function (r) {
       if (!r || !r.ok) { if (r && r.conflict) host().reload(id); UI.toast((r && r.error) || 'Not saved.', true); return; }
       host().patch(id, r); delete st.hist[id];
-      UI.toast(step === 'CLEAR' ? 'Result cleared.' : step === 'CONFIRM' || (extra && extra.confirm) ? 'Result confirmed. The standings are updated.' : 'Result saved. Confirm it to count.');
+      UI.toast((step === 'CLEAR' ? 'Result cleared.' : step === 'CONFIRM' || (extra && extra.confirm) ? 'Result confirmed. The standings are updated.' : 'Result saved. Confirm it to count.') + (r.filled ? ' Knockout pairs filled in.' : ''));
       host().rerender();
     });
   }
   F.evResult = function (form, data) {
+    if (form.dataset.sets === '1') {
+      if (!String(data.sets || '').trim()) { UI.toast('Enter the set scores, for example 5-3 4-5 10-8.', true); return; }
+      return result(form, form.dataset.status === 'PLAYED' ? 'EDIT' : 'ENTER', { setScores: data.sets, confirm: data._submitter === 'confirm' });
+    }
     var a = data.a, b = data.b;
     if (a === '' || b === '') { UI.toast('Enter both scores.', true); return; }
     var confirm2 = data._submitter === 'confirm';
@@ -473,6 +507,11 @@
   };
   A['evr-confirm'] = function (el) { result(el, 'CONFIRM'); };
   A['evr-edit'] = function (el) {
+    if (el.dataset.sets === '1') {
+      var t = window.prompt('The new set scores, first group first (for example 5-3 4-5 10-8):'); if (!t) return;
+      var why = window.prompt('Why is the confirmed result changed? This is kept in Event History.'); if (!why) return;
+      return result(el, 'EDIT', { setScores: t, confirm: true, reason: why });
+    }
     var s = window.prompt('The new score, as games of the first group then the second (for example 6-4):'); if (!s) return;
     var m = String(s).match(/^\s*(\d{1,2})\s*[-–:\s]\s*(\d{1,2})\s*$/); if (!m) { UI.toast('Write the score like 6-4.', true); return; }
     var reason = window.prompt('Why is the confirmed result changed? This is kept in Event History.'); if (!reason) return;
@@ -501,6 +540,7 @@
   }
   F.evfPick = function (form) { return pick(form, false); };
   F.evfPickMine = function (form) { return pick(form, true); };
+  A['evk-fill'] = function (el) { run(el.dataset.id, 'events/knockout/fill', {}, function (r) { UI.toast(r && r.filled ? 'Knockout pairs updated.' : 'The knockout pairs are already up to date.'); }); };
   A['evh-refresh'] = function (el) { loadHistory(el.dataset.id, true); };
   A['ev-hide-rounds'] = function (el) { var on = el.dataset.hide === 'true'; run(el.dataset.id, 'events/rounds/hide', { hide: on }, function () { UI.toast(on ? 'Rounds are now hidden from players until each one ends.' : 'Players now see every round.'); }); };
 })();

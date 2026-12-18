@@ -56,7 +56,7 @@ export function monitor(L, { nowLocal }) {
   // ---- matches: pairs, times, results due, running late
   const mins = L.minutes || DEFAULT_MINUTES;
   for (const m of live) {
-    if (m.pairA.length !== 2 || m.pairB.length !== 2) add('warning', 'matches', label(m), 'No pair yet for ' + [m.pairA.length !== 2 ? m.groupA.name : '', m.pairB.length !== 2 ? m.groupB.name : ''].filter(Boolean).join(' and ') + '.');
+    if (m.stage !== 'KNOCKOUT' && (m.pairA.length !== 2 || m.pairB.length !== 2)) add('warning', 'matches', label(m), 'No pair yet for ' + [m.pairA.length !== 2 ? m.groupA.name : '', m.pairB.length !== 2 ? m.groupB.name : ''].filter(Boolean).join(' and ') + '.');
     const missing = [!m.date ? 'date' : '', !m.start ? 'time' : '', !m.courtId ? 'court' : ''].filter(Boolean);
     if (missing.length && !['PLAYED', 'CONFIRMED'].includes(m.status)) add('warning', 'matches', label(m), 'Has no ' + missing.join(', ') + ' yet.');
     if (m.status === 'PLAYED') add('info', 'results', label(m), 'Result entered (' + m.scoreA + '-' + m.scoreB + ') but not confirmed yet; it counts once confirmed.');
@@ -74,8 +74,8 @@ export function monitor(L, { nowLocal }) {
     if (c.kind === 'COURT') add('error', 'courts', label(b), (b.court || 'The court') + ': overlaps ' + label(a) + ' (' + a.start + ' on ' + a.date + ').');
     else add('error', 'clashes', label(b), (L.nameOf(c.playerId) || 'A player') + ': also plays ' + label(a) + ' (' + a.start + ' on ' + a.date + ').');
   }
-  const groupLeft = live.filter((m) => m.stage !== 'FINAL' && m.status !== 'CONFIRMED').length;
-  if (live.some((m) => m.stage !== 'FINAL') && !groupLeft && !L.final && L.groups.length >= 2) add('info', 'final', 'Championship Final', 'Every group match is confirmed. The final can be set up.');
+  const groupLeft = live.filter((m) => m.stage === 'GROUP' && m.status !== 'CONFIRMED').length;
+  if (live.some((m) => m.stage === 'GROUP') && !groupLeft && !L.final && L.groups.length >= 2) add('info', 'final', 'Championship Final', 'Every group match is confirmed. The final can be set up.');
   if (L.final && L.final.status === 'OPEN') add('info', 'final', 'Championship Final', 'Waiting for ' + [L.final.pairA.length !== 2 ? L.final.groupA.name : '', L.final.pairB.length !== 2 ? L.final.groupB.name : ''].filter(Boolean).join(' and ') + ' to pick their pair.');
 
   const order = { error: 0, warning: 1, info: 2 };

@@ -12,7 +12,9 @@
 //   events/match/save    { id, version, match: { id?, groupA, groupB, roundId, court, date, start, end, pairA, pairB, notes } }   manager
 //   events/match/status  { id, version, matchId, status: SCHEDULED|LIVE|CANCELLED }                                    manager
 //   events/match/delete  { id, version, matchId }                          an unplayed match                              manager
-//   events/result        { id, matchId, version, action: ENTER|CONFIRM|EDIT|CLEAR, scoreA, scoreB, confirm, reason }   manager
+//   events/result        { id, matchId, version, action: ENTER|CONFIRM|EDIT|CLEAR, scoreA, scoreB, setScores, confirm, reason }   manager
+//                        26ct: setScores "5-3 4-5 10-8" gives the games and sets; then the knockout pairs are filled (knockout.js)
+//   events/knockout/fill { id }   fill the knockout matches' pairs again from the flights and winners                  manager
 //                        (a completed event: admin only)
 //   events/tie/set       { id, version, order: [groupId] }                 the organizer's order for groups level on everything   manager
 //   events/final/open    { id, version }   1st against 2nd, once every group match has a confirmed result             manager
@@ -26,6 +28,7 @@
 import * as G from './groups.js';
 import * as M from './model.js';
 import * as P from './matching.js';
+import * as K from './knockout.js';
 
 export const MATCH_STATUS_LABEL = { SCHEDULED: 'Scheduled', LIVE: 'Live', PLAYED: 'Result entered', CONFIRMED: 'Confirmed', CANCELLED: 'Cancelled' };
 export const RESULT_ACTION_LABEL = { ENTER: 'Result entered', CONFIRM: 'Result confirmed', EDIT: 'Result changed', CLEAR: 'Result removed' };
@@ -72,6 +75,7 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     const standings = x.groups.map((g) => { const r = stored.get(g.id) || { rank: 0, played: 0, won: 0, tied: 0, lost: 0, points: 0, games_won: 0, games_lost: 0, diff: 0, tie_flag: false }; return { rank: r.rank, groupId: g.id, name: g.name, pool: g.pool || '', color: g.color || '', played: r.played, won: r.won, tied: r.tied, lost: r.lost, points: r.points, gamesWon: r.games_won, gamesLost: r.games_lost, diff: r.diff, tieFlag: !!r.tie_flag, medal: '' }; })
       .sort((a, b) => (a.rank || 999) - (b.rank || 999));
     standings.forEach((r, i) => { r.medal = r.played || x.matches.some((m) => shown(m) && m.status === 'CONFIRMED') ? MEDALS[i] || '' : ''; });
+    const winSide = (m) => { const w = K.winnerOf(Object.assign({}, m, { status: 'CONFIRMED' })); return w ? w.side : m.score_a === m.score_b ? 'TIE' : m.score_a > m.score_b ? 'A' : 'B'; };
     const pair = (m, side) => m.players.filter((p) => p.side === side).map((p) => ({ playerId: p.player_id, name: nm(p.player_id) }));
     const matches = x.matches.map((m) => {
       if (!shown(m)) return { id: m.id, no: m.match_no, stage: m.stage, roundId: m.round_id, round: roundName.get(m.round_id) || '', fixtureId: '', courtId: m.court_id, court: courtName.get(m.court_id) || '',
@@ -82,7 +86,9 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
         courtId: m.court_id, court: courtName.get(m.court_id) || '', date: m.match_date, start: m.start_time, end: m.end_time,
         groupA: { id: m.group_a_id, name: gname.get(m.group_a_id) || '' }, groupB: { id: m.group_b_id, name: gname.get(m.group_b_id) || '' },
         pairA: pair(m, 'A'), pairB: pair(m, 'B'), scoreA: done ? m.score_a : null, scoreB: done ? m.score_b : null, status: m.status, statusLabel: MATCH_STATUS_LABEL[m.status] || m.status,
-        winner: done ? (m.score_a > m.score_b ? 'A' : m.score_a < m.score_b ? 'B' : 'TIE') : '', version: m.version, notes: m.notes || '' };
+        winner: done ? winSide(m) : '', version: m.version, notes: m.notes || '',
+        flight: m.flight || '', bracket: m.bracket || '', koRound: m.ko_round || '', slotA: K.slotLabel(m.slot_a, (id) => gname.get(id)), slotB: K.slotLabel(m.slot_b, (id) => gname.get(id)),
+        setsA: done ? m.sets_a : null, setsB: done ? m.sets_b : null, setScores: done ? m.set_scores || '' : '' };
     });
     const groups = x.groups.map((g) => {
       const mine = matches.filter((m) => m.stage === 'GROUP' && (m.groupA.id === g.id || m.groupB.id === g.id));
@@ -105,7 +111,11 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     const counts = { groups: groups.length, members: x.members.length, matches: matches.filter((m) => m.stage === 'GROUP' && m.status !== 'CANCELLED').length,
       confirmed: matches.filter((m) => m.stage === 'GROUP' && m.status === 'CONFIRMED').length, entered: matches.filter((m) => m.status === 'PLAYED').length,
       live: matches.filter((m) => m.status === 'LIVE').length, ties: standings.filter((r) => r.tieFlag).length };
-    return { groups, standings, matches, hideRounds: G.hidesRounds(x.e), rounds: x.rounds.map((r) => ({ id: r.id, number: r.number, name: r.name || 'Round ' + r.number, date: r.round_date, stage: r.stage, hidden: hide && r.stage !== 'FINAL' && !finished.has(r.id) })),
+    // 26ct: inside each flight, the pairs of each group ranked (set points first); hidden from players while rounds are hidden
+    const flights = hide ? [] : K.flightTables(x.groups, x.matches).map((f) => Object.assign(f, { groups: f.groups.map((g) => Object.assign(g, {
+      pairs: g.pairs.map((p) => ({ rank: p.rank, names: p.playerIds.map(nm), playerIds: p.playerIds, played: p.played, won: p.won, lost: p.lost, points: p.points, setsWon: p.setsWon, setsLost: p.setsLost, setDiff: p.setDiff, gamesWon: p.gamesWon, gamesLost: p.gamesLost, gameDiff: p.gameDiff, level: p.level })) })) }));
+    counts.knockouts = matches.filter((m) => m.stage === K.KO_STAGE && m.status !== 'CANCELLED').length;
+    return { groups, standings, matches, flights, hideRounds: G.hidesRounds(x.e), rounds: x.rounds.map((r) => ({ id: r.id, number: r.number, name: r.name || 'Round ' + r.number, date: r.round_date, stage: r.stage, hidden: hide && r.stage !== 'FINAL' && !finished.has(r.id) })),
       courts: x.courts.sort((a, b) => a.sort - b.sort).map((c) => ({ courtId: c.court_id, name: courtName.get(c.court_id) || c.name })), final, champion, me, counts,
       points: G.POINTS, matchStatusLabels: MATCH_STATUS_LABEL };
   }
@@ -299,6 +309,7 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     const mid = clean(inp.id, 60), cur = mid ? x.matches.find((m) => m.id === mid) : null;
     if (mid && !cur) return fail('Match not found.', { notFound: true });
     if (cur && (G.DONE.includes(cur.status))) return fail('This match has a result. Remove the result first to change the match.');
+    if (cur && cur.stage === K.KO_STAGE) return saveKnockout(x, e, who, req, cur, inp);
     const ga = cur && cur.stage === 'FINAL' ? cur.group_a_id : clean(inp.groupA, 60), gb = cur && cur.stage === 'FINAL' ? cur.group_b_id : clean(inp.groupB, 60);
     if (!x.groups.some((g) => g.id === ga) || !x.groups.some((g) => g.id === gb)) return fail('Choose the two groups that play.');
     if (ga === gb) return fail('A match is played between two different groups.');
@@ -337,6 +348,34 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     if (cur && notifyMatch) notified = await notifyMatch(e, x, cur, afterRow, who);
     return after(e, who, w.res, { matchId: id, notified });
   };
+  // 26ct: a knockout match: its time, court and notes change here; its pairs come from the flights and winners (knockout.js)
+  async function saveKnockout(x, e, who, req, cur, inp) {
+    const date = clean(inp.date, 10), start = M.normTime(inp.start) || '', end = M.normTime(inp.end) || '', court = clean(inp.court, 60);
+    if (date && !M.validDate(date)) return fail('The date is not valid.');
+    if (inp.start && !start) return fail('The start time is not valid (HH:MM).');
+    if (inp.end && !end) return fail('The end time is not valid (HH:MM).');
+    if (start && end && G.toMin(end) <= G.toMin(start)) return fail('The match ends before it starts.');
+    if (court && !x.appCourts.some((c) => c.id === court && c.isActive !== false)) return fail('Choose one of the active courts.');
+    const row = { match_date: date, start_time: start, end_time: end, court_id: court, notes: clean(inp.notes, 500), version: cur.version + 1, updated_at: now().toISOString() };
+    const w = await write(e, who, req, [{ op: 'update', table: 'event_matches', key: { id: cur.id }, row }], [{ action: 'MATCH_UPDATED', detail: { matchId: cur.id, before: { date: cur.match_date, start: cur.start_time, end: cur.end_time, court: cur.court_id }, after: { date, start, end, court } } }]);
+    if (w.error) return w.error;
+    return after(e, who, w.res, { matchId: cur.id });
+  }
+  /** 26ct: the knockout matches' pairs from the flights and winners, written when something changed. Returns the changes. */
+  async function fillKnockouts(e, who) {
+    const x = await loadModel(e);
+    const f = K.fillOps(x.groups, x.matches, now().toISOString());
+    if (!f.ops.length) return [];
+    const w = await write(e, who, {}, f.ops, [{ action: 'KNOCKOUT_FILLED', detail: { changed: f.changed } }], { noVersion: true });
+    if (w.error) { console.error('knockout fill failed', e.id); return []; }      // the result stands; "Fill the knockout pairs" retries
+    return f.changed;
+  }
+  R['events/knockout/fill'] = async (req, who, access, e) => {
+    if (e.model === 'LEGACY') return fail(LEGACY_MSG);
+    if (['CANCELLED'].includes(e.status)) return fail('This event is cancelled.');
+    const changed = await fillKnockouts(e, who);
+    return after(e, who, null, { filled: new Set(changed.map((c) => c.matchNo)).size });
+  };
   R['events/match/status'] = async (req, who, access, e) => {
     const why = playable(e); if (why) return fail(why);
     const x = await loadModel(e), m = x.matches.find((y) => y.id === clean(req.matchId, 60)), st = clean(req.status, 20);
@@ -366,15 +405,21 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     if (!['PUBLISHED', 'ACTIVE', 'COMPLETED'].includes(e.status)) return fail(e.status === 'CANCELLED' ? 'This event is cancelled.' : 'Publish the event before entering results.');
     const action = clean(req.step, 10).toUpperCase();
     const num = (v) => (v === '' || v == null ? null : Number(v));
-    const sa = num(req.scoreA), sb = num(req.scoreB);
+    let sa = num(req.scoreA), sb = num(req.scoreB), ta = null, tb = null, ss = '';
+    if (['ENTER', 'EDIT'].includes(action) && String(req.setScores || '').trim()) {      // 26ct: set scores give the games and the sets
+      const p = K.parseSets(req.setScores);
+      if (p.error) return fail(p.error);
+      sa = p.gamesA; sb = p.gamesB; ta = p.setsA; tb = p.setsB; ss = p.text;
+    }
     if (['ENTER', 'EDIT'].includes(action) && (!Number.isInteger(sa) || !Number.isInteger(sb))) return fail('Enter the games each pair won (whole numbers).');
     try {
-      await rpc('events_result', { p: { eventId: e.id, matchId: clean(req.matchId, 60), version: Number(req.version), action, scoreA: sa, scoreB: sb, confirm: req.confirm === true || req.confirm === 'true', reason: clean(req.reason, 300), actorId: who.userId, actorRole: who.role } });
+      await rpc('events_result', { p: { eventId: e.id, matchId: clean(req.matchId, 60), version: Number(req.version), action, scoreA: sa, scoreB: sb, setsA: ta, setsB: tb, setScores: ss, confirm: req.confirm === true || req.confirm === 'true', reason: clean(req.reason, 300), actorId: who.userId, actorRole: who.role } });
     } catch (err) {
       if (err.user) return fail(err.message.charAt(0).toUpperCase() + err.message.slice(1) + '.', { conflict: /changed meanwhile/.test(err.message) });
       throw err;
     }
-    return after(e, who, null);
+    const filled = await fillKnockouts(await loadEvent(e.id), who);
+    return after(e, who, null, { filled: new Set(filled.map((c) => c.matchNo)).size });
   };
   R['events/tie/set'] = async (req, who, access, e) => {
     if (e.model === 'LEGACY') return fail(LEGACY_MSG);
@@ -504,7 +549,7 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     const rows = must(await db.from('event_match_results').select('*').eq('event_id', e.id).order('seq', { ascending: false }).limit(300));
     const x = await loadModel(e);
     const people = await playersByIds(rows.map((r) => r.by_id));
-    return ok({ results: rows.map((r) => { const m = x.matches.find((y) => y.id === r.match_id); return { seq: r.seq, at: r.at, action: r.action, actionLabel: RESULT_ACTION_LABEL[r.action], matchId: r.match_id, matchNo: m ? m.match_no : '', stage: m ? m.stage : '', scoreA: r.score_a, scoreB: r.score_b, status: r.status, reason: r.reason, by: nameOf(people.get(r.by_id)) || r.by_id }; }) });
+    return ok({ results: rows.map((r) => { const m = x.matches.find((y) => y.id === r.match_id); return { seq: r.seq, at: r.at, action: r.action, actionLabel: RESULT_ACTION_LABEL[r.action], matchId: r.match_id, matchNo: m ? m.match_no : '', stage: m ? m.stage : '', scoreA: r.score_a, scoreB: r.score_b, setScores: r.set_scores || '', status: r.status, reason: r.reason, by: nameOf(people.get(r.by_id)) || r.by_id }; }) });
   };
 
   return { R, loadModel, modelOut, viewOf, canSee, membersOf, groupOfPlayer, LEGACY_MSG };

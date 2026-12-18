@@ -329,7 +329,7 @@
       '<span class="muted small">Only what the document states is arranged here; nothing is added. Nothing is saved until you approve and create the event.</span></section>';
     var top = '<section class="card stack-s"><h3>Event structure</h3><p class="muted small">How the app will store this event: groups of players, and matches between two groups, each side a pair from its group. Groups are ranked, never players. No tournament is made and no ranking changes.</p>' +
       UI.kv('Kind', esc(pl.kindLabel)) +
-      '<div class="row wrap ev-counts">' + [['Groups', c.groups], ['Matches', c.matches], ['Courts', c.courts], ['Players', c.players]].map(function (k) { return '<div><b>' + esc(k[1] == null ? 0 : k[1]) + '</b><span class="muted small">' + esc(k[0]) + '</span></div>'; }).join('') + '</div></section>';
+      '<div class="row wrap ev-counts">' + [['Groups', c.groups], ['Matches', c.matches]].concat(c.knockouts ? [['Knockout matches', c.knockouts]] : []).concat([['Courts', c.courts], ['Players', c.players]]).map(function (k) { return '<div><b>' + esc(k[1] == null ? 0 : k[1]) + '</b><span class="muted small">' + esc(k[0]) + '</span></div>'; }).join('') + '</div></section>';
     var errs = pl.issues.filter(function (i) { return i.level === 'error'; }), warns = pl.issues.filter(function (i) { return i.level !== 'error'; });
     var issues = (errs.length ? '<section class="card stack-s"><h3>To fix <span class="badge">' + esc(errs.length) + '</span></h3>' + list(errs, function (i) { return '<b class="ev-bad">' + esc(i.item) + '</b> ' + esc(i.message); }) + '</section>' : '<div class="banner ok">Nothing blocks this structure.</div>') +
       (warns.length ? '<section class="card stack-s"><h3>Check these <span class="badge">' + esc(warns.length) + '</span></h3>' + list(warns, function (i) { return '<b>' + esc(i.item) + '</b> <span class="muted">' + esc(i.message) + '</span>'; }) + '</section>' : '');
@@ -346,7 +346,13 @@
       return '<tr>' + td(m.number) + td([(m.groupAName || '?') + ' v ' + (m.groupBName || '?'), m.round ? 'Round ' + m.round : ''].filter(Boolean).join(' · ')) + '<td>' + sideHtml(m.home) + '</td><td>' + sideHtml(m.away) + '</td>' + td(m.date ? day(m.date) : '') +
         td(m.time ? E.timeLabel(m.time) + (m.endTime ? '–' + E.timeLabel(m.endTime) : '') : '') + '<td>' + (m.courtId ? esc(cname[m.courtId] || m.court) : m.court ? '<span class="ev-bad">' + esc(m.court) + '</span>' : '') + '</td></tr>';
     })), true) : '';
-    return top + issues + courts + groups + teams + squads + matches + '<p class="muted small">Names in <span class="ev-bad">red</span> have no account yet; match them in step 4.</p>' + nav;
+    // 26ct: knockout matches: each side is a position the app fills once the flight (or the earlier match) is finished
+    var kos = (pl.knockouts || []).length ? section('Knockout matches', pl.knockouts.length, '<p class="muted small">The pairs are filled in by the app: a flight place once every match of that flight is confirmed, a winner once that match is confirmed.</p>' +
+      table(['#', 'Bracket', 'Side 1', 'Side 2', 'Date', 'Time', 'Court'], pl.knockouts.map(function (k) {
+        return '<tr>' + td(k.number) + td([k.bracket, k.round].filter(Boolean).join(' · ')) + td(k.textA) + td(k.textB) + td(k.date ? day(k.date) : '') +
+          td(k.time ? E.timeLabel(k.time) + (k.endTime ? '–' + E.timeLabel(k.endTime) : '') : '') + '<td>' + (k.courtId ? esc(cname[k.courtId] || k.court) : k.court ? '<span class="ev-bad">' + esc(k.court) + '</span>' : '') + '</td></tr>';
+      })), true) : '';
+    return top + issues + courts + groups + teams + squads + matches + kos + '<p class="muted small">Names in <span class="ev-bad">red</span> have no account yet; match them in step 4.</p>' + nav;
   }
   C['ev-court'] = function (el) {
     var id = el.dataset.id, cur = ev.imp[id] && ev.imp[id].import, st = ev.str && ev.str[id];

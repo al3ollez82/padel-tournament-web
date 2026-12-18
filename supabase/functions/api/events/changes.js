@@ -99,7 +99,7 @@ export function diff(C, draft, plan) {
   const pidOf = (refId) => (plan.players.find((p) => p.refId === refId) || {}).playerId || '';
   const gnameOfKey = new Map(plan.groups.map((g) => [g.key, g.name]));
   const planM = plan.matches.map((m) => ({ m, ga: gnameOfKey.get(m.groupA) || '', gb: gnameOfKey.get(m.groupB) || '', a: m.home.refs.map(pidOf), b: m.away.refs.map(pidOf), no: parseInt(m.number, 10) || 0 }));
-  const curM = groupMatches.filter((m) => m.status !== 'CANCELLED');
+  const curM = groupMatches.filter((m) => m.stage === 'GROUP' && m.status !== 'CANCELLED');      // 26ct: knockout matches are not in a document's match list
   const sameGroups = (x, m) => [key(x.ga), key(x.gb)].sort().join('|') === [key(gname.get(m.group_a_id)), key(gname.get(m.group_b_id))].sort().join('|');
   const taken = new Set(), link = new Map();
   const tryLink = (test) => planM.forEach((x, i) => { if (link.has(i)) return; const m = curM.find((y) => !taken.has(y.id) && test(x, y)); if (m) { taken.add(m.id); link.set(i, m); } });
