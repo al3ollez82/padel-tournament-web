@@ -1077,6 +1077,10 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cx — Events: Player ranking inside each flight
+
+The flight tables under Group Standings (and on My Events) are now "Player ranking": one button per flight instead of fold-out sections, and each squad's pairs as rows with their place, names, points, matches won and set and game difference. The order is unchanged (set points, matches won, set difference, game difference, fewest games conceded). Upload the site only.
+
 ## Update 26cw — Events: squad points per set won, per round
 
 Group Standings can now count points per set won instead of 3 per match won. In the Standings tab, "How the groups score": pick "Per set won" and give the points per set for each round (for example Round 1 = 1, Round 2 = 2, matches with no round = 3). A match's round is its knockout round ("Round 2") or its round's name; matches added in Match Schedule without a round use "Matches with no round". In this mode group AND knockout matches count (not the Championship Final), every result is entered as set scores, and the order is points, matches won, set difference, game difference, fewest games conceded, then the organizer's order. Events without the setting do not change. Players are still not ranked.

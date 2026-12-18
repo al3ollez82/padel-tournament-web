@@ -1752,3 +1752,18 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 /* v26cl: the desktop sidebar (UI.sideNav) is hidden unless css/baseline.css shows it (Default and Dark themes, 1100px and up). */
 .sidenav { display: none; }
 @media print { .sidenav { display: none !important; } #app { padding-left: 0 !important; } }
+
+/* 26cx: Player ranking inside each flight (events) */
+.ev-flight-tabs { max-width: 100%; }
+.ev-pr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.ev-pr-squad { border: 1px solid var(--line-soft, var(--line)); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.ev-pr-head { padding: 2px 4px 4px; }
+.ev-pr-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; background: color-mix(in srgb, currentColor 4%, transparent); }
+.ev-pr-row.top { background: color-mix(in srgb, #d4af5f 18%, transparent); }
+.ev-pr-rank { flex: 0 0 2em; height: 2em; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; background: color-mix(in srgb, currentColor 10%, transparent); }
+.ev-pr-row.top .ev-pr-rank { background: #d4af5f; color: #1a1406; }
+.ev-pr-names { flex: 1; min-width: 0; display: flex; flex-direction: column; font-weight: 600; overflow-wrap: anywhere; }
+.ev-pr-names small { font-weight: 400; font-size: 0.78rem; }
+.ev-pr-pts { display: flex; flex-direction: column; align-items: center; min-width: 2.6em; }
+.ev-pr-pts b { font-size: 1.25rem; line-height: 1.1; }
+.ev-pr-pts small { font-size: 0.7rem; }
