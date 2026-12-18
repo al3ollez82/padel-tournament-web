@@ -1077,6 +1077,10 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cy — Events: start the next round from Match Schedule
+
+When adding a match in Match Schedule, the Round list now offers the next round ("Round 3 (new round)" after Round 1 and the Round 2 knockout matches). Picking it creates that round; later matches pick it like any round. The scoring card in Group Standings lists that round (so its points per set can be set before its matches exist) and shows "Matches with no round" only when a match has no round. Deploy: `supabase functions deploy api`, upload the site. No SQL.
+
 ## Update 26cx — Events: Player ranking inside each flight
 
 The flight tables under Group Standings (and on My Events) are now "Player ranking": one button per flight instead of fold-out sections, and each squad's pairs as rows with their place, names, points, matches won and set and game difference. The order is unchanged (set points, matches won, set difference, game difference, fewest games conceded). Upload the site only.
