@@ -53,6 +53,7 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     const appCourts = must(await db.from('courts').select('id,name,isActive'));
     return { e, groups, members, courts, rounds, fixtures, matches, table, final: finals[0] || null, appCourts };
   }
+  const sco = (x) => ({ scoring: G.scoringOf(x.e), rounds: x.rounds });      // 26cw: how the groups score
   const membersOf = (x, gid) => x.members.filter((m) => m.group_id === gid).map((m) => m.player_id);
   const groupOfPlayer = (x, pid) => (x.members.find((m) => m.player_id === pid) || {}).group_id || '';
 
@@ -70,9 +71,9 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     x.courts.forEach((c) => { if (!courtName.has(c.court_id)) courtName.set(c.court_id, c.name); });
     const roundName = new Map(x.rounds.map((r) => [r.id, r.name || 'Round ' + r.number]));
     const stored = new Map(hide
-      ? G.standings(x.groups, x.matches.filter(shown)).map((r) => [r.groupId, { rank: r.rank, played: r.played, won: r.won, tied: r.tied, lost: r.lost, points: r.points, games_won: r.gamesWon, games_lost: r.gamesLost, diff: r.diff, tie_flag: r.tieFlag }])
+      ? G.standings(x.groups, x.matches.filter(shown), sco(x)).map((r) => [r.groupId, { rank: r.rank, played: r.played, won: r.won, tied: r.tied, lost: r.lost, points: r.points, games_won: r.gamesWon, games_lost: r.gamesLost, diff: r.diff, sets_won: r.setsWon, sets_lost: r.setsLost, tie_flag: r.tieFlag }])
       : x.table.map((r) => [r.group_id, r]));
-    const standings = x.groups.map((g) => { const r = stored.get(g.id) || { rank: 0, played: 0, won: 0, tied: 0, lost: 0, points: 0, games_won: 0, games_lost: 0, diff: 0, tie_flag: false }; return { rank: r.rank, groupId: g.id, name: g.name, pool: g.pool || '', color: g.color || '', played: r.played, won: r.won, tied: r.tied, lost: r.lost, points: r.points, gamesWon: r.games_won, gamesLost: r.games_lost, diff: r.diff, tieFlag: !!r.tie_flag, medal: '' }; })
+    const standings = x.groups.map((g) => { const r = stored.get(g.id) || { rank: 0, played: 0, won: 0, tied: 0, lost: 0, points: 0, games_won: 0, games_lost: 0, diff: 0, tie_flag: false }; return { rank: r.rank, groupId: g.id, name: g.name, pool: g.pool || '', color: g.color || '', played: r.played, won: r.won, tied: r.tied, lost: r.lost, points: r.points, gamesWon: r.games_won, gamesLost: r.games_lost, diff: r.diff, setsWon: r.sets_won || 0, setsLost: r.sets_lost || 0, setDiff: (r.sets_won || 0) - (r.sets_lost || 0), tieFlag: !!r.tie_flag, medal: '' }; })
       .sort((a, b) => (a.rank || 999) - (b.rank || 999));
     standings.forEach((r, i) => { r.medal = r.played || x.matches.some((m) => shown(m) && m.status === 'CONFIRMED') ? MEDALS[i] || '' : ''; });
     const winSide = (m) => { const w = K.winnerOf(Object.assign({}, m, { status: 'CONFIRMED' })); return w ? w.side : m.score_a === m.score_b ? 'TIE' : m.score_a > m.score_b ? 'A' : 'B'; };
@@ -117,7 +118,15 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     counts.knockouts = matches.filter((m) => m.stage === K.KO_STAGE && m.status !== 'CANCELLED').length;
     return { groups, standings, matches, flights, hideRounds: G.hidesRounds(x.e), rounds: x.rounds.map((r) => ({ id: r.id, number: r.number, name: r.name || 'Round ' + r.number, date: r.round_date, stage: r.stage, hidden: hide && r.stage !== 'FINAL' && !finished.has(r.id) })),
       courts: x.courts.sort((a, b) => a.sort - b.sort).map((c) => ({ courtId: c.court_id, name: courtName.get(c.court_id) || c.name })), final, champion, me, counts,
-      points: G.POINTS, matchStatusLabels: MATCH_STATUS_LABEL };
+      points: G.POINTS, matchStatusLabels: MATCH_STATUS_LABEL, scoring: scoringOut(x) };
+  }
+  /** 26cw: the squad scoring and the rounds it can weigh (every round label the event's matches use; '' = matches with no round). */
+  function scoringOut(x) {
+    const sc = G.scoringOf(x.e), seen = new Map();
+    for (const r of x.rounds) if (r.stage !== 'FINAL') { const l = r.name || 'Round ' + r.number; if (!seen.has(G.roundKey(l))) seen.set(G.roundKey(l), l); }
+    for (const m of x.matches) if (m.stage !== 'FINAL') { const l = G.roundLabelOf(m, x.rounds); if (!seen.has(G.roundKey(l))) seen.set(G.roundKey(l), l); }
+    if (!seen.has('')) seen.set('', '');
+    return { mode: sc.mode, rounds: [...seen].map(([key, label]) => ({ key, label, perSet: Object.prototype.hasOwnProperty.call(sc.perRound, key) ? sc.perRound[key] : 1 })) };
   }
 
   // ---- writing
@@ -411,6 +420,10 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
       if (p.error) return fail(p.error);
       sa = p.gamesA; sb = p.gamesB; ta = p.setsA; tb = p.setsB; ss = p.text;
     }
+    if (['ENTER', 'EDIT'].includes(action) && !ss && G.scoringOf(e).mode === 'SETS') {      // 26cw: points come from sets
+      const mm = must(await db.from('event_matches').select('stage').eq('event_id', e.id).eq('id', clean(req.matchId, 60)))[0];
+      if (mm && mm.stage !== 'FINAL') return fail('This event counts points per set: enter the set scores, for example 5-3 4-5 10-8.');
+    }
     if (['ENTER', 'EDIT'].includes(action) && (!Number.isInteger(sa) || !Number.isInteger(sb))) return fail('Enter the games each pair won (whole numbers).');
     try {
       await rpc('events_result', { p: { eventId: e.id, matchId: clean(req.matchId, 60), version: Number(req.version), action, scoreA: sa, scoreB: sb, setsA: ta, setsB: tb, setScores: ss, confirm: req.confirm === true || req.confirm === 'true', reason: clean(req.reason, 300), actorId: who.userId, actorRole: who.role } });
@@ -425,10 +438,10 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     if (e.model === 'LEGACY') return fail(LEGACY_MSG);
     if (e.status === 'CANCELLED' || (e.status === 'COMPLETED' && who.role !== 'admin')) return fail('This event cannot be changed.');
     const x = await loadModel(e), order = ids(req.order, 60);
-    const table = G.standings(x.groups, x.matches);
+    const table = G.standings(x.groups, x.matches, sco(x)), scoring = G.scoringOf(x.e);
     const rows = order.map((gid) => table.find((r) => r.groupId === gid));
     if (order.length < 2 || rows.some((r) => !r)) return fail('Put at least two groups in order.');
-    if (rows.some((r) => r.points !== rows[0].points || r.gamesWon !== rows[0].gamesWon || r.diff !== rows[0].diff)) return fail('Only groups that are level on points, games won and difference can be put in order by hand.');
+    if (rows.some((r) => !G.isLevel(r, rows[0], scoring))) return fail(scoring.mode === 'SETS' ? 'Only groups that are level on points, matches won, set difference, game difference and games conceded can be put in order by hand.' : 'Only groups that are level on points, games won and difference can be put in order by hand.');
     const ops = order.map((gid, i) => ({ op: 'update', table: 'event_groups', key: { id: gid }, row: { tie_order: i + 1 } }));
     const w = await write(e, who, req, ops, [{ action: 'TIE_DECIDED', detail: { order, names: order.map((gid) => x.groups.find((g) => g.id === gid).name), level: { points: rows[0].points, gamesWon: rows[0].gamesWon, diff: rows[0].diff } } }]);
     if (w.error) return w.error;
@@ -440,7 +453,7 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     const why = playable(e); if (why) return fail(why);
     const x = await loadModel(e);
     if (x.final) return fail('The final is already set up.');
-    const f = G.finalists(G.standings(x.groups, x.matches), x.matches);
+    const f = G.finalists(G.standings(x.groups, x.matches, sco(x)), x.matches, G.scoringOf(x.e));
     if (f.error) return fail(f.error);
     const rid = newId('er'), mid = newId('em');
     const ops = [
@@ -542,6 +555,25 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     const on = req.hide === true || req.hide === 'true' || req.hide === 'on';
     const settings = Object.assign({}, e.settings || {}, { hideRounds: on });
     const w = await write(e, who, req, [{ op: 'update', table: 'events', key: { id: e.id }, row: { settings } }], [{ action: 'ROUNDS_VISIBILITY', detail: { hideRounds: on } }]);
+    if (w.error) return w.error;
+    return after(e, who, w.res);
+  };
+  // 26cw: how the groups score: 3 per match won (MATCHES) or points per set won, per round (SETS). Standings are counted again.
+  R['events/scoring/save'] = async (req, who, access, e) => {
+    if (e.model === 'LEGACY') return fail(LEGACY_MSG);
+    if (e.status === 'CANCELLED' || (e.status === 'COMPLETED' && who.role !== 'admin')) return fail('This event cannot be changed.');
+    const mode = clean(req.mode, 10).toUpperCase();
+    if (!['MATCHES', 'SETS'].includes(mode)) return fail('Choose how the groups score.');
+    const perRound = {};
+    const inp = req.perRound && typeof req.perRound === 'object' && !Array.isArray(req.perRound) ? req.perRound : {};
+    for (const [k, v] of Object.entries(inp).slice(0, 40)) {
+      const n = Number(v);
+      if (!Number.isInteger(n) || n < 0 || n > 9) return fail('Points per set are whole numbers from 0 to 9.');
+      perRound[G.roundKey(clean(k, 60))] = n;
+    }
+    const scoring = mode === 'SETS' ? { mode, perRound } : { mode };
+    const settings = Object.assign({}, e.settings || {}, { scoring });
+    const w = await write(e, who, req, [{ op: 'update', table: 'events', key: { id: e.id }, row: { settings } }], [{ action: 'SCORING_CHANGED', detail: scoring }]);
     if (w.error) return w.error;
     return after(e, who, w.res);
   };

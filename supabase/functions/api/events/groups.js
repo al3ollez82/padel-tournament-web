@@ -18,31 +18,65 @@ export const DONE = ['PLAYED', 'CONFIRMED'];
 
 const cmpText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const level = (a, b) => a.points === b.points && a.gamesWon === b.gamesWon && a.diff === b.diff;
+const levelSets = (a, b) => a.points === b.points && a.won === b.won && a.setDiff === b.setDiff && a.diff === b.diff && a.gamesLost === b.gamesLost;
 
-/** groups: [{ id, name, sort, tie_order }], matches: [{ stage, status, group_a_id, group_b_id, score_a, score_b }] */
-export function standings(groups, matches) {
+// 26cw: squad points per set won. events.settings.scoring = { mode: 'SETS', perRound: { 'round 1': 1, 'round 2': 2, '': 3 } }.
+// A match's round is its knockout round ("Round 2") or its round's name ("Round 1"); '' = a match with no round. A round
+// not in the list counts 1 point per set. Group and knockout matches count (the Championship Final does not). Order: points,
+// matches won, set difference, game difference, fewest games conceded, then the organizer's order. Mirrored in SQL evg_recalc.
+export const roundKey = (s) => String(s == null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim();
+export function scoringOf(e) {
+  const sc = (e && e.settings && e.settings.scoring) || {};
+  if (sc.mode !== 'SETS') return { mode: 'MATCHES', perRound: {} };
+  const perRound = {};
+  for (const [k, v] of Object.entries(sc.perRound || {})) { const n = Number(v); if (Number.isInteger(n) && n >= 0 && n <= 9) perRound[roundKey(k)] = n; }
+  return { mode: 'SETS', perRound };
+}
+/** The round label of a match (as written), from its knockout round or its round. */
+export function roundLabelOf(m, rounds) {
+  if (m.ko_round) return String(m.ko_round);
+  const r = (rounds || []).find((x) => x.id === m.round_id);
+  return r ? (r.name || 'Round ' + r.number) : '';
+}
+export function setWeight(m, scoring, rounds) {
+  const k = roundKey(roundLabelOf(m, rounds));
+  return Object.prototype.hasOwnProperty.call(scoring.perRound, k) ? scoring.perRound[k] : 1;
+}
+
+/** groups: [{ id, name, sort, tie_order }], matches: [{ stage, status, group_a_id, group_b_id, score_a, score_b }]; opts = { scoring, rounds } (26cw) */
+export function standings(groups, matches, opts) {
+  const scoring = (opts && opts.scoring) || { mode: 'MATCHES', perRound: {} }, sets = scoring.mode === 'SETS';
   const rows = (groups || []).map((g) => ({ groupId: g.id, name: g.name, sort: g.sort || 0, tieOrder: g.tie_order == null ? null : Number(g.tie_order),
-    played: 0, won: 0, tied: 0, lost: 0, points: 0, gamesWon: 0, gamesLost: 0, diff: 0, rank: 0, tieFlag: false }));
+    played: 0, won: 0, tied: 0, lost: 0, points: 0, gamesWon: 0, gamesLost: 0, diff: 0, setsWon: 0, setsLost: 0, setDiff: 0, rank: 0, tieFlag: false }));
   const by = new Map(rows.map((r) => [r.groupId, r]));
   for (const m of matches || []) {
     if (m.stage === 'FINAL' || m.status !== 'CONFIRMED' || m.score_a == null || m.score_b == null) continue;
-    for (const [gid, gf, ga] of [[m.group_a_id, m.score_a, m.score_b], [m.group_b_id, m.score_b, m.score_a]]) {
+    if (!sets && m.stage !== 'GROUP') continue;
+    const w = sets ? setWeight(m, scoring, opts && opts.rounds) : 0;
+    for (const [gid, gf, ga, sf, sa] of [[m.group_a_id, m.score_a, m.score_b, m.sets_a, m.sets_b], [m.group_b_id, m.score_b, m.score_a, m.sets_b, m.sets_a]]) {
       const r = by.get(gid);
       if (!r) continue;
       r.played++; r.gamesWon += gf; r.gamesLost += ga;
-      if (gf > ga) r.won++; else if (gf === ga) r.tied++; else r.lost++;
+      if (sets) {
+        const f = sf == null ? 0 : sf, a = sa == null ? 0 : sa, res = f !== a ? f - a : gf - ga;
+        r.setsWon += f; r.setsLost += a; r.points += f * w;
+        if (res > 0) r.won++; else if (res === 0) r.tied++; else r.lost++;
+      } else if (gf > ga) r.won++; else if (gf === ga) r.tied++; else r.lost++;
     }
   }
-  for (const r of rows) { r.points = r.won * POINTS.WIN + r.tied * POINTS.TIE + r.lost * POINTS.LOSS; r.diff = r.gamesWon - r.gamesLost; }
-  rows.sort((a, b) => b.points - a.points || b.gamesWon - a.gamesWon || b.diff - a.diff
-    || (a.tieOrder == null) - (b.tieOrder == null) || (a.tieOrder || 0) - (b.tieOrder || 0)
-    || a.sort - b.sort || cmpText(a.name, b.name) || cmpText(a.groupId, b.groupId));
+  for (const r of rows) { if (!sets) r.points = r.won * POINTS.WIN + r.tied * POINTS.TIE + r.lost * POINTS.LOSS; r.diff = r.gamesWon - r.gamesLost; r.setDiff = r.setsWon - r.setsLost; }
+  const byOrg = (a, b) => (a.tieOrder == null) - (b.tieOrder == null) || (a.tieOrder || 0) - (b.tieOrder || 0) || a.sort - b.sort || cmpText(a.name, b.name) || cmpText(a.groupId, b.groupId);
+  rows.sort(sets ? (a, b) => b.points - a.points || b.won - a.won || b.setDiff - a.setDiff || b.diff - a.diff || a.gamesLost - b.gamesLost || byOrg(a, b)
+    : (a, b) => b.points - a.points || b.gamesWon - a.gamesWon || b.diff - a.diff || byOrg(a, b));
+  const same = sets ? levelSets : level;
   rows.forEach((r, i) => {
     r.rank = i + 1;
-    r.tieFlag = r.played > 0 && rows.some((o) => o !== r && level(o, r) && (r.tieOrder == null || o.tieOrder == null || r.tieOrder === o.tieOrder));
+    r.tieFlag = r.played > 0 && rows.some((o) => o !== r && same(o, r) && (r.tieOrder == null || o.tieOrder == null || r.tieOrder === o.tieOrder));
   });
   return rows;
 }
+/** 26cw: two rows are level for the organizer's order (the same test as the tie flag). */
+export function isLevel(a, b, scoring) { return (scoring && scoring.mode === 'SETS' ? levelSets : level)(a, b); }
 
 /** Round robin by the circle method. legs = 2 plays every meeting twice (sides swapped). Returns [[ [a, b], ... ], ...] */
 export function roundRobin(ids, legs) {
@@ -167,14 +201,15 @@ export function pairProblem(m, side, ids, membersOf) {
 }
 
 /** The final: 1st against 2nd, once every group match has a confirmed result (or is cancelled) and 2nd and 3rd are not level. */
-export function finalists(table, matches) {
+export function finalists(table, matches, scoring) {
+  const lv = (x, y) => isLevel(x, y, scoring);
   const open = (matches || []).filter((m) => m.stage !== 'FINAL' && m.status !== 'CONFIRMED' && m.status !== 'CANCELLED');
   if ((table || []).length < 2) return { error: 'A final needs at least two groups.' };
   if (!(matches || []).some((m) => m.stage !== 'FINAL' && m.status === 'CONFIRMED')) return { error: 'No group match has a confirmed result yet.' };
   if (open.length) return { error: open.length + ' group match' + (open.length === 1 ? ' has' : 'es have') + ' no confirmed result yet.' };
   const [a, b, c] = table;
-  if (a.tieFlag && level(a, b) && c && level(b, c)) return { error: 'The top groups are level on everything. Set their order first.' };
-  if (c && b.tieFlag && level(b, c)) return { error: b.name + ' and ' + c.name + ' are level on everything. Set their order first.' };
+  if (a.tieFlag && lv(a, b) && c && lv(b, c)) return { error: 'The top groups are level on everything. Set their order first.' };
+  if (c && b.tieFlag && lv(b, c)) return { error: b.name + ' and ' + c.name + ' are level on everything. Set their order first.' };
   return { a: a.groupId, b: b.groupId };
 }
 

@@ -38,7 +38,8 @@
   var STATUS_CLS = { SCHEDULED: '', LIVE: 'gold', PLAYED: 'warn', CONFIRMED: 'ok', CANCELLED: 'bad' };
   function statusPill(m) { return UI.pill(m.statusLabel || m.status, STATUS_CLS[m.status] || ''); }
   function matchLabel(m) { return m.stage === 'FINAL' ? 'Championship Final' : m.stage === 'KNOCKOUT' ? [m.bracket, m.koRound].filter(Boolean).join(' ') + (m.bracket || m.koRound ? ' · ' : '') + 'Match ' + m.no : 'Match ' + m.no; }
-  function usesSets(m) { return m.stage === 'KNOCKOUT' || !!m.flight; }      // 26ct: these results are entered as set scores
+  function usesSets(m, play) { return m.stage === 'KNOCKOUT' || !!m.flight || (setMode(play) && m.stage !== 'FINAL'); }      // 26ct: these results are entered as set scores (26cw: every match when groups score per set)
+  function setMode(play) { return !!(play && play.scoring && play.scoring.mode === 'SETS'); }
   function whenText(m) { return [m.date ? day(m.date) : 'Date to be set', m.start ? tm(m.start) + (m.end ? '–' + tm(m.end) : '') : 'time to be set', m.court || 'court to be set'].join(' · '); }
   function scoreText(m) { return m.scoreA == null ? '' : m.setScores ? m.setScores.replace(/-/g, '–') : m.scoreA + '–' + m.scoreB; }
   function byTime(a, b) { return String(a.date || '9999').localeCompare(String(b.date || '9999')) || String(a.start || '99').localeCompare(String(b.start || '99')) || a.no - b.no; }
@@ -91,16 +92,32 @@
   }
 
   // ------------------------------------------------------------ the standings: one row per group
+  // 26cw: points per set won, per round
+  function roundName(r) { return r.key ? r.label : 'Matches with no round'; }
+  function setsNote(play) {
+    return 'Points per set won: ' + play.scoring.rounds.map(function (r) { return roundName(r) + ' ' + r.perSet; }).join(', ') + ' (a match tie-break counts as a set). Group and knockout matches count.';
+  }
+  function scoringCard(d) {
+    var e = d.event, play = d.play, can = d.can || {}, sm = setMode(play);
+    if (!can.play || !play.scoring) return '';
+    return '<section class="card stack-s"><h3>How the groups score</h3><form class="stack-s" data-form="evScoring" data-id="' + esc(e.id) + '">' +
+      '<label class="row"><input type="radio" name="mode" value="MATCHES"' + (sm ? '' : ' checked') + '> <span>Per match: win ' + esc(play.points.WIN) + ', tie ' + esc(play.points.TIE) + ', loss ' + esc(play.points.LOSS) + ' (group matches only)</span></label>' +
+      '<label class="row"><input type="radio" name="mode" value="SETS"' + (sm ? ' checked' : '') + '> <span>Per set won, with points for each round (group and knockout matches; results as set scores)</span></label>' +
+      '<div class="row wrap">' + play.scoring.rounds.map(function (r) { return field(roundName(r), '<input class="input" type="number" min="0" max="9" inputmode="numeric" name="r_' + esc(r.key) + '" data-key="' + esc(r.key) + '" value="' + esc(r.perSet) + '">'); }).join('') + '</div>' +
+      '<p class="muted small">Matches you add in Match Schedule without a round count as “Matches with no round”. Changing this counts every confirmed result again.</p>' +
+      '<div><button class="btn small" type="submit">Save</button></div></form></section>';
+  }
   function standingsTable(play, base, opts2) {
     var o = opts2 || {}, rows = play.standings;
     if (!rows.length) return UI.empty('No groups yet', 'Add groups to see the standings.');
     var myG = play.me && play.me.groupId;
-    return table(['', 'Group', 'P', 'W', 'T', 'L', 'Pts', 'Games', '+/−'], rows.map(function (r) {
+    var sm = setMode(play);
+    return table(['', 'Group', 'P', 'W', 'T', 'L', 'Pts'].concat(sm ? ['Sets'] : []).concat(['Games', '+/−']), rows.map(function (r) {
       var g = groupOf(play, r.groupId) || { id: r.groupId, name: r.name };
       return '<tr class="' + (r.medal ? 'ev-podium ' + r.medal.toLowerCase() : '') + (myG === r.groupId ? ' ev-mine' : '') + '"><td class="ev-rank">' + (medalHtml(r.medal) || esc(r.rank || '')) + '</td>' +
         '<td>' + (base ? groupLink(base, g) : dot(g) + esc(r.name)) + (r.pool ? ' <span class="muted small">' + esc(r.pool) + '</span>' : '') + (r.tieFlag ? ' ' + UI.pill('Level', 'warn') : '') + (play.champion && play.champion.groupId === r.groupId ? ' ' + UI.pill('Champion', 'gold') : '') + '</td>' +
-        td(r.played) + td(r.won) + td(r.tied) + td(r.lost) + '<td><b>' + esc(r.points) + '</b></td>' + td(r.gamesWon + '–' + r.gamesLost) + td(r.diff > 0 ? '+' + r.diff : r.diff) + '</tr>';
-    }), 'ev-standings') + (o.noNote ? '' : '<p class="muted small">Win ' + esc(play.points.WIN) + ' points, tie ' + esc(play.points.TIE) + ', loss ' + esc(play.points.LOSS) + ', for the group whose pair played. Order: points, games won, game difference. Only confirmed results count. Players are not ranked.</p>');
+        td(r.played) + td(r.won) + td(r.tied) + td(r.lost) + '<td><b>' + esc(r.points) + '</b></td>' + (sm ? td((r.setsWon || 0) + '–' + (r.setsLost || 0)) : '') + td(r.gamesWon + '–' + r.gamesLost) + td(r.diff > 0 ? '+' + r.diff : r.diff) + '</tr>';
+    }), 'ev-standings') + (o.noNote ? '' : sm ? '<p class="muted small">' + esc(setsNote(play)) + ' Order: points, matches won, set difference, game difference, fewest games conceded. Only confirmed results count. Players are not ranked.</p>' : '<p class="muted small">Win ' + esc(play.points.WIN) + ' points, tie ' + esc(play.points.TIE) + ', loss ' + esc(play.points.LOSS) + ', for the group whose pair played. Order: points, games won, game difference. Only confirmed results count. Players are not ranked.</p>');
   }
   /** A group's page: members, captain, its row in the table, its matches. */
   function groupDetail(play, gid, back) {
@@ -234,7 +251,7 @@
   function resultsTab(d) {
     var e = d.event, play = d.play, can = d.can || {}, c = play.counts;
     var head = '<section class="card stack-s"><div class="row wrap ev-counts">' + [['Matches', c.matches], ['Live', c.live], ['To confirm', c.entered], ['Confirmed', c.confirmed]].map(function (k) { return '<div><b>' + esc(k[1]) + '</b><span class="muted small">' + esc(k[0]) + '</span></div>'; }).join('') + '</div>' +
-      (can.results ? '<p class="muted small">Enter the games each pair won' + (play.matches.some(usesSets) ? ', or the set scores (for example 5-3 4-5 10-8) where a match asks for them; knockout pairs fill in by themselves once the matches before them are confirmed' : '') + '. A result counts for the two groups once it is confirmed. Changing or clearing a confirmed result needs a reason and is kept in Event History.</p>' :
+      (can.results ? '<p class="muted small">Enter the games each pair won' + (play.matches.some(function (m) { return usesSets(m, play); }) ? ', or the set scores (for example 5-3 4-5 10-8) where a match asks for them; knockout pairs fill in by themselves once the matches before them are confirmed' : '') + '. A result counts for the two groups once it is confirmed. Changing or clearing a confirmed result needs a reason and is kept in Event History.</p>' :
         '<div class="banner">' + (e.status === 'COMPLETED' ? 'This event is completed. Only an admin can change its results.' : 'Results can be entered once the event is published.') + '</div>') + '</section>';
     var live = play.matches.filter(function (m) { return m.status !== 'CANCELLED'; }).sort(function (a, b) {
       var w = { LIVE: 0, PLAYED: 1, SCHEDULED: 2, CONFIRMED: 3 };
@@ -245,7 +262,7 @@
     if (unpaired) head += '<div class="banner">' + esc(plural(unpaired, 'match', 'matches')) + ' cannot take a result yet because a pair is not set. This usually means a name from the document is not linked to a player account: see Players, “Names without an account”, add the right accounts to their groups, then set the pairs in Match Schedule.</div>';
     var cards = live.map(function (m) {
       if (!can.results) return matchCard(m, play);
-      var ready = m.pairA.length === 2 && m.pairB.length === 2, sets = usesSets(m), f = 'data-id="' + esc(e.id) + '" data-match="' + esc(m.id) + '" data-version="' + esc(m.version) + '"' + (sets ? ' data-sets="1"' : '');
+      var ready = m.pairA.length === 2 && m.pairB.length === 2, sets = usesSets(m, play), f = 'data-id="' + esc(e.id) + '" data-match="' + esc(m.id) + '" data-version="' + esc(m.version) + '"' + (sets ? ' data-sets="1"' : '');
       var form;
       if (!ready) form = '<p class="muted small">' + (m.stage === 'KNOCKOUT' ? 'The pairs are filled in by the app once the flight or the earlier match is confirmed.' : 'Set both pairs first (Match Schedule' + (m.stage === 'FINAL' ? ', or the captains in Championship Final' : '') + ').') + '</p>';
       else if (m.status === 'CONFIRMED') form = '<div class="row wrap"><button class="btn ghost small" data-act="evr-edit" ' + f + '>Correct the result</button><button class="btn ghost small danger" data-act="evr-clear" ' + f + '>Clear the result</button></div>';
@@ -284,14 +301,15 @@
     var e = d.event, play = d.play, can = d.can || {}, base = BASE + '/' + encodeURIComponent(e.id) + '?tab=standings';
     if (UI.route.query.g) return groupDetail(play, UI.route.query.g, base);
     var level = play.standings.filter(function (r) { return r.tieFlag; }), clusters = [];
-    level.forEach(function (r) { var k = r.points + '|' + r.gamesWon + '|' + r.diff, c = clusters.filter(function (x) { return x.k === k; })[0]; if (!c) { c = { k: k, rows: [] }; clusters.push(c); } c.rows.push(r); });
+    var sm = setMode(play);
+    level.forEach(function (r) { var k = sm ? [r.points, r.won, r.setDiff, r.diff, r.gamesLost].join('|') : r.points + '|' + r.gamesWon + '|' + r.diff, c = clusters.filter(function (x) { return x.k === k; })[0]; if (!c) { c = { k: k, rows: [] }; clusters.push(c); } c.rows.push(r); });
     var ties = clusters.filter(function (c) { return c.rows.length > 1; }).map(function (c) {
       var canSet = can.results || can.play;
-      return '<section class="card stack-s ev-tie"><h3>Level: ' + esc(c.rows.map(function (r) { return r.name; }).join(', ')) + '</h3><p class="muted small">Same points (' + esc(c.rows[0].points) + '), games won (' + esc(c.rows[0].gamesWon) + ') and difference (' + esc(c.rows[0].diff) + '). The organizer decides their order.</p>' +
+      return '<section class="card stack-s ev-tie"><h3>Level: ' + esc(c.rows.map(function (r) { return r.name; }).join(', ')) + '</h3><p class="muted small">' + (sm ? 'Same points (' + esc(c.rows[0].points) + '), matches won, set difference, game difference and games conceded.' : 'Same points (' + esc(c.rows[0].points) + '), games won (' + esc(c.rows[0].gamesWon) + ') and difference (' + esc(c.rows[0].diff) + ').') + ' The organizer decides their order.</p>' +
         (canSet ? '<form class="row wrap" data-form="evTie" data-id="' + esc(e.id) + '">' + c.rows.map(function (r, i) { return field(r.name, '<select class="input" name="pos_' + esc(r.groupId) + '">' + opts(c.rows.map(function (x, j) { return [String(j + 1), String(j + 1)]; }), String(i + 1)) + '</select>'); }).join('') +
           '<button class="btn small" type="submit">Save the order</button></form>' : '') + '</section>';
     }).join('');
-    return '<section class="card stack-s"><h3>Group standings</h3>' + standingsTable(play, base) + '</section>' + ties + flightsHtml(play, can.results || can.play ? e.id : '') + (play.champion ? '<div class="banner gold ev-champion">🏆 Champion: <b>' + esc(play.champion.name) + '</b></div>' : '');
+    return '<section class="card stack-s"><h3>Group standings</h3>' + standingsTable(play, base) + '</section>' + ties + scoringCard(d) + flightsHtml(play, can.results || can.play ? e.id : '') + (play.champion ? '<div class="banner gold ev-champion">🏆 Champion: <b>' + esc(play.champion.name) + '</b></div>' : '');
   }
 
   function finalTab(d) {
@@ -520,6 +538,12 @@
   A['evr-clear'] = function (el) {
     var reason = window.prompt('Why is the result cleared? This is kept in Event History.'); if (!reason) return;
     result(el, 'CLEAR', { reason: reason });
+  };
+  F.evScoring = function (form) {
+    var mode = (form.querySelector('input[name="mode"]:checked') || {}).value || 'MATCHES', perRound = {}, bad = false;
+    Array.prototype.forEach.call(form.querySelectorAll('input[data-key]'), function (i) { var n = Number(i.value); if (!(n >= 0 && n <= 9 && Math.floor(n) === n)) bad = true; perRound[i.dataset.key] = n; });
+    if (bad) { UI.toast('Points per set are whole numbers from 0 to 9.', true); return; }
+    return run(form.dataset.id, 'events/scoring/save', { mode: mode, perRound: perRound }, function () { UI.toast('Scoring saved. The standings are counted again.'); });
   };
   F.evTie = function (form) {
     var rows = Array.prototype.map.call(form.querySelectorAll('select'), function (s) { return { gid: s.name.replace(/^pos_/, ''), pos: Number(s.value) }; });

@@ -331,7 +331,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     const counted = new Map();
     for (const e of rows.filter(G.hidesRounds)) {
       const x = await PL.loadModel(e);
-      counted.set(e.id, G.standings(x.groups, x.matches.filter((m) => G.shownToPlayers(m, G.finishedRounds(x.matches)))));
+      counted.set(e.id, G.standings(x.groups, x.matches.filter((m) => G.shownToPlayers(m, G.finishedRounds(x.matches))), { scoring: G.scoringOf(x.e || e), rounds: x.rounds }));
     }
     const standingOf = (e, gid) => {
       if (!counted.has(e.id)) return table.find((r) => r.event_id === e.id && r.group_id === gid);
@@ -710,7 +710,7 @@ export function makeEvents({ db, E, whoIs, saveImage = null, act = null, ai = nu
     // 26ca: the event's own groups, schedule, results, standings and final (events/play.js)
     'events/groups/save': 'MANAGER', 'events/groups/delete': 'MANAGER', 'events/members/add': 'MANAGER', 'events/members/remove': 'MANAGER', 'events/captain': 'MANAGER',
     'events/courts/set': 'MANAGER', 'events/schedule/generate': 'MANAGER', 'events/match/save': 'MANAGER', 'events/match/status': 'MANAGER', 'events/match/delete': 'MANAGER',
-    'events/result': 'MANAGER', 'events/knockout/fill': 'MANAGER', 'events/tie/set': 'MANAGER', 'events/rounds/hide': 'MANAGER', 'events/final/open': 'MANAGER', 'events/final/reset': 'MANAGER', 'events/history': 'MANAGER',
+    'events/result': 'MANAGER', 'events/knockout/fill': 'MANAGER', 'events/tie/set': 'MANAGER', 'events/rounds/hide': 'MANAGER', 'events/scoring/save': 'MANAGER', 'events/final/open': 'MANAGER', 'events/final/reset': 'MANAGER', 'events/history': 'MANAGER',
     'events/final/pick': 'ANY', 'events/view': 'ANY', 'events/browse': 'ANY',
   };
 
