@@ -1702,7 +1702,7 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
     // 26cw: the groups score per set won, weighted per round; group AND knockout matches count, the SQL and the api agree
     g = good(await sv({ action: 'events/get', token: adminTok, id: c.eventId }));
     assert.equal(g.play.scoring.mode, 'MATCHES');
-    assert.deepEqual(g.play.scoring.rounds.map((r) => r.key).sort(), ['', 'final', 'qf1', 'qf2', 'round 1', 'round 2']);
+    assert.deepEqual(g.play.scoring.rounds.map((r) => r.key).sort(), ['final', 'qf1', 'qf2', 'round 1', 'round 2', 'round 3'], '26cy: the next round is offered, "no round" only when a match has none'); assert.equal(g.play.scoring.nextRound, 'Round 3');
     assert.match((await sv({ action: 'events/scoring/save', token: adminTok, id: c.eventId, version: g.event.version, mode: 'SETS', perRound: { 'Round 1': 12 } })).error, /0 to 9/);
     g = good(await sv({ action: 'events/scoring/save', token: adminTok, id: c.eventId, version: g.event.version, mode: 'SETS', perRound: { 'Round 1': 1, 'Round 2': 2, QF1: 2, QF2: 2, Final: 3 } }));
     const st2 = (name) => g.play.standings.find((r) => r.name === name);
@@ -1716,8 +1716,16 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
     assert.deepEqual(js.map((r) => [r.name, r.points, r.won, r.setsWon, r.setsLost]), [['Team Reds', 20, 5, 10, 6], ['Team Blues', 10, 2, 6, 10]], 'the api counts as the SQL does');
     const m1 = ko(1);
     assert.match((await sv({ action: 'events/result', token: adminTok, id: c.eventId, matchId: m1.id, version: m1.version, step: 'EDIT', scoreA: 9, scoreB: 2, confirm: true, reason: 'x' })).error, /set scores/, 'every match needs set scores when the groups score per set');
+    // 26cy: a match added in Match Schedule can start the next round ("Round 3"), which then has its own points per set
+    g = good(await sv({ action: 'events/match/save', token: adminTok, id: c.eventId, version: g.event.version, match: { groupA: ko(1).groupA.id, groupB: ko(1).groupB.id, roundId: 'new', date: '2027-04-17', start: '23:00', court: '', pairA: [R4[0], R4[2]], pairB: [B5[0], B5[2]] } }));
+    const rd3 = g.play.matches.find((m) => m.round === 'Round 3');
+    assert.ok(rd3 && g.play.rounds.some((r) => r.name === 'Round 3' && r.stage === 'GROUP'), 'Round 3 made with the match');
+    assert.equal(g.play.scoring.nextRound, 'Round 4');
+    g = good(await sv({ action: 'events/scoring/save', token: adminTok, id: c.eventId, version: g.event.version, mode: 'SETS', perRound: { 'Round 1': 1, 'Round 2': 2, QF1: 2, QF2: 2, Final: 3, 'Round 3': 3 } }));
+    g = good(await sv({ action: 'events/result', token: adminTok, id: c.eventId, matchId: rd3.id, version: rd3.version, step: 'ENTER', setScores: '5-1 5-2', confirm: true }));
+    assert.equal(g.play.standings.find((r) => r.name === 'Team Reds').points, 26, 'two Round 3 sets at 3 points each');
     g = good(await sv({ action: 'events/scoring/save', token: adminTok, id: c.eventId, version: g.event.version, mode: 'MATCHES' }));
-    assert.equal(JSON.stringify(g.play.standings.map((r) => [r.groupId, r.points, r.gamesWon])), standBefore, 'back to 3 per match won, group matches only');
+    assert.equal(g.play.standings.find((r) => r.name === 'Team Reds').points, JSON.parse(standBefore).find((r) => r[0] === ko(1).groupA.id)[1] + 3, 'back to 3 per match won, group matches only (plus the Round 3 win)');
   });
 }
 await test('unknown action', async () => { assert.equal((await call({ action: 'dropEverything' })).ok, false); });

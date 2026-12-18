@@ -125,8 +125,20 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     const sc = G.scoringOf(x.e), seen = new Map();
     for (const r of x.rounds) if (r.stage !== 'FINAL') { const l = r.name || 'Round ' + r.number; if (!seen.has(G.roundKey(l))) seen.set(G.roundKey(l), l); }
     for (const m of x.matches) if (m.stage !== 'FINAL') { const l = G.roundLabelOf(m, x.rounds); if (!seen.has(G.roundKey(l))) seen.set(G.roundKey(l), l); }
-    if (!seen.has('')) seen.set('', '');
-    return { mode: sc.mode, rounds: [...seen].map(([key, label]) => ({ key, label, perSet: Object.prototype.hasOwnProperty.call(sc.perRound, key) ? sc.perRound[key] : 1 })) };
+    // 26cy: the next round (a match added in Match Schedule can start it), rounds already given points, and "no round" only when used
+    const next = nextRoundName(x);
+    if (!seen.has(G.roundKey(next))) seen.set(G.roundKey(next), next);
+    for (const k of Object.keys(sc.perRound)) if (k && !seen.has(k)) seen.set(k, k.charAt(0).toUpperCase() + k.slice(1));
+    if (seen.has('')) seen.delete('');
+    if (x.matches.some((m) => m.stage !== 'FINAL' && !G.roundLabelOf(m, x.rounds))) seen.set('', '');
+    return { mode: sc.mode, nextRound: next, rounds: [...seen].map(([key, label]) => ({ key, label, perSet: Object.prototype.hasOwnProperty.call(sc.perRound, key) ? sc.perRound[key] : 1 })) };
+  }
+  /** 26cy: "Round <n>" after the highest round number the event uses (its rounds and its knockout rounds named "Round <n>"). */
+  function nextRoundName(x) {
+    let n = 0;
+    for (const r of x.rounds) if (r.stage !== 'FINAL') { n = Math.max(n, r.number || 0); const k = /^round\s+(\d{1,3})$/i.exec(String(r.name || '').trim()); if (k) n = Math.max(n, Number(k[1])); }
+    for (const m of x.matches) { const k = /^round\s+(\d{1,3})$/i.exec(String(m.ko_round || '').trim()); if (k) n = Math.max(n, Number(k[1])); }
+    return 'Round ' + (n + 1);
   }
 
   // ---- writing
@@ -328,8 +340,13 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     if (inp.end && !end) return fail('The end time is not valid (HH:MM).');
     if (start && end && G.toMin(end) <= G.toMin(start)) return fail('The match ends before it starts.');
     if (court && !x.appCourts.some((c) => c.id === court && c.isActive !== false)) return fail('Choose one of the active courts.');
-    const roundId = clean(inp.roundId, 60);
-    if (roundId && !x.rounds.some((r) => r.id === roundId)) return fail('Round not found.');
+    let roundId = clean(inp.roundId, 60), newRound = null;
+    if (roundId === 'new') {      // 26cy: this match starts the next round ("Round 3")
+      const name = nextRoundName(x), k = /(\d+)$/.exec(name);
+      const same = x.rounds.find((r) => r.stage !== 'FINAL' && G.roundKey(r.name || 'Round ' + r.number) === G.roundKey(name));
+      if (same) roundId = same.id;
+      else { roundId = newId('er'); newRound = { id: roundId, number: k ? Number(k[1]) : x.rounds.length + 1, name, round_date: clean(inp.date, 10), stage: 'GROUP' }; }
+    } else if (roundId && !x.rounds.some((r) => r.id === roundId)) return fail('Round not found.');
     const pairA = ids(inp.pairA), pairB = ids(inp.pairB);
     if (cur && cur.stage === 'FINAL' && (pairA.length || pairB.length) && (String(pairA) !== String(x.final ? x.final.pair_a : '') || String(pairB) !== String(x.final ? x.final.pair_b : ''))) return fail('The final\'s pairs are picked by the captains (Championship Final).');
     const id = cur ? cur.id : newId('em');
@@ -337,7 +354,7 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     const problem = await checkMatch(x, e, m, pairA, pairB);
     if (problem) return fail(problem);
     const row = { round_id: roundId || (cur ? cur.round_id : ''), group_a_id: ga, group_b_id: gb, match_date: date, start_time: start, end_time: end, court_id: court, notes: clean(inp.notes, 500) };
-    const ops = [];
+    const ops = newRound ? [{ op: 'insert', table: 'event_rounds', row: newRound }] : [];
     if (cur) {
       cur.players.forEach((s) => ops.push({ op: 'delete', table: 'event_match_players', key: { match_id: id, side: s.side, slot: s.slot } }));
       ops.push({ op: 'update', table: 'event_matches', key: { id }, row: Object.assign(row, { version: cur.version + 1, updated_at: now().toISOString() }) });
