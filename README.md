@@ -1077,6 +1077,12 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cv — Fix: knockout positions shown as players ("is in no group", "has no account yet")
+
+When the AI left the flight out of the flight matches (the document says a flight is not a group), "Men's C Grinch 1" could not be read as a position and was treated as a player. The importer now reads the flights from the knockout positions themselves (the words before the squad name) and gives each flight match the flight its own line names. The AI is also told to copy the flight into the match's group. Knockout sides stay empty until the flight or the earlier match finishes, then the app fills them.
+
+Deploy: `supabase functions deploy api`, then upload the site. No SQL.
+
 ## Update 26cu — Fix: "Analyze with AI" failed with "compiled grammar is too large"
 
 26ct added a separate `knockouts` list to the AI answer schema, and the AI service refused the bigger schema (HTTP 400). The schema is back to its 26cs size: knockout matches (sides such as "Men's C Grinch 1" or "Winner Match 25") come back in `matches`, with the cup or plate in `group`, and the importer moves them to the knockout matches as before. Nothing else changes.
