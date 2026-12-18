@@ -59,7 +59,7 @@ const ok = () => { n++; };
   assert.ok(idx.includes('js/eventplay.js') && sw.includes("'js/eventplay.js'"), 'loaded and cached');
   for (const f2 of ['groupsTab', 'scheduleTab', 'resultsTab', 'standingsTab', 'finalTab', 'historyTab', 'playerView', 'groupDetail']) assert.ok(new RegExp('function ' + f2 + '\\(').test(ui), f2);
   for (const r of ['events/groups/save', 'events/members/add', 'events/captain', 'events/courts/set', 'events/schedule/generate', 'events/match/save', 'events/result', 'events/tie/set', 'events/final/open', 'events/final/pick', 'events/history']) assert.ok(ui.includes("'" + r + "'"), r);
-  assert.ok(/LIVE_TABS = \['overview', 'groups', 'players', 'schedule', 'results', 'standings', 'final', 'history'/.test(ev) && /LEGACY_TABS/.test(ev) && /UI\.evPlay\.playerView/.test(ev));
+  assert.ok(/LIVE_TABS = \['overview', 'groups', 'players', 'schedule', 'results', 'standings', ('stats', )?'final', 'history'/.test(ev) && /LEGACY_TABS/.test(ev) && /UI\.evPlay\.playerView/.test(ev));
   const shown = ui.replace(/\/\*[\s\S]*?\*\//, '').replace(/no individual ranking|tournament rankings?|Players are not ranked/gi, '');
   assert.ok(!/ranking/i.test(shown), 'no player ranking on any event screen');
   ok();

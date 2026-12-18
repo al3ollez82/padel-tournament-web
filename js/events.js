@@ -619,7 +619,9 @@
   function docSection(x) { return x.text ? '<details class="card ev-section"><summary><b>The document</b></summary><pre class="ev-doc">' + esc(x.text) + '</pre></details>' : ''; }
 
   // ------------------------------------------------------------ the event dashboard
-  var LIVE_TABS = ['overview', 'groups', 'players', 'schedule', 'results', 'standings', 'final', 'history', 'settings', 'assistant', 'activity'];      // 26ca: every section
+  var LIVE_TABS = ['overview', 'groups', 'players', 'schedule', 'results', 'standings', 'stats', 'final', 'history', 'settings', 'assistant', 'activity'];      // 26ca: every section; 26cs: stats
+  /** 26cs: Statistics & Facts (js/facts.js) comes right after Group Standings, on every event that has standings. Worked out in the browser. */
+  function withStats(tabs) { var i = tabs.indexOf('standings'); return i < 0 || tabs.indexOf('stats') >= 0 ? tabs : tabs.slice(0, i + 1).concat(['stats'], tabs.slice(i + 1)); }
   var LEGACY_TABS = ['overview', 'players', 'settings', 'activity'];      // an event made before 26ca (backed by a tournament): read only
   function overviewTab(d) {
     var e = d.event, t = d.legacy ? d.tournament : null, can = d.can || {};
@@ -751,10 +753,11 @@
     if (!d) return loading();
     if (d.error) return '<div class="stack"><a class="muted small" href="' + BASE + '">← Events</a>' + errorBox(d.error) + '</div>';
     var e = d.event, live = e.legacy ? LEGACY_TABS : LIVE_TABS, tabs = (e.tabs || live).filter(function (t) { return live.indexOf(t) >= 0; });
+    if (!e.legacy && d.play) tabs = withStats(tabs);
     d.legacy = !!e.legacy;
     var tab = tabs.indexOf(UI.route.query.tab) >= 0 ? UI.route.query.tab : 'overview';
-    var labels = (ev.meta && ev.meta.tabs) || { overview: 'Overview', groups: 'Groups', players: 'Players', schedule: 'Match Schedule', results: 'Live Results', standings: 'Group Standings', final: 'Championship Final', history: 'Event History', settings: 'Settings', assistant: 'AI Assistant', activity: 'Activity Log' };
-    var body = tab === 'players' ? playersTab(d) : tab === 'settings' ? settingsTab(d) : tab === 'activity' ? activityTab(d) : tab === 'assistant' ? assistantTab(d) :
+    var labels = Object.assign({ stats: 'Statistics & Facts' }, (ev.meta && ev.meta.tabs) || { overview: 'Overview', groups: 'Groups', players: 'Players', schedule: 'Match Schedule', results: 'Live Results', standings: 'Group Standings', final: 'Championship Final', history: 'Event History', settings: 'Settings', assistant: 'AI Assistant', activity: 'Activity Log' });
+    var body = tab === 'stats' ? UI.factsForEventPlay(d.play, { id: e.id, name: e.name, date: e.eventDate }, []) : tab === 'players' ? playersTab(d) : tab === 'settings' ? settingsTab(d) : tab === 'activity' ? activityTab(d) : tab === 'assistant' ? assistantTab(d) :
       ['groups', 'schedule', 'results', 'standings', 'final', 'history'].indexOf(tab) >= 0 ? UI.evPlay.tab(tab, d) : overviewTab(d);
     var img = UI.safeImg(e.imageUrl);
     return '<div class="stack"><a class="muted small" href="' + BASE + '">← Events</a>' +
@@ -843,7 +846,12 @@
     var ups = (r.updates || []).length ? UI.sectionHead('Announcements') + r.updates.map(function (u) { return '<section class="card stack-s"><h3>' + esc(u.title) + '</h3><p class="muted small">' + esc(when(u.at)) + '</p><p class="pre-wrap">' + esc(u.body) + '</p></section>'; }).join('') : '';
     var texts = [['About', e.description], ['Match format', e.matchFormat], ['Scoring', e.scoringRules], ['Rules', e.rules], ['Special instructions', e.specialInstructions]].filter(function (x) { return x[1]; })
       .map(function (x) { return '<section class="card stack-s"><h3>' + esc(x[0]) + '</h3><p class="pre-wrap">' + esc(x[1]) + '</p></section>'; }).join('');
-    return '<div class="stack">' + back + head + cancelled + info + ups + UI.evPlay.playerView(r) + texts + '</div>';
+    // 26cs: Statistics & Facts of the event, worked out from what this player may see (hidden rounds stay out)
+    var hasStats = !!(r.play && r.play.groups && r.play.groups.length && e.format !== 'SOCIAL');
+    var view = hasStats && UI.route.query.tab === 'stats' ? 'stats' : 'event';
+    var switcher = hasStats ? UI.tabs('#/myevents/' + encodeURIComponent(e.id), [['event', 'Event'], ['stats', 'Statistics & Facts']], view) : '';
+    if (view === 'stats') return '<div class="stack">' + back + head + cancelled + switcher + UI.factsForEventPlay(r.play, { id: e.id, name: e.name, date: e.eventDate }, r.me && r.me.groupId ? [r.me.groupId] : []) + '</div>';
+    return '<div class="stack">' + back + head + cancelled + switcher + info + ups + UI.evPlay.playerView(r) + texts + '</div>';
   }
   function loadBrowse(force) {
     if (!myFresh()) return null;
