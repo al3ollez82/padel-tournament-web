@@ -1077,6 +1077,12 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cu — Fix: "Analyze with AI" failed with "compiled grammar is too large"
+
+26ct added a separate `knockouts` list to the AI answer schema, and the AI service refused the bigger schema (HTTP 400). The schema is back to its 26cs size: knockout matches (sides such as "Men's C Grinch 1" or "Winner Match 25") come back in `matches`, with the cup or plate in `group`, and the importer moves them to the knockout matches as before. Nothing else changes.
+
+Deploy: `supabase functions deploy api`, then upload the site. No SQL.
+
 ## Update 26ct — Knockout brackets for events, filled by the app
 
 New. An event document (MD) can now list its whole knockout draw (quarter-finals, semi-finals, finals, plate, 3rd place) with times and courts, even though the pairs are not known yet. Each side is written as a **position**, and the app puts the right pair in as soon as it is known.

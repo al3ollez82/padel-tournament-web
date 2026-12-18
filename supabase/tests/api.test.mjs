@@ -1649,9 +1649,9 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
       courts: [], groups: [], missing: [], teams: [], players: [],
       squads: [{ name: 'Team Reds', captain: '', players: [r1, r2, r3, r4], quote: 'Team Reds' }, { name: 'Team Blues', captain: '', players: [b1, b2, b3, b4], quote: 'Team Blues' }],
       matches: [mt(1, 'Round 1', '18:00', 'C1', [r1, r2], [b1, b2]), mt(2, 'Round 1', '18:00', 'C2', [r3, r4], [b3, b4]), mt(3, 'Round 2', '19:00', 'C1', [r1, r2], [b3, b4]), mt(4, 'Round 2', '19:00', 'C2', [r3, r4], [b1, b2]),
-        { number: '7', round: 'Final', group: 'Cup', side1: ['Winner Match 5'], side2: ['Winner Match 6'], court: 'C1', date: '', start: '21:00', end: '', format: '', notes: '', quote: 'Match 7' }],
-      knockouts: [{ number: '5', bracket: 'Cup', round: 'QF1', side1: 'Flight One Reds 1', side2: 'Flight One Blues 2', court: 'C1', date: '', start: '20:00', end: '', quote: 'Match 5' },
-        { number: '6', bracket: 'Cup', round: 'QF2', side1: 'Flight One Blues 1', side2: 'Flight One Reds 2', court: 'C2', date: '', start: '20:00', end: '', quote: 'Match 6' }] };
+        { number: '5', round: 'QF1', group: 'Cup', side1: ['Flight One Reds 1'], side2: ['Flight One Blues 2'], court: 'C1', date: '', start: '20:00', end: '', format: '', notes: '', quote: 'Match 5' },
+        { number: '6', round: 'QF2', group: 'Cup', side1: ['Flight One Blues 1'], side2: ['Flight One Reds 2'], court: 'C2', date: '', start: '20:00', end: '', format: '', notes: '', quote: 'Match 6' },
+        { number: '7', round: 'Final', group: 'Cup', side1: ['Winner Match 5'], side2: ['Winner Match 6'], court: 'C1', date: '', start: '21:00', end: '', format: '', notes: '', quote: 'Match 7' }] };
     const imp = good(await sv({ action: 'events/analyze', token: adminTok, source: 'PASTE', text: doc })).import;
     const st = good(await sv({ action: 'events/import/structure', token: adminTok, importId: imp.id }));
     assert.equal(st.plan.kind, 'GROUPS'); assert.equal(st.plan.matches.length, 4, 'the winner match went to the knockouts, not the group matches');
