@@ -116,7 +116,7 @@ const COURTS = [{ id: 'c1', name: 'Court 1', isActive: true }, { id: 'c2', name:
   assert.ok(/fillKnockouts/.test(play) && /'events\/knockout\/fill'/.test(play) && /setScores/.test(play));
   assert.ok(/'events\/knockout\/fill': 'MANAGER'/.test(read('supabase/functions/api/events/service.js')));
   const ui = read('js/eventplay.js');
-  assert.ok(/flightsHtml/.test(ui) && /evk-fill/.test(ui) && /name="sets"/.test(ui) && /usesSets/.test(ui));
+  assert.ok(/flightsHtml/.test(ui) && /evk-fill/.test(ui) && (/name="sets"/.test(ui) || /setsGrid/.test(ui)) && /usesSets/.test(ui));
   assert.ok(/Knockout matches/.test(read('js/events.js')));
   ok();
   console.log(n + ' v26ct tests passed');

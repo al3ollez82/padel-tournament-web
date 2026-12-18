@@ -1077,6 +1077,10 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cz — Events: set-by-set result entry and time-slot buttons
+
+Live Results: a set-score match is entered as pair | set boxes | pair. Set 1 and Set 2 have a box for each pair; the match tie-break row appears by itself when the sets are one each. Each round can have a "Race to (games)" in Group Standings, "How the groups score" (for example Round 1 = 5, Round 2 = 4): a set must end at that number (5-4 at most for a race to 5) and a match tie-break goes to 10 by 2. Live Results shows one button per time slot; the slot picked shows its matches (the first slot with unconfirmed matches opens first). Deploy: `supabase functions deploy api`, upload the site. No SQL.
+
 ## Update 26cy — Events: start the next round from Match Schedule
 
 When adding a match in Match Schedule, the Round list now offers the next round ("Round 3 (new round)" after Round 1 and the Round 2 knockout matches). Picking it creates that round; later matches pick it like any round. The scoring card in Group Standings lists that round (so its points per set can be set before its matches exist) and shows "Matches with no round" only when a match has no round. Deploy: `supabase functions deploy api`, upload the site. No SQL.
