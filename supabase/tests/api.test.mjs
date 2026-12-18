@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql', '59_event_set_points.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -1389,7 +1389,7 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
     const ids = new Set(people.map((p) => p.id));
     const tableJson = JSON.stringify(g.play.standings);
     assert.ok(![...ids].some((id) => tableJson.includes(id)), 'no player id in the ranking table');
-    assert.ok(g.play.standings.every((r) => Object.keys(r).sort().join() === 'color,diff,gamesLost,gamesWon,groupId,lost,medal,name,played,points,pool,rank,tieFlag,tied,won'));
+    assert.ok(g.play.standings.every((r) => Object.keys(r).sort().join() === 'color,diff,gamesLost,gamesWon,groupId,lost,medal,name,played,points,pool,rank,setDiff,setsLost,setsWon,tieFlag,tied,won'));
     assert.ok(g.play.groups.every((x) => x.members.every((m) => Object.keys(m).sort().join() === 'captain,name,playerId')), 'members have no position or points');
     const cols = (await rows(`select column_name from information_schema.columns where table_name like 'event%' and (column_name like '%rank%' or column_name like '%points%')`)).map((r) => r.column_name).sort();
     assert.deepEqual(cols, ['points', 'rank', 'ranking', 'ranking_system'], 'only the group table has rank and points (event_players.ranking stays empty: ' + cols + ')');
@@ -1699,6 +1699,25 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
     assert.equal((await rows(`select set_scores from event_match_results where event_id = $1 order by seq desc limit 1`, [c.eventId]))[0].set_scores, '5-4 4-5 10-6');
     // the database itself refuses a knockout result without a winner, and a group match between two pairs of one group
     await assert.rejects(rows(`update event_matches set group_b_id = group_a_id where event_id = $1 and match_no = 1`, [c.eventId]));
+    // 26cw: the groups score per set won, weighted per round; group AND knockout matches count, the SQL and the api agree
+    g = good(await sv({ action: 'events/get', token: adminTok, id: c.eventId }));
+    assert.equal(g.play.scoring.mode, 'MATCHES');
+    assert.deepEqual(g.play.scoring.rounds.map((r) => r.key).sort(), ['', 'final', 'qf1', 'qf2', 'round 1', 'round 2']);
+    assert.match((await sv({ action: 'events/scoring/save', token: adminTok, id: c.eventId, version: g.event.version, mode: 'SETS', perRound: { 'Round 1': 12 } })).error, /0 to 9/);
+    g = good(await sv({ action: 'events/scoring/save', token: adminTok, id: c.eventId, version: g.event.version, mode: 'SETS', perRound: { 'Round 1': 1, 'Round 2': 2, QF1: 2, QF2: 2, Final: 3 } }));
+    const st2 = (name) => g.play.standings.find((r) => r.name === name);
+    // Reds: 2x1 + 0 + 2x2 + 2x2 (Round 1, 2) + 2x2 (QF1) + 0 (QF2) + 2x3 (Final) = 20; Blues: 1 + 2 + 0 + 0 + 0 + 2x2 + 1x3 = 10
+    assert.deepEqual([st2('Team Reds').rank, st2('Team Reds').points, st2('Team Reds').won, st2('Team Reds').lost, st2('Team Reds').setsWon, st2('Team Reds').setsLost], [1, 20, 5, 2, 10, 6]);
+    assert.deepEqual([st2('Team Blues').points, st2('Team Blues').won, st2('Team Blues').setsWon], [10, 2, 6]);
+    const xm = await rows(`select m.*, r.name as rname from event_matches m left join event_rounds r on r.id = m.round_id where m.event_id = $1`, [c.eventId]);
+    const xr = await rows(`select * from event_rounds where event_id = $1`, [c.eventId]), xg = await rows(`select * from event_groups where event_id = $1`, [c.eventId]);
+    const G26 = await import('../functions/api/events/groups.js');
+    const js = G26.standings(xg, xm, { scoring: G26.scoringOf({ settings: { scoring: { mode: 'SETS', perRound: { 'Round 1': 1, 'Round 2': 2, QF1: 2, QF2: 2, Final: 3 } } } }), rounds: xr });
+    assert.deepEqual(js.map((r) => [r.name, r.points, r.won, r.setsWon, r.setsLost]), [['Team Reds', 20, 5, 10, 6], ['Team Blues', 10, 2, 6, 10]], 'the api counts as the SQL does');
+    const m1 = ko(1);
+    assert.match((await sv({ action: 'events/result', token: adminTok, id: c.eventId, matchId: m1.id, version: m1.version, step: 'EDIT', scoreA: 9, scoreB: 2, confirm: true, reason: 'x' })).error, /set scores/, 'every match needs set scores when the groups score per set');
+    g = good(await sv({ action: 'events/scoring/save', token: adminTok, id: c.eventId, version: g.event.version, mode: 'MATCHES' }));
+    assert.equal(JSON.stringify(g.play.standings.map((r) => [r.groupId, r.points, r.gamesWon])), standBefore, 'back to 3 per match won, group matches only');
   });
 }
 await test('unknown action', async () => { assert.equal((await call({ action: 'dropEverything' })).ok, false); });
