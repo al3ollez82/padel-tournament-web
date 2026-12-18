@@ -12,6 +12,7 @@
 // pairs (both sides of a match in one group), each pair becomes its own group (kind PAIRS). Ranking is by group only.
 
 import { norm } from './importer.js';
+import * as K from './knockout.js';
 
 const key = (s) => norm(s).trim();
 export const KINDS = { GROUPS: 'Groups play each other (pairs represent their group)', PAIRS: 'Each pair is its own group', NONE: 'No matches (social event)' };
@@ -52,6 +53,7 @@ export function buildPlan(draft, courts, courtMap) {
   (d.courts || []).forEach((c) => addCourt(c.name));
   const live = (d.matches || []).map((m, i) => ({ m, i })).filter((x) => !x.m.removed);      // 26bv: a match the admin removed is left out
   live.forEach((x) => addCourt(x.m.court));
+  (d.knockouts || []).forEach((m) => addCourt(m.court));      // 26ct
   const map = courtMap || {};
   const planCourts = courtNames.map((n) => {
     const k = key(n);
@@ -156,6 +158,45 @@ export function buildPlan(draft, courts, courtMap) {
       groupA: ga ? ga.key : '', groupB: gb ? gb.key : '', groupAName: ga ? ga.name : '', groupBName: gb ? gb.name : '', format: m.format || '', notes: m.notes || '', quote: m.quote || '' };
   });
 
+  // ---- 26ct: knockout matches. Each side is a position: a place in a flight ("Men's C Grinch 1") or the winner of a match.
+  const flights = [...new Set(matches.map((m) => m.group).filter(Boolean))];
+  const pairsIn = new Map();      // flight|groupKey -> Set of pair keys
+  for (const m of matches) {
+    if (!m.group) continue;
+    for (const [gk, refs] of [[m.groupA, m.home.refs], [m.groupB, m.away.refs]]) {
+      if (!gk || refs.length !== 2) continue;
+      for (const k of [m.group + '|' + gk, m.group + '|']) {      // a group's pairs in the flight, and all the flight's pairs
+        if (!pairsIn.has(k)) pairsIn.set(k, new Set());
+        pairsIn.get(k).add(refs.slice().sort().join('+'));
+      }
+    }
+  }
+  const glist = groups.map((g) => ({ key: g.key, name: g.name }));
+  const numbers = new Set(matches.map((m) => parseInt(m.number, 10)).filter(Boolean));
+  const koNumbers = new Set();
+  const knockouts = (d.knockouts || []).map((m, i) => {
+    const label = 'Knockout ' + (m.number || i + 1), no = parseInt(m.number, 10) || 0;
+    if (!no) issue('error', label, 'A knockout match needs a match number, so that later matches can name its winner.');
+    else if (numbers.has(no) || koNumbers.has(no)) issue('error', label, 'Match number ' + no + ' is used twice.');
+    if (no) koNumbers.add(no);
+    const side = (text) => {
+      const sl = K.parseSlot(text, flights, glist);
+      if (!sl) { issue('error', label, '"' + text + '" is not a position the app can fill. Write a place in a flight or group such as "' + (flights[0] || 'Group A') + ' 1"' + (kind === 'GROUPS' ? ' or "' + (flights[0] || 'Group A') + ' ' + ((glist[1] || glist[0] || {}).name || 'Team') + ' 1"' : '') + ', or "Winner Match 25" / "Loser Match 25".'); return null; }
+      if (sl.kind === 'F') {
+        if (sl.groupKey && kind !== 'GROUPS') { issue('error', label, 'A place of a squad needs squads (groups) that play each other.'); return null; }
+        const n = (pairsIn.get(sl.flight + '|' + sl.groupKey) || new Set()).size;
+        if (sl.rank > n) issue('error', label, '"' + text + '": ' + ((groups.find((g) => g.key === sl.groupKey) || {}).name || 'that group') + ' has ' + n + ' pair' + (n === 1 ? '' : 's') + ' in ' + sl.flight + '.');
+      }
+      return sl;
+    };
+    const a = side(m.side1[0] || ''), b = side(m.side2[0] || '');
+    if (!m.start) issue('warning', label, 'The document gives no start time for this match.');
+    if (!m.court) issue('warning', label, 'The document gives no court for this match.');
+    return { key: 'ko' + (i + 1), index: i, label, number: no ? String(no) : '', bracket: m.bracket || '', round: m.round || '', date: m.date || ev.eventDate || '', time: m.start || '', endTime: m.end || '',
+      court: m.court || '', courtId: m.court ? courtIdOf(m.court) : '', slotA: a, slotB: b, textA: m.side1[0] || '', textB: m.side2[0] || '', quote: m.quote || '' };
+  });
+  for (const k of knockouts) for (const s of [k.slotA, k.slotB]) if (s && s.kind !== 'F' && !numbers.has(s.matchNo) && !koNumbers.has(s.matchNo)) issue('error', k.label, 'There is no match ' + s.matchNo + ' whose ' + (s.kind === 'L' ? 'loser' : 'winner') + ' it could be.');
+
   // ---- the groups as the screen and validation see them: members are players (refs), never ranked
   const outGroups = groups.map((g) => {
     const entries = g.refIds.map((r) => { const p = people.find((x) => x.id === r) || {}; return { refId: r, name: p.name || '?', playerId: accountOf(p), ranking: '' }; });
@@ -177,10 +218,10 @@ export function buildPlan(draft, courts, courtMap) {
     return { refId: p.id, name: p.name, playerId: accountOf(p), status: accountOf(p) ? 'ENROLLED' : 'UNRESOLVED', kind: p.decided === 'ADMIN' ? (p.kind === 'MANUAL' ? 'MANUAL' : 'CONFIRMED') : 'MATCHED',
       group: g ? g.name : '', groupKey: g ? g.key : '', teamKey: '', squadKey: '', ranking: '', level: p.level || '' };
   });
-  const counts = { courts: planCourts.length, groups: outGroups.length, teams: teams.length, squads: 0, matches: matches.length, players: players.length,
+  const counts = { courts: planCourts.length, groups: outGroups.length, teams: teams.length, squads: 0, matches: matches.length, knockouts: knockouts.length, players: players.length,
     errors: issues.filter((x) => x.level === 'error').length, warnings: issues.filter((x) => x.level === 'warning').length };
   const removed = (d.matches || []).map((m, i) => ({ m, i })).filter((x) => x.m.removed).map(({ m, i }) => ({ index: i, label: 'Match ' + (m.number || i + 1), side1: m.side1, side2: m.side2, date: m.date || '', time: m.start || '' }));
-  return { kind, kindLabel: KINDS[kind], tournament: null, courts: planCourts, groups: outGroups, teams, squads: [], matches, removed, players, issues, counts };
+  return { kind, kindLabel: KINDS[kind], tournament: null, courts: planCourts, groups: outGroups, teams, squads: [], matches, knockouts, removed, players, issues, counts };
 }
 
 /**
@@ -209,15 +250,25 @@ export function toCommit(plan, { newId }) {
     if (!fixtures.has(fk)) { fixtures.set(fk, newId('ef')); ins('event_fixtures', { id: fixtures.get(fk), round_id: rid, group_a_id: a, group_b_id: b }); }
     const id = newId('em'); nMatch++;
     ins('event_matches', { id, round_id: rid, fixture_id: fixtures.get(fk), stage: 'GROUP', match_no: parseInt(m.number, 10) || nMatch, court_id: m.courtId || '', match_date: m.date || '',
-      start_time: m.time || '', end_time: m.endTime || '', group_a_id: a, group_b_id: b, notes: (m.notes || '').slice(0, 500), source_line: (m.quote || '').slice(0, 300) });
+      start_time: m.time || '', end_time: m.endTime || '', group_a_id: a, group_b_id: b, flight: (m.group || '').slice(0, 60), notes: (m.notes || '').slice(0, 500), source_line: (m.quote || '').slice(0, 300) });
     for (const [side, refs, g] of [['A', m.home.refs, a], ['B', m.away.refs, b]]) {
       const ids = refs.map(pidOf);
       if (ids.length === 2 && ids.every((x) => x && member.get(x) === g) && ids[0] !== ids[1]) { pairs++; ids.forEach((pid, k) => ins('event_match_players', { match_id: id, side, slot: k + 1, player_id: pid, group_id: g })); }
     }
   }
+  // 26ct: knockout matches: sides are slots ('F|flight|groupId|rank' or 'W|matchNo'); a flight slot already knows its group
+  let nKo = 0;
+  for (const k of plan.knockouts || []) {
+    const code = (sl) => K.slotCode(sl, (gk) => gid.get(gk) || '');
+    const g = (sl) => (sl && sl.kind === 'F' && sl.groupKey ? gid.get(sl.groupKey) || null : null);
+    nKo++; nMatch++;
+    ins('event_matches', { id: newId('em'), round_id: '', fixture_id: '', stage: K.KO_STAGE, match_no: parseInt(k.number, 10) || 900 + nKo, court_id: k.courtId || '', match_date: k.date || '',
+      start_time: k.time || '', end_time: k.endTime || '', group_a_id: g(k.slotA), group_b_id: g(k.slotB), bracket: k.bracket.slice(0, 60), ko_round: k.round.slice(0, 40),
+      slot_a: code(k.slotA), slot_b: code(k.slotB), notes: '', source_line: (k.quote || '').slice(0, 300) });
+  }
   const players = plan.players.map((p) => ({ id: newId('ep'), player_id: p.playerId || null, source_name: p.name, status: p.status, match_kind: p.kind, group_name: p.group, team_id: '', squad_id: '', ranking: '', level: p.level }));
   players.forEach((r) => ins('event_players', r));
-  return { ops, courtIds: courts, totals: { groups: gid.size, members: member.size, matches: nMatch, pairs, rounds: nRound, courts: courts.length, players: players.length,
+  return { ops, courtIds: courts, totals: { groups: gid.size, members: member.size, matches: nMatch, knockouts: nKo, pairs, rounds: nRound, courts: courts.length, players: players.length,
     enrolled: players.filter((p) => p.status === 'ENROLLED').length, unresolved: players.filter((p) => p.status !== 'ENROLLED').length } };
 }
 

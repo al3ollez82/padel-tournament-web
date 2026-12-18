@@ -1077,6 +1077,18 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26ct — Knockout brackets for events, filled by the app
+
+New. An event document (MD) can now list its whole knockout draw (quarter-finals, semi-finals, finals, plate, 3rd place) with times and courts, even though the pairs are not known yet. Each side is written as a **position**, and the app puts the right pair in as soon as it is known.
+
+- Positions the importer understands: a place of one squad in a flight (`Men's C Grinch 1`), a place among all pairs of a group, pool or flight (`Group A 1`, `Group B 2nd`, `Winner Group A`, `Runner-up Group B`), the winner of a match (`Winner Match 25`) and the loser of a match (`Loser Match 29`). A flight is the label of the group-stage matches (the third column of a match line, e.g. `Men's A`).
+- Fill: when every group-stage match of a flight is confirmed, its places go into the knockout matches; when a knockout match is confirmed, its winner (and loser) move on. A corrected or cleared result moves the pairs again while the next match is unplayed; a played or live match is never changed. Two pairs of the same squad may meet in a knockout match. Organizers also have **Fill the knockout pairs again** under Group Standings.
+- Order inside a flight (**Flight tables** under Group Standings, also on My Events): 1 point per set won (the match tie-break counts as a set), then matches won, set difference, game difference, fewest games conceded. Only confirmed results.
+- Results: knockout matches and group matches with a flight are entered as **set scores** (`5-3 4-5 10-8`); a third set that reaches 10 is a match tie-break and counts as one game. A knockout match needs a winner. Other events keep the games-only score.
+- Knockout matches never count in the group standings (W3/T1/L0 is unchanged) and are left out of revised-document comparisons. The importer shows them in step 5 (Knockout matches) and reports positions it cannot fill.
+- `supabase/58_event_knockouts.sql` (event_matches: stage KNOCKOUT, flight, bracket, ko_round, slot_a/slot_b, sets_a/sets_b, set_scores; groups may be empty until filled; `events_result` takes set scores), `supabase/functions/api/events/knockout.js` (parseSets, parseSlot, flightTables, fillPlan, fillOps), importer/structure/play/changes/monitor, `js/eventplay.js`, `js/events.js`; tests `tests/v26ct.test.js` and "26ct knockouts" in `supabase/tests/api.test.mjs`.
+- Deploy: run `supabase/58_event_knockouts.sql`, `supabase functions deploy api`, upload the site. An event imported before 26ct has no flights: import its document again to get the bracket.
+
 ## Update 26cs — Statistics & Facts for Events
 
 New. Events (the independent, group-ranked events of 26ca) get the same Statistics & Facts page as tournaments and leagues: records, streaks, Hall of Fame, Top 3, fun facts, charts, filters and PDF / image export.

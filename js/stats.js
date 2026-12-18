@@ -201,7 +201,7 @@
       if (!stageSeen[st]) stageSeen[st] = { id: st, label: m.stage === 'FINAL' ? 'Championship Final' : roundName[m.roundId] || m.round || 'Matches', no: m.stage === 'FINAL' ? 9999 : m.roundId ? roundNo[m.roundId] || 0 : 9998 };
       if (m.hidden || m.status !== 'CONFIRMED' || m.scoreA == null || m.scoreB == null) return;
       var a = m.groupA && m.groupA.id, b = m.groupB && m.groupB.id;
-      if (!a || !b || !ents[a] || !ents[b]) return;
+      if (!a || !b || a === b || !ents[a] || !ents[b]) return;      // 26ct: a knockout match between two pairs of one group is not a group result
       var same = poolOf[a] && poolOf[a] === poolOf[b] ? poolOf[a] : '';
       matches.push({
         id: m.id, stage: st, stageLabel: stageSeen[st].label, round: m.stage === 'FINAL' ? 'FINAL' : 'GROUP',

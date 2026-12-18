@@ -118,7 +118,7 @@ const DOC = [
   assert.ok(report.missing.some((m) => m.what === 'Event format' && m.by === 'AI'));
   assert.ok(!report.missing.some((m) => m.what === 'Event format' && m.by === 'CHECK'), 'not listed twice');
   assert.ok(report.warnings.some((w) => w.kind === 'count' && /says 16, but 4/.test(w.message)));
-  assert.deepStrictEqual(report.counts, { fields: Object.keys(e).length, courts: 1, groups: 2, players: 4, teams: 1, squads: 0, matches: 2 });
+  assert.deepStrictEqual(report.counts, { fields: Object.keys(e).length, courts: 1, groups: 2, players: 4, teams: 1, squads: 0, matches: 2, knockouts: 0 });
   ok();
 
   // ---- a junk answer, and what every event needs

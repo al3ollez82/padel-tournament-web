@@ -71,7 +71,7 @@ const COURTS = [{ id: 'c1', name: 'Court 1', isActive: true }, { id: 'c2', name:
   // ---- rows for the event's own tables (written by events_write)
   let k = 0; const newId = (p) => p + (++k);
   const r1 = T.toCommit(p1, { newId });
-  assert.deepStrictEqual(r1.totals, { groups: 2, members: 7, matches: 2, pairs: 4, rounds: 1, courts: 1, players: 8, enrolled: 7, unresolved: 1 });
+  assert.deepStrictEqual(r1.totals, { groups: 2, members: 7, matches: 2, knockouts: 0, pairs: 4, rounds: 1, courts: 1, players: 8, enrolled: 7, unresolved: 1 });
   const tables = [...new Set(r1.ops.map((o) => o.table))];
   assert.deepStrictEqual(tables.sort(), ['event_courts', 'event_fixtures', 'event_group_members', 'event_groups', 'event_match_players', 'event_matches', 'event_players', 'event_rounds']);
   assert.ok(!r1.ops.some((o) => /^(tournaments|teams|groups|matches)$/.test(o.table)), 'nothing is written to tournament tables');
@@ -80,8 +80,8 @@ const COURTS = [{ id: 'c1', name: 'Court 1', isActive: true }, { id: 'c2', name:
   assert.ok(mp.every((r) => gOf.get(r.player_id) === r.group_id), 'every pair belongs to its own group');
   assert.deepStrictEqual(r1.ops.filter((o) => o.table === 'event_groups' && o.op === 'update').map((o) => o.row.captain_id), ['a0', 'a4']);
   assert.ok(r1.ops.filter((o) => o.table === 'event_players').every((o) => (o.row.status === 'ENROLLED') === !!o.row.player_id));
-  const sql = read('supabase/53_event_groups.sql');
-  for (const o of r1.ops) for (const c of Object.keys(o.row || {})) assert.ok(o.table === 'event_players' || new RegExp('create table if not exists public\\.' + o.table + ' \\([\\s\\S]*?\\n  ' + c + '\\s').test(sql), o.table + '.' + c + ' is a real column');
+  const sql = read('supabase/53_event_groups.sql'), sql58 = read('supabase/58_event_knockouts.sql');      // 26ct: 58 adds event_matches columns
+  for (const o of r1.ops) for (const c of Object.keys(o.row || {})) assert.ok(o.table === 'event_players' || new RegExp('create table if not exists public\\.' + o.table + ' \\([\\s\\S]*?\\n  ' + c + '\\s').test(sql) || new RegExp('alter table public\\.' + o.table + ' add column if not exists ' + c + '\\s').test(sql58), o.table + '.' + c + ' is a real column');
   const r2 = T.toCommit(p2b, { newId });
   assert.strictEqual(r2.ops.filter((o) => o.table === 'event_groups').every((o) => o.row.pool === 'Group A'), true);
   ok();
