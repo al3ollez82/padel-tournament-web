@@ -47,7 +47,7 @@
   function groupOf(play, id) { return play.groups.filter(function (g) { return g.id === id; })[0] || null; }
 
   /** One match as a card: groups, pairs, time and court, score. */
-  function matchCard(m, play, extra, mine) {
+  function matchCard(m, play, extra, mine, noVs) {
     if (m.hidden) return hiddenCard(m);
     var win = m.winner;
     var side = function (g, pair, w, slot) {
@@ -56,7 +56,7 @@
       return '<div class="ev-side' + (w ? ' won' : '') + '"><b>' + dot(gg) + esc(g.name) + '</b><span class="small">' + esc(pairText(pair)) + '</span>' + (m.stage === 'KNOCKOUT' && slot ? '<span class="small muted">' + esc(slot) + '</span>' : '') + '</div>';
     };
     return '<section class="card ev-match' + (m.stage === 'FINAL' ? ' ev-final-match' : '') + (mine ? ' ev-mine-match' : '') + '"><div class="row between wrap"><span class="small muted">' + esc(matchLabel(m) + (m.round && m.stage === 'GROUP' ? ' · ' + m.round : '') + (m.flight ? ' · ' + m.flight : '') + ' · ' + whenText(m)) + '</span>' + statusPill(m) + '</div>' +
-      '<div class="ev-vs">' + side(m.groupA, m.pairA, win === 'A', m.slotA) + '<div class="ev-score">' + (m.scoreA != null ? esc(scoreText(m)) : '<span class="muted">v</span>') + '</div>' + side(m.groupB, m.pairB, win === 'B', m.slotB) + '</div>' + (m.notes ? '<p class="muted small">' + esc(m.notes) + '</p>' : '') + (extra || '') + '</section>';
+      (noVs ? '' : '<div class="ev-vs">' + side(m.groupA, m.pairA, win === 'A', m.slotA) + '<div class="ev-score">' + (m.scoreA != null ? esc(scoreText(m)) : '<span class="muted">v</span>') + '</div>' + side(m.groupB, m.pairB, win === 'B', m.slotB) + '</div>') + (m.notes ? '<p class="muted small">' + esc(m.notes) + '</p>' : '') + (extra || '') + '</section>';
   }
 
   /** 26cb: a match of a round that is still hidden from players: blurred, with only its time and court. */
@@ -103,7 +103,8 @@
     return '<section class="card stack-s"><h3>How the groups score</h3><form class="stack-s" data-form="evScoring" data-id="' + esc(e.id) + '">' +
       '<label class="row"><input type="radio" name="mode" value="MATCHES"' + (sm ? '' : ' checked') + '> <span>Per match: win ' + esc(play.points.WIN) + ', tie ' + esc(play.points.TIE) + ', loss ' + esc(play.points.LOSS) + ' (group matches only)</span></label>' +
       '<label class="row"><input type="radio" name="mode" value="SETS"' + (sm ? ' checked' : '') + '> <span>Per set won, with points for each round (group and knockout matches; results as set scores)</span></label>' +
-      '<div class="row wrap">' + play.scoring.rounds.map(function (r) { return field(roundName(r), '<input class="input" type="number" min="0" max="9" inputmode="numeric" name="r_' + esc(r.key) + '" data-key="' + esc(r.key) + '" value="' + esc(r.perSet) + '">'); }).join('') + '</div>' +
+      '<div class="ev-race-grid">' + play.scoring.rounds.map(function (r) { return '<div class="ev-race-row"><b>' + esc(roundName(r)) + '</b>' + field('Points per set', '<input class="input" type="number" min="0" max="9" inputmode="numeric" name="r_' + esc(r.key) + '" data-key="' + esc(r.key) + '" value="' + esc(r.perSet) + '">') +
+        field('Race to (games)', '<input class="input" type="number" min="1" max="9" inputmode="numeric" placeholder="—" name="race_' + esc(r.key) + '" data-race="' + esc(r.key) + '" value="' + esc(r.raceTo || '') + '">') + '</div>'; }).join('') + '</div>' +
       '<p class="muted small">' + (play.scoring.nextRound ? 'To start ' + esc(play.scoring.nextRound) + ', add a match in Match Schedule and pick “' + esc(play.scoring.nextRound) + ' (new round)” as its round. ' : '') + 'Changing this counts every confirmed result again.</p>' +
       '<div><button class="btn small" type="submit">Save</button></div></form></section>';
   }
@@ -248,6 +249,32 @@
     return courts + visibilityCard(d) + gen + edit + add + (play.matches.length ? list : UI.empty('No matches yet', can.play ? 'Make the schedule above, or add matches one by one.' : 'The schedule is not ready yet.'));
   }
 
+  // 26cz: set scores entered set by set: pair | sets | pair; the third set (match tie-break) shows once the sets are one each
+  function raceFor(m, play) {
+    var lab = String(m.koRound || m.round || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    var r = play.scoring && play.scoring.rounds.filter(function (x) { return x.key === lab; })[0];
+    return r && r.raceTo ? r.raceTo : 0;
+  }
+  function setsGrid(m, play) {
+    var prev = String(m.setScores || '').split(/\s+/).filter(Boolean).map(function (x) { return x.split('-'); });
+    var race = raceFor(m, play);
+    var row = function (n) {
+      var v = prev[n - 1] || ['', ''], third = n === 3;
+      var hide = third && !(prev.length >= 3);
+      var inp = function (side, val) { return '<input class="input ev-set-n" type="number" min="0" max="' + (third ? 30 : 9) + '" inputmode="numeric" name="s' + n + side + '" data-input="evs-set" aria-label="' + esc((side === 'a' ? m.groupA.name : m.groupB.name) + ', ' + (third ? 'match tie-break' : 'set ' + n)) + '" value="' + esc(v[side === 'a' ? 0 : 1] || '') + '">'; };
+      return '<div class="ev-set-row' + (third ? ' ev-set-3' : '') + '"' + (hide ? ' hidden' : '') + '>' + inp('a') + '<span class="small muted">' + (third ? 'TB' : 'Set ' + n) + '</span>' + inp('b') + '</div>';
+    };
+    var pairCol = function (g, pair) { return '<div class="ev-set-pair"><b>' + esc(g.name) + '</b><span class="small">' + esc(pairText(pair)) + '</span></div>'; };
+    return '<div class="ev-set-grid">' + pairCol(m.groupA, m.pairA) + '<div class="ev-set-mid"><span class="small muted">Sets' + (race ? ' · race to ' + race : '') + '</span>' + row(1) + row(2) + row(3) + '</div>' + pairCol(m.groupB, m.pairB) + '</div>';
+  }
+  UI.inputs['evs-set'] = function (el) {
+    var f = el.form; if (!f) return;
+    var v = function (n) { return f.elements[n] && f.elements[n].value !== '' ? Number(f.elements[n].value) : null; };
+    var w1 = v('s1a') != null && v('s1b') != null ? Math.sign(v('s1a') - v('s1b')) : 0, w2 = v('s2a') != null && v('s2b') != null ? Math.sign(v('s2a') - v('s2b')) : 0;
+    var r3 = f.querySelector('.ev-set-3'); if (r3) r3.hidden = !(w1 && w2 && w1 !== w2);
+  };
+  A['evr-slot'] = function (el) { st.slot = el.dataset.slot; host().rerender(); };
+
   function resultsTab(d) {
     var e = d.event, play = d.play, can = d.can || {}, c = play.counts;
     var head = '<section class="card stack-s"><div class="row wrap ev-counts">' + [['Matches', c.matches], ['Live', c.live], ['To confirm', c.entered], ['Confirmed', c.confirmed]].map(function (k) { return '<div><b>' + esc(k[1]) + '</b><span class="muted small">' + esc(k[0]) + '</span></div>'; }).join('') + '</div>' +
@@ -260,22 +287,35 @@
     // 26cb: say up front why some matches take no result (a missing pair, usually a name without an account)
     var unpaired = can.results ? live.filter(function (m) { return m.stage !== 'KNOCKOUT' && !(m.pairA.length === 2 && m.pairB.length === 2); }).length : 0;
     if (unpaired) head += '<div class="banner">' + esc(plural(unpaired, 'match', 'matches')) + ' cannot take a result yet because a pair is not set. This usually means a name from the document is not linked to a player account: see Players, “Names without an account”, add the right accounts to their groups, then set the pairs in Match Schedule.</div>';
+    // 26cz: one button per time slot (date + start); the slot picked shows its matches. Default: the first slot not all confirmed.
+    var slotKey = function (m) { return (m.date || '') + '|' + (m.start || ''); };
+    var slots = [];
+    live.slice().sort(byTime).forEach(function (m) { var k = slotKey(m); if (!slots.some(function (x) { return x.k === k; })) slots.push({ k: k, m: m }); });
+    if (slots.length > 1) {
+      var curSlot = slots.filter(function (x) { return x.k === st.slot; })[0] || slots.filter(function (x) { return live.some(function (m) { return slotKey(m) === x.k && m.status !== 'CONFIRMED'; }); })[0] || slots[slots.length - 1];
+      var days = {}; slots.forEach(function (x) { days[x.m.date || ''] = 1; });
+      head += '<div class="seg ev-slot-tabs" role="tablist">' + slots.map(function (x) {
+        var ms = live.filter(function (m) { return slotKey(m) === x.k; }), done = ms.every(function (m) { return m.status === 'CONFIRMED'; });
+        var label = (Object.keys(days).length > 1 && x.m.date ? day(x.m.date) + ' ' : '') + (x.m.start ? tm(x.m.start) : 'No time');
+        return '<button type="button" role="tab" data-act="evr-slot" data-slot="' + esc(x.k) + '" aria-selected="' + (x === curSlot ? 'true' : 'false') + '">' + esc(label) + (done ? ' ✓' : ' · ' + ms.filter(function (m) { return m.status !== 'CONFIRMED'; }).length) + '</button>';
+      }).join('') + '</div>';
+      live = live.filter(function (m) { return slotKey(m) === curSlot.k; }).sort(byTime);
+    }
     var cards = live.map(function (m) {
       if (!can.results) return matchCard(m, play);
       var ready = m.pairA.length === 2 && m.pairB.length === 2, sets = usesSets(m, play), f = 'data-id="' + esc(e.id) + '" data-match="' + esc(m.id) + '" data-version="' + esc(m.version) + '"' + (sets ? ' data-sets="1"' : '');
       var form;
       if (!ready) form = '<p class="muted small">' + (m.stage === 'KNOCKOUT' ? 'The pairs are filled in by the app once the flight or the earlier match is confirmed.' : 'Set both pairs first (Match Schedule' + (m.stage === 'FINAL' ? ', or the captains in Championship Final' : '') + ').') + '</p>';
       else if (m.status === 'CONFIRMED') form = '<div class="row wrap"><button class="btn ghost small" data-act="evr-edit" ' + f + '>Correct the result</button><button class="btn ghost small danger" data-act="evr-clear" ' + f + '>Clear the result</button></div>';
-      else if (sets) form = '<form class="row wrap ev-score-form" data-form="evResult" ' + f + ' data-status="' + esc(m.status) + '">' +
-        '<label class="field ev-sets-in"><span class="small">Set scores, ' + esc(m.groupA.name) + ' first</span><input class="input" name="sets" required autocomplete="off" placeholder="5-3 4-5 10-8" value="' + esc(m.setScores || '') + '"></label>' +
-        '<button class="btn small" type="submit" value="confirm">Save and confirm</button><button class="btn ghost small" type="submit" value="enter">' + (m.status === 'PLAYED' ? 'Save' : 'Save, confirm later') + '</button>' +
-        (m.status === 'PLAYED' ? '<button class="btn ghost small" type="button" data-act="evr-confirm" ' + f + '>Confirm ' + esc(scoreText(m)) + '</button><button class="btn ghost small danger" type="button" data-act="evr-clear" ' + f + '>Clear</button>' : '') + '</form>';
+      else if (sets) form = '<form class="stack-s ev-score-form" data-form="evResult" ' + f + ' data-status="' + esc(m.status) + '" data-race="' + esc(raceFor(m, play) || '') + '">' + setsGrid(m, play) +
+        '<div class="row wrap"><button class="btn small" type="submit" value="confirm">Save and confirm</button><button class="btn ghost small" type="submit" value="enter">' + (m.status === 'PLAYED' ? 'Save' : 'Save, confirm later') + '</button>' +
+        (m.status === 'PLAYED' ? '<button class="btn ghost small" type="button" data-act="evr-confirm" ' + f + '>Confirm ' + esc(scoreText(m)) + '</button><button class="btn ghost small danger" type="button" data-act="evr-clear" ' + f + '>Clear</button>' : '') + '</div></form>';
       else form = '<form class="row wrap ev-score-form" data-form="evResult" ' + f + ' data-status="' + esc(m.status) + '">' +
         '<label class="ev-score-in"><span class="small">' + esc(m.groupA.name) + '</span><input class="input" type="number" name="a" min="0" max="99" inputmode="numeric" required value="' + esc(m.scoreA == null ? '' : m.scoreA) + '"></label>' +
         '<label class="ev-score-in"><span class="small">' + esc(m.groupB.name) + '</span><input class="input" type="number" name="b" min="0" max="99" inputmode="numeric" required value="' + esc(m.scoreB == null ? '' : m.scoreB) + '"></label>' +
         '<button class="btn small" type="submit" value="confirm">Save and confirm</button><button class="btn ghost small" type="submit" value="enter">' + (m.status === 'PLAYED' ? 'Save' : 'Save, confirm later') + '</button>' +
         (m.status === 'PLAYED' ? '<button class="btn ghost small" type="button" data-act="evr-confirm" ' + f + '>Confirm ' + esc(scoreText(m)) + '</button><button class="btn ghost small danger" type="button" data-act="evr-clear" ' + f + '>Clear</button>' : '') + '</form>';
-      return matchCard(m, play, form);
+      return matchCard(m, play, form, false, ready && sets && m.status !== 'CONFIRMED');      // 26cz: the set grid shows the pairs
     }).join('');
     return head + (cards ? '<div class="stack-s">' + cards + '</div>' : UI.empty('No matches yet', 'Make the schedule first.'));
   }
@@ -426,7 +466,7 @@
       case 'history': return historyTab(d);
       default: return '';
     }
-  }, overview: overviewPlay, playerView: playerView, standingsTable: standingsTable, reset: function () { st = { edit: null, gen: {}, hist: {}, loadingHist: {}, flight: '' }; } };
+  }, overview: overviewPlay, playerView: playerView, standingsTable: standingsTable, setsText: setsText, reset: function () { st = { edit: null, gen: {}, hist: {}, loadingHist: {}, flight: '', slot: '' }; } };
 
   // ------------------------------------------------------------ handlers
   F.evgSave = function (form, data) {
@@ -523,10 +563,31 @@
       host().rerender();
     });
   }
+  /** 26cz: the set boxes as "5-4 3-5 10-4", checked against the round's race (a set is won at the race, a tie-break set at race-1 all). */
+  function setsText(form, data, race) {
+    var num = function (k) { return data[k] === '' || data[k] == null ? null : Number(data[k]); };
+    var sets = [], third = form.querySelector('.ev-set-3');
+    for (var n = 1; n <= 3; n++) {
+      var a = num('s' + n + 'a'), b = num('s' + n + 'b');
+      if (n === 3 && third && third.hidden) break;
+      if (a == null && b == null && n === 3) break;
+      if (a == null || b == null) return { error: 'Enter both scores of ' + (n === 3 ? 'the match tie-break.' : 'set ' + n + '.') };
+      if (a === b) return { error: (n === 3 ? 'The match tie-break' : 'Set ' + n) + ' cannot end level.' };
+      var hi = Math.max(a, b), lo = Math.min(a, b);
+      if (n < 3 && race && !(hi === race && lo <= race - 1)) return { error: 'Set ' + n + ' (' + a + '-' + b + '): this round is a race to ' + race + ', so the set ends ' + race + '-' + (race - 1) + ' at most.' };
+      if (n === 3 && (hi < 10 || hi - lo < 2 || (hi > 10 && hi - lo !== 2))) return { error: 'The match tie-break goes to 10, by 2 clear points (for example 10-4 or 11-9).' };
+      sets.push(a + '-' + b);
+    }
+    var won = function (k) { return sets.filter(function (x) { var p = x.split('-').map(Number); return k === 'a' ? p[0] > p[1] : p[1] > p[0]; }).length; };
+    if (sets.length === 2 && won('a') === 1) return { error: 'The sets are one each: enter the match tie-break.' };
+    if (sets.length === 3 && (won('a') === 3 || won('b') === 3 || Math.abs(won('a') - won('b')) !== 1)) return { error: 'A match tie-break is only played at one set each.' };
+    return { text: sets.join(' ') };
+  }
   F.evResult = function (form, data) {
     if (form.dataset.sets === '1') {
-      if (!String(data.sets || '').trim()) { UI.toast('Enter the set scores, for example 5-3 4-5 10-8.', true); return; }
-      return result(form, form.dataset.status === 'PLAYED' ? 'EDIT' : 'ENTER', { setScores: data.sets, confirm: data._submitter === 'confirm' });
+      var txt = setsText(form, data, Number(form.dataset.race) || 0);
+      if (txt.error) { UI.toast(txt.error, true); return; }
+      return result(form, form.dataset.status === 'PLAYED' ? 'EDIT' : 'ENTER', { setScores: txt.text, confirm: data._submitter === 'confirm' });
     }
     var a = data.a, b = data.b;
     if (a === '' || b === '') { UI.toast('Enter both scores.', true); return; }
@@ -553,7 +614,10 @@
     var mode = (form.querySelector('input[name="mode"]:checked') || {}).value || 'MATCHES', perRound = {}, bad = false;
     Array.prototype.forEach.call(form.querySelectorAll('input[data-key]'), function (i) { var n = Number(i.value); if (!(n >= 0 && n <= 9 && Math.floor(n) === n)) bad = true; perRound[i.dataset.key] = n; });
     if (bad) { UI.toast('Points per set are whole numbers from 0 to 9.', true); return; }
-    return run(form.dataset.id, 'events/scoring/save', { mode: mode, perRound: perRound }, function () { UI.toast('Scoring saved. The standings are counted again.'); });
+    var raceTo = {};
+    Array.prototype.forEach.call(form.querySelectorAll('input[data-race]'), function (i) { if (String(i.value).trim() === '') return; var n = Number(i.value); if (!(n >= 1 && n <= 9 && Math.floor(n) === n)) bad = true; raceTo[i.dataset.race] = n; });
+    if (bad) { UI.toast('Race to is a whole number of games from 1 to 9.', true); return; }
+    return run(form.dataset.id, 'events/scoring/save', { mode: mode, perRound: perRound, raceTo: raceTo }, function () { UI.toast('Scoring saved. The standings are counted again.'); });
   };
   F.evTie = function (form) {
     var rows = Array.prototype.map.call(form.querySelectorAll('select'), function (s) { return { gid: s.name.replace(/^pos_/, ''), pos: Number(s.value) }; });

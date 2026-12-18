@@ -131,7 +131,13 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
     for (const k of Object.keys(sc.perRound)) if (k && !seen.has(k)) seen.set(k, k.charAt(0).toUpperCase() + k.slice(1));
     if (seen.has('')) seen.delete('');
     if (x.matches.some((m) => m.stage !== 'FINAL' && !G.roundLabelOf(m, x.rounds))) seen.set('', '');
-    return { mode: sc.mode, nextRound: next, rounds: [...seen].map(([key, label]) => ({ key, label, perSet: Object.prototype.hasOwnProperty.call(sc.perRound, key) ? sc.perRound[key] : 1 })) };
+    const race = raceOf(x.e);      // 26cz: games to win a set in each round ("race to 5"), for the score entry
+    return { mode: sc.mode, nextRound: next, rounds: [...seen].map(([key, label]) => ({ key, label, perSet: Object.prototype.hasOwnProperty.call(sc.perRound, key) ? sc.perRound[key] : 1, raceTo: race[key] || null })) };
+  }
+  function raceOf(e) {
+    const out = {}, r = (e && e.settings && e.settings.raceTo) || {};
+    for (const [k, v] of Object.entries(r)) { const n = Number(v); if (Number.isInteger(n) && n >= 1 && n <= 9) out[G.roundKey(k)] = n; }
+    return out;
   }
   /** 26cy: "Round <n>" after the highest round number the event uses (its rounds and its knockout rounds named "Round <n>"). */
   function nextRoundName(x) {
@@ -589,7 +595,18 @@ export function makePlay({ db, must, rpc, now, ok, fail, nameOf, playersByIds, l
       perRound[G.roundKey(clean(k, 60))] = n;
     }
     const scoring = mode === 'SETS' ? { mode, perRound } : { mode };
-    const settings = Object.assign({}, e.settings || {}, { scoring });
+    const extra = { scoring };
+    if (req.raceTo && typeof req.raceTo === 'object' && !Array.isArray(req.raceTo)) {      // 26cz: race to N games per round ('' / 0 = not set)
+      const raceTo = {};
+      for (const [k, v] of Object.entries(req.raceTo).slice(0, 40)) {
+        if (v === '' || v == null || Number(v) === 0) continue;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 1 || n > 9) return fail('Race to is a whole number of games from 1 to 9.');
+        raceTo[G.roundKey(clean(k, 60))] = n;
+      }
+      extra.raceTo = raceTo;
+    }
+    const settings = Object.assign({}, e.settings || {}, extra);
     const w = await write(e, who, req, [{ op: 'update', table: 'events', key: { id: e.id }, row: { settings } }], [{ action: 'SCORING_CHANGED', detail: scoring }]);
     if (w.error) return w.error;
     return after(e, who, w.res);

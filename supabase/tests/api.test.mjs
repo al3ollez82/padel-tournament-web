@@ -1721,7 +1721,9 @@ Match 2 Group A: Sara Ali & Maria José vs Qamar Saleh & Qamar Hassan, C1, 18:00
     const rd3 = g.play.matches.find((m) => m.round === 'Round 3');
     assert.ok(rd3 && g.play.rounds.some((r) => r.name === 'Round 3' && r.stage === 'GROUP'), 'Round 3 made with the match');
     assert.equal(g.play.scoring.nextRound, 'Round 4');
-    g = good(await sv({ action: 'events/scoring/save', token: adminTok, id: c.eventId, version: g.event.version, mode: 'SETS', perRound: { 'Round 1': 1, 'Round 2': 2, QF1: 2, QF2: 2, Final: 3, 'Round 3': 3 } }));
+    assert.match((await sv({ action: 'events/scoring/save', token: adminTok, id: c.eventId, version: g.event.version, mode: 'SETS', perRound: {}, raceTo: { 'Round 1': 12 } })).error, /1 to 9/);
+    g = good(await sv({ action: 'events/scoring/save', token: adminTok, id: c.eventId, version: g.event.version, mode: 'SETS', perRound: { 'Round 1': 1, 'Round 2': 2, QF1: 2, QF2: 2, Final: 3, 'Round 3': 3 }, raceTo: { 'Round 1': 5, 'Round 2': '', QF1: 4 } }));
+    assert.deepEqual(g.play.scoring.rounds.filter((r) => r.raceTo).map((r) => [r.key, r.raceTo]).sort(), [['qf1', 4], ['round 1', 5]], '26cz: race to N games per round');
     g = good(await sv({ action: 'events/result', token: adminTok, id: c.eventId, matchId: rd3.id, version: rd3.version, step: 'ENTER', setScores: '5-1 5-2', confirm: true }));
     assert.equal(g.play.standings.find((r) => r.name === 'Team Reds').points, 26, 'two Round 3 sets at 3 points each');
     g = good(await sv({ action: 'events/scoring/save', token: adminTok, id: c.eventId, version: g.event.version, mode: 'MATCHES' }));
