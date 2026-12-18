@@ -51,8 +51,8 @@
    * a match record is 'match:<key>', a top tile 'tile:<key>', a Top 3 podium 'pod:<key>'. "Side" = the player (Americano, league) or the team.
    */
   var INFO = {
-    champion: ['The winner of the event.', 'The winner of the final (tournaments) or the leader of the final ranking (leagues). Shown once the event has a champion.', 'The title everybody plays for.'],
-    runnerUp: ['The side that finished second.', 'The loser of the final (tournaments) or second place in the final ranking (leagues).', 'Second place is a result to be proud of too.'],
+    champion: ['The winner of the event.', 'The winner of the final (tournaments and events) or the leader of the final ranking (leagues). Shown once the event has a champion.', 'The title everybody plays for.'],
+    runnerUp: ['The side that finished second.', 'The loser of the final (tournaments and events) or second place in the final ranking (leagues).', 'Second place is a result to be proud of too.'],
     mostWins: ['The side that won the most matches.', 'Counts every finished match each side won in this view. A tie is not a win.', 'Shows who wins most often, whatever the score.'],
     fewestLosses: ['The side that lost the fewest matches.', 'Counts losses for every side that played at least half the usual number of matches (at least 2), so a side with one match cannot win it.', 'Hard to beat: the steadiest side of the event.'],
     winPct: ['The best share of matches won.', 'Wins plus half the ties, divided by matches played, as a percentage. Only sides with enough matches (at least half the usual number, minimum 2) count.', 'Compares sides fairly even when they played a different number of matches.'],
@@ -216,7 +216,7 @@
     var filters = '<div class="fx-filters">' +
       (op.groups.length > 1 ? select(ev.groupLabel, 'fg', f.group, op.groups.map(function (g) { return [g.id, g.name]; })) : '') +
       (op.entities.length ? select(ev.unitLabel, 'fe', f.entity, op.entities.map(function (x) { return [x.id, x.name]; })) : '') +
-      (op.stages.length > 1 ? select(ev.kind === 'league' ? 'League day' : 'Stage', 'fs', f.stage, op.stages.map(function (x) { return [x.id, x.label]; })) : '') +
+      (op.stages.length > 1 ? select(ev.kind === 'league' ? 'League day' : ev.kind === 'event' ? 'Round' : 'Stage', 'fs', f.stage, op.stages.map(function (x) { return [x.id, x.label]; })) : '') +
       (f.group || f.stage || f.entity ? '<button type="button" class="btn ghost small" data-act="fx-reset">Clear filters</button>' : '') + '</div>';
     var tools = '<div class="fx-tools"><button type="button" class="btn ghost small" data-act="fx-pdf">' + ico('pdf', 16) + ' Export PDF</button><button type="button" class="btn ghost small" data-act="fx-image">' + ico('image', 16) + ' Save image</button></div>';      // v26be: Share removed
     var hero = '<header class="fx-hero"><div class="fx-hero-art" aria-hidden="true">' + ico('trophy', 56) + '</div><div><span class="fx-kicker">Statistics / Facts</span><h2>' + esc(ev.name) + '</h2><p class="muted small">' + UI.pill('Live', 'gold') + ' Worked out from every finished result, so it changes as soon as a score is entered or corrected.</p></div></header>';
@@ -259,6 +259,8 @@
   /** Mounts used by the tournament and league pages. */
   UI.factsForTournament = function (s, tid, me) { return UI.factsView(P.forTournament(E, s, tid, filterFromRoute()), { me: me }); };
   UI.factsForLeague = function (s, lid, me) { return UI.factsView(P.forLeague(E, s, lid, filterFromRoute()), { me: me }); };
+  /** 26cs: an independent event (js/eventplay.js). The sides are the event's groups; me = [the viewer's group id]. */
+  UI.factsForEventPlay = function (play, info, me) { return UI.factsView(P.forEventPlay(play, info, filterFromRoute()), { me: me }); };
 
   /* ---------------------------------------------------------------- actions */
   function hashWith(changes) {

@@ -5,6 +5,7 @@
  *
  *   PadelStats.forTournament(E, s, tournamentId, filter)  -> report
  *   PadelStats.forLeague(E, s, leagueId, filter)          -> report
+ *   PadelStats.forEventPlay(play, info, filter)           -> report   (26cs: an independent event, from the `play` the events API sends)
  *   PadelStats.compute(event, filter)                     -> report   (event = the normalised shape below; used by the tests)
  *
  * filter: { group: groupId | divisionId, entity: teamId | playerId, stage: 'GROUP' | 'QUAL' | 'MAIN' | 'PLATE' | 'KO' | 'W<n>' }
@@ -174,6 +175,59 @@
     };
   }
 
+  /* ------------------------------------------------------------------ normalise an independent event (26cs) */
+  /**
+   * An event (js/eventplay.js, events/play.js) is ranked by GROUP only, so the "sides" here are the event's groups (squads), never
+   * players: a match adds to the two groups whose pairs played. Only CONFIRMED results count, like the group standings, and a
+   * match the viewer may not see yet (hidden round) has no score, so it is left out. No tournament code or data is read.
+   * play = the API's `play` object; info = { id, name, date } of the event.
+   */
+  function forEventPlay(play, info, filter) { return compute(eventPlayEvent(play, info), filter); }
+  function eventPlayEvent(play, info) {
+    if (!play) return null;
+    info = info || {};
+    var groups = play.groups || [], ents = {};
+    var pools = uniq(groups.map(function (g) { return g.pool || ''; }));
+    var byPool = pools.length >= 2 && groups.every(function (g) { return g.pool; });      // pools are the "groups" of the stats when every group has one
+    var poolList = byPool ? pools.map(function (p) { return { id: 'P:' + p, name: p }; }) : [];
+    var poolOf = {};
+    groups.forEach(function (g) { poolOf[g.id] = byPool ? 'P:' + g.pool : ''; ents[g.id] = { id: g.id, name: g.name || 'Group', seed: null, groupId: poolOf[g.id] }; });
+    var roundName = {}, roundNo = {};
+    (play.rounds || []).forEach(function (r) { roundName[r.id] = r.name || ('Round ' + r.number); roundNo[r.id] = num(r.number); });
+    function stageOf(m) { return m.stage === 'FINAL' ? 'FINAL' : 'R:' + (m.roundId || ''); }
+    var all = (play.matches || []).filter(function (m) { return m.status !== 'CANCELLED'; }), matches = [], stageSeen = {};
+    all.forEach(function (m) {
+      var st = stageOf(m);
+      if (!stageSeen[st]) stageSeen[st] = { id: st, label: m.stage === 'FINAL' ? 'Championship Final' : roundName[m.roundId] || m.round || 'Matches', no: m.stage === 'FINAL' ? 9999 : m.roundId ? roundNo[m.roundId] || 0 : 9998 };
+      if (m.hidden || m.status !== 'CONFIRMED' || m.scoreA == null || m.scoreB == null) return;
+      var a = m.groupA && m.groupA.id, b = m.groupB && m.groupB.id;
+      if (!a || !b || !ents[a] || !ents[b]) return;
+      var same = poolOf[a] && poolOf[a] === poolOf[b] ? poolOf[a] : '';
+      matches.push({
+        id: m.id, stage: st, stageLabel: stageSeen[st].label, round: m.stage === 'FINAL' ? 'FINAL' : 'GROUP',
+        roundLabel: (m.stage === 'FINAL' ? 'Championship Final' : (m.round || 'Match ' + m.no)) + (m.court ? ' · ' + m.court : ''),
+        isFinal: m.stage === 'FINAL', groupId: same, groupName: same ? same.slice(2) : '', date: m.date || '', time: m.start || '',
+        order: [m.date || '9999', m.start || '99:99', m.stage === 'FINAL' ? '1' : '0', ('0000' + num(m.no)).slice(-4)].join('|'),
+        home: [a], away: [b], hs: num(m.scoreA), as: num(m.scoreB), gh: num(m.scoreA), ga: num(m.scoreB), sets: null, tb: null, unitScore: 'games'
+      });
+    });
+    var champion = null, runnerUp = null, f = play.final;
+    if (play.champion && play.champion.groupId && ents[play.champion.groupId]) {
+      champion = { ids: [play.champion.groupId], name: ents[play.champion.groupId].name };
+      var other = f && f.groupA && f.groupB ? (f.groupA.id === play.champion.groupId ? f.groupB.id : f.groupB.id === play.champion.groupId ? f.groupA.id : '') : '';
+      if (other && ents[other]) runnerUp = { ids: [other], name: ents[other].name };
+    }
+    var finalRank = null;
+    (play.standings || []).forEach(function (r) { if (r.played && r.rank && ents[r.groupId]) { finalRank = finalRank || {}; finalRank[r.groupId] = r.rank; } });
+    return {
+      kind: 'event', id: info.id || '', name: info.name || 'Event', date: info.date || '', unit: 'group', unitLabel: 'Group', unitPlural: 'Groups',
+      entities: ents, groups: poolList, groupLabel: 'Pool', matches: matches, scheduled: all.filter(function (m) { return m.stage !== 'FINAL' || (f && f.matchId === m.id); }).length,
+      stages: Object.keys(stageSeen).map(function (k) { return stageSeen[k]; }).sort(function (a, b) { return (a.no - b.no) || cmpStr(a.label, b.label); }).map(function (x) { return { id: x.id, label: x.label }; }),
+      hasKnockout: false, qualified: [], groupPos: {}, groupRows: {}, champion: champion, runnerUp: runnerUp,
+      championLabel: 'Event Champion', runnerUpLabel: 'Runner-up', championWhy: 'Shown once the Championship Final has been played.', finalRank: finalRank, groupFinishedAt: {}
+    };
+  }
+
   /* ------------------------------------------------------------------ the numbers */
   function emptyEnt(e) {
     return { id: e.id, name: e.name, seed: e.seed, groupId: e.groupId, played: 0, wins: 0, losses: 0, ties: 0, gf: 0, ga: 0, seq: [], margins: [], opps: [], beat: [], closeWins: 0, closePlayed: 0, matches: [] };
@@ -246,6 +300,7 @@
   function compute(ev, filter) {
     filter = filter || {};
     if (!ev) return null;
+    var seedsWhy = ev.kind === 'event' ? 'Event groups have no ranking before the event, so there is nothing to compare them with.' : WHY.seeds;
     var groupF = filter.group && ev.groups.some(function (g) { return g.id === filter.group; }) ? filter.group : '';
     var stageF = filter.stage || '';
     var entF = filter.entity && ev.entities[filter.entity] ? filter.entity : '';
@@ -307,11 +362,12 @@
     // ---- 🏆 performance records
     var perf = [];
     var champ = ev.champion, ru = ev.runnerUp;
-    var showChamp = !stageF || stageF === 'MAIN' || stageF === 'KO' || ev.kind === 'league';
+    var showChamp = ev.kind === 'event' ? !stageF || stageF === 'FINAL' : !stageF || stageF === 'MAIN' || stageF === 'KO' || ev.kind === 'league';
+    var champWhy = ev.championWhy || (ev.kind === 'league' ? WHY.none : WHY.knockout);
     perf.push(champ && showChamp && !groupF ? { key: 'champion', title: ev.championLabel || 'Champion', icon: 'trophy', holder: champ.name, holders: champ.ids.map(function (id) { return { id: id, name: (ev.entities[id] || {}).name || champ.name }; }), value: byId[champ.ids[0]] ? byId[champ.ids[0]].wins + '-' + byId[champ.ids[0]].losses + (byId[champ.ids[0]].ties ? '-' + byId[champ.ids[0]].ties : '') : '', note: byId[champ.ids[0]] ? 'Win-loss record' : '', gold: true, hero: true }
-      : emptyRec('champion', ev.championLabel || 'Champion', 'trophy', ev.kind === 'league' ? WHY.none : WHY.knockout));
+      : emptyRec('champion', ev.championLabel || 'Champion', 'trophy', champWhy));
     perf.push(ru && showChamp && !groupF ? { key: 'runnerUp', title: ev.runnerUpLabel || 'Runner-up', icon: 'medal', holder: ru.name, holders: ru.ids.map(function (id) { return { id: id, name: (ev.entities[id] || {}).name || ru.name }; }), value: '', note: '' }
-      : emptyRec('runnerUp', ev.runnerUpLabel || 'Runner-up', 'medal', ev.kind === 'league' ? WHY.none : WHY.knockout));
+      : emptyRec('runnerUp', ev.runnerUpLabel || 'Runner-up', 'medal', champWhy));
     perf.push(rec('mostWins', 'Most Match Wins', 'trophy', L(function (e) { return e.wins; }, 1, played1), function (v) { return plural(v, 'win'); }, { gold: true }));
     perf.push(rec('fewestLosses', 'Fewest Match Losses', 'shield', L(function (e) { return e.losses; }, -1, regular), function (v, e) { return plural(v, 'loss', 'losses') + ' in ' + e.played; }));
     perf.push(rec('winPct', 'Highest Winning Percentage', 'chart', L(function (e) { return pct(e.winPct); }, 1, regular), function (v) { return v + '%'; }));
@@ -364,9 +420,10 @@
     mil.push(winRec('firstWinner', 'First Winning ' + U, firstW));
     mil.push(winRec('lastWinner', 'Last Winning ' + U, lastW));
     var qual = qualOrder(ev, all);
-    if (ev.kind === 'league') {
-      mil.push(emptyRec('firstQualified', 'First Qualification ' + U, 'ticket', 'Leagues have no knockout qualification.'));
-      mil.push(emptyRec('lastQualified', 'Last Qualification ' + U, 'ticket', 'Leagues have no knockout qualification.'));
+    var noQual = ev.kind === 'league' ? 'Leagues have no knockout qualification.' : ev.kind === 'event' ? 'Events have no knockout qualification: the top two groups play the final.' : '';
+    if (noQual) {
+      mil.push(emptyRec('firstQualified', 'First Qualification ' + U, 'ticket', noQual));
+      mil.push(emptyRec('lastQualified', 'Last Qualification ' + U, 'ticket', noQual));
     } else if (!qual.length) {
       mil.push(emptyRec('firstQualified', 'First Qualification ' + U, 'ticket', WHY.knockout));
       mil.push(emptyRec('lastQualified', 'Last Qualification ' + U, 'ticket', WHY.knockout));
@@ -389,7 +446,7 @@
       w.forEach(function (id) { upsets[id] = (upsets[id] || 0) + 1; });
       if (sw - sl > gkGap) { gkGap = sw - sl; gk = { m: m, w: w, sw: sw, sl: sl }; }
     });
-    aw.push(!hasSeeds ? emptyRec('giantKiller', 'Giant Killer', 'bolt', WHY.seeds) : !gk ? emptyRec('giantKiller', 'Giant Killer', 'bolt', 'No lower ranked ' + U.toLowerCase() + ' has beaten a higher ranked one yet.')
+    aw.push(!hasSeeds ? emptyRec('giantKiller', 'Giant Killer', 'bolt', seedsWhy) : !gk ? emptyRec('giantKiller', 'Giant Killer', 'bolt', 'No lower ranked ' + U.toLowerCase() + ' has beaten a higher ranked one yet.')
       : { key: 'giantKiller', title: 'Giant Killer', icon: 'bolt', holder: gk.w.map(function (id) { return ev.entities[id].name; }).join(' & '), holders: gk.w.map(function (id) { return { id: id, name: ev.entities[id].name }; }), value: 'Ranking ' + gk.sw + ' beat ' + gk.sl, note: describe(gk.m).line, gold: true, desc: 'Lowest ranked side beating the highest ranked one' });
     var setMs = decided.filter(function (m) { return m.sets && m.sets.length >= 2; }), comeback = {};
     setMs.forEach(function (m) {
@@ -400,11 +457,11 @@
     aw.push(!setMs.length ? emptyRec('comeback', 'Comeback Kings / Queens', 'rocket', WHY.sets) : rec('comeback', 'Comeback Kings / Queens', 'rocket', cbList.length ? lead(cbList, function (e) { return comeback[e.id]; }, 1) : null, function (v) { return plural(v, 'comeback'); }, { desc: 'Won after losing the first set' }));
     if (!cbList.length && setMs.length) aw[aw.length - 1] = emptyRec('comeback', 'Comeback Kings / Queens', 'rocket', 'No match has been won after losing the first set yet.');
     var silent = ev.qualified.filter(function (id) { return ev.groupPos[id] > 1 && byId[id]; }).map(function (id) { return byId[id]; });
-    aw.push(ev.kind === 'league' ? emptyRec('silentAssassin', 'Silent Assassin', 'target', 'Leagues have no knockout stage.') : !ev.qualified.length ? emptyRec('silentAssassin', 'Silent Assassin', 'target', WHY.knockout)
+    aw.push(ev.kind === 'league' || ev.kind === 'event' ? emptyRec('silentAssassin', 'Silent Assassin', 'target', ev.kind === 'event' ? 'Events have no knockout stage.' : 'Leagues have no knockout stage.') : !ev.qualified.length ? emptyRec('silentAssassin', 'Silent Assassin', 'target', WHY.knockout)
       : !silent.length ? emptyRec('silentAssassin', 'Silent Assassin', 'target', 'Every knockout ' + U.toLowerCase() + ' won its group.')
       : rec('silentAssassin', 'Silent Assassin', 'target', lead(silent, function (e) { return e.wins; }, 1), function (v, e) { return 'Group #' + ev.groupPos[e.id] + ', ' + plural(v, 'win') + ' in all'; }, { desc: 'Reached the knockout stage without winning the group' }));
     var lucky = luckyEscape(ev);
-    aw.push(ev.kind === 'league' ? emptyRec('luckyEscape', 'Lucky Escape', 'clover', 'Leagues have no knockout qualification.') : !lucky ? emptyRec('luckyEscape', 'Lucky Escape', 'clover', ev.qualified.length ? 'No close qualification yet.' : WHY.knockout)
+    aw.push(noQual ? emptyRec('luckyEscape', 'Lucky Escape', 'clover', noQual) : !lucky ? emptyRec('luckyEscape', 'Lucky Escape', 'clover', ev.qualified.length ? 'No close qualification yet.' : WHY.knockout)
       : { key: 'luckyEscape', title: 'Lucky Escape', icon: 'clover', holder: lucky.name, holders: [{ id: lucky.id, name: lucky.name }], value: lucky.text, note: 'Ahead of ' + lucky.over, desc: 'Qualified by the smallest margin' });
     aw.push(rec('iron', 'Iron ' + U, 'racket', L(function (e) { return e.played; }, 1, played1), function (v) { return plural(v, 'match', 'matches') + ' played'; }, { desc: 'Played the most matches' }));
     aw.push(rec('roadWarrior', 'Road Warrior', 'shield', L(function (e) { return pct(e.beatStrength); }, 1, function (e) { return e.beat.length >= 1 && regular(e); }), function (v) { return 'beaten opponents won ' + v + '% of their matches'; }, { desc: 'Beat the strongest opponents on average' }));
@@ -420,10 +477,10 @@
     adv.push(rec('sos', 'Strength of Schedule', 'chart', L(function (e) { return pct(e.sos); }, 1, regular), function (v) { return 'opponents won ' + v + '%'; }, { desc: 'Toughest opponents faced', ranking: true }));
     var bySeed = seeded.slice().sort(function (a, b) { return a.seed - b.seed; })[0];
     var actual = champ && champ.ids.length ? champ.name : (perfSort(list, ev)[0] || {}).name;
-    adv.push(!hasSeeds ? emptyRec('expected', 'Expected vs Actual Champion', 'crystal', WHY.seeds) : !actual ? emptyRec('expected', 'Expected vs Actual Champion', 'crystal', WHY.none)
+    adv.push(!hasSeeds ? emptyRec('expected', 'Expected vs Actual Champion', 'crystal', seedsWhy) : !actual ? emptyRec('expected', 'Expected vs Actual Champion', 'crystal', WHY.none)
       : { key: 'expected', title: 'Expected vs Actual Champion', icon: 'crystal', holder: actual, holders: [], value: 'Expected: ' + expectedName(ev, bySeed), note: (champ ? 'Champion' : 'Leader') + ' vs the best ranking before the event', gold: expectedName(ev, bySeed) !== actual });
     var rel = hasSeeds ? list.filter(function (e) { return seedRank[e.id] && regular(e); }) : [];
-    adv.push(!hasSeeds ? emptyRec('relSeed', 'Best Performance Relative to Seed', 'star', WHY.seeds) : rec('relSeed', 'Best Performance Relative to Seed', 'star', rel.length ? lead(rel, function (e) { return seedRank[e.id] - finalPerf[e.id]; }, 1, function (e) { return seedRank[e.id] - finalPerf[e.id] > 0; }) : null, function (v, e) { return 'Seed #' + seedRank[e.id] + ', finished #' + finalPerf[e.id]; }));
+    adv.push(!hasSeeds ? emptyRec('relSeed', 'Best Performance Relative to Seed', 'star', seedsWhy) : rec('relSeed', 'Best Performance Relative to Seed', 'star', rel.length ? lead(rel, function (e) { return seedRank[e.id] - finalPerf[e.id]; }, 1, function (e) { return seedRank[e.id] - finalPerf[e.id] > 0; }) : null, function (v, e) { return 'Seed #' + seedRank[e.id] + ', finished #' + finalPerf[e.id]; }));
     var expW = {};
     if (hasSeeds) decided.concat(focusMs.filter(function (m) { return !winnerSide(m); })).forEach(function (m) {
       var hs = sideSeed(ev, m.home), as = sideSeed(ev, m.away);
@@ -435,8 +492,8 @@
       });
     });
     var expList = list.filter(function (e) { return expW[e.id] != null; });
-    adv.push(!hasSeeds ? emptyRec('over', 'Most Overperforming ' + U, 'rocket', WHY.seeds) : rec('over', 'Most Overperforming ' + U, 'rocket', expList.length ? lead(expList, function (e) { return expW[e.id]; }, 1, function (e) { return expW[e.id] > 0; }) : null, function (v) { return '+' + v + ' wins over the ranking'; }));
-    adv.push(!hasSeeds ? emptyRec('under', 'Most Underperforming ' + U, 'down', WHY.seeds) : rec('under', 'Most Underperforming ' + U, 'down', expList.length ? lead(expList, function (e) { return expW[e.id]; }, -1, function (e) { return expW[e.id] < 0; }) : null, function (v) { return v + ' wins under the ranking'; }));
+    adv.push(!hasSeeds ? emptyRec('over', 'Most Overperforming ' + U, 'rocket', seedsWhy) : rec('over', 'Most Overperforming ' + U, 'rocket', expList.length ? lead(expList, function (e) { return expW[e.id]; }, 1, function (e) { return expW[e.id] > 0; }) : null, function (v) { return '+' + v + ' wins over the ranking'; }));
+    adv.push(!hasSeeds ? emptyRec('under', 'Most Underperforming ' + U, 'down', seedsWhy) : rec('under', 'Most Underperforming ' + U, 'down', expList.length ? lead(expList, function (e) { return expW[e.id]; }, -1, function (e) { return expW[e.id] < 0; }) : null, function (v) { return v + ' wins under the ranking'; }));
     adv.push(rec('efficient', 'Most Efficient ' + U, 'bolt', L(function (e) { return pct(e.share); }, 1, regular), function (v) { return v + '% of all games won'; }));
     var gamesPerSide = sum(list.map(function (e) { return e.gf; })), sidesPlayed = sum(list.map(function (e) { return e.played; }));
     adv.push({ key: 'avgGamesWon', title: 'Average Games Won per Match', icon: 'ball', value: sidesPlayed ? String(round1(gamesPerSide / sidesPlayed)) : '–', holder: '', note: 'Per ' + U.toLowerCase() + ' per match', stat: true, empty: sidesPlayed ? undefined : WHY.none });
@@ -471,7 +528,7 @@
       groupRec('competitiveGroup', 'Most Competitive ' + gl, 'scale', groupsStats, function (g) { return g.avgMargin == null ? null : round1(g.avgMargin); }, -1, function (v) { return 'average margin ' + v; }),
       hasSeeds ? groupRec('strongestGroup', 'Strongest ' + gl, 'shield', groupsStats, function (g) { return g.avgSeed == null ? null : round1(g.avgSeed); }, -1, function (v) { return 'average ranking ' + v; })
         : ev.hasKnockout ? groupRec('strongestGroup', 'Strongest ' + gl, 'shield', groupsStats, function (g) { return g.koWins || null; }, 1, function (v) { return plural(v, 'knockout win'); }, WHY.knockout)
-        : emptyRec('strongestGroup', 'Strongest ' + gl, 'shield', WHY.seeds),
+        : emptyRec('strongestGroup', 'Strongest ' + gl, 'shield', seedsWhy),
       groupRec('highestGroup', 'Highest Scoring ' + gl, 'fire', groupsStats, function (g) { return g.avgTotal == null ? null : round1(g.avgTotal); }, 1, function (v) { return v + ' games per match'; })
     ];
 
@@ -489,7 +546,7 @@
     var legendE = legend ? byId[legend.ids[0]] : null;
     hof.push(legend ? { key: 'legend', title: 'Event Legend', icon: 'crown', holder: legend.name, holders: legend.ids.map(function (id) { return { id: id, name: (ev.entities[id] || {}).name || legend.name }; }), value: legendE ? legendE.wins + '-' + legendE.losses + (legendE.ties ? '-' + legendE.ties : '') : '', note: champE && !scope ? ev.championLabel || 'Champion' : 'Top of the table', gold: true } : emptyRec('legend', 'Event Legend', 'crown', WHY.none));
     var tot = lead(list, function (e) { return Math.round(e.winPct * 1000) * 1000 + e.diff; }, 1, regular);
-    hof.push(tot ? { key: 'teamOfEvent', title: U + ' of the ' + (ev.kind === 'league' ? 'League' : 'Tournament'), icon: 'star', holder: tot.holders[0].name, holders: [{ id: tot.holders[0].id, name: tot.holders[0].name }], value: pct(tot.holders[0].winPct) + '% wins, ' + (tot.holders[0].diff > 0 ? '+' : '') + tot.holders[0].diff, note: 'Best record over the whole event', gold: true } : emptyRec('teamOfEvent', U + ' of the Event', 'star', WHY.few));
+    hof.push(tot ? { key: 'teamOfEvent', title: U + ' of the ' + (ev.kind === 'league' ? 'League' : ev.kind === 'event' ? 'Event' : 'Tournament'), icon: 'star', holder: tot.holders[0].name, holders: [{ id: tot.holders[0].id, name: tot.holders[0].name }], value: pct(tot.holders[0].winPct) + '% wins, ' + (tot.holders[0].diff > 0 ? '+' : '') + tot.holders[0].diff, note: 'Best record over the whole event', gold: true } : emptyRec('teamOfEvent', U + ' of the Event', 'star', WHY.few));
     hof.push(rec('dominant', 'Most Dominant ' + U, 'bolt', L(function (e) { return round1(e.avgMargin); }, 1, regular), function (v) { return (v > 0 ? '+' : '') + v + ' games per match'; }));
     var surprise = hasSeeds && expList.length ? lead(expList, function (e) { return expW[e.id]; }, 1, function (e) { return expW[e.id] > 0; }) : null;
     if (!surprise && imp.length) surprise = lead(imp, function (e) { return mid[e.id] - finalPerf[e.id]; }, 1);
@@ -613,5 +670,5 @@
     return out;
   }
 
-  return { compute: compute, forTournament: forTournament, forLeague: forLeague, tournamentEvent: tournamentEvent, leagueEvent: leagueEvent, WHY: WHY };
+  return { compute: compute, forTournament: forTournament, forLeague: forLeague, forEventPlay: forEventPlay, tournamentEvent: tournamentEvent, leagueEvent: leagueEvent, eventPlayEvent: eventPlayEvent, WHY: WHY };
 });

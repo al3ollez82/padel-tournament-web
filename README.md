@@ -1077,6 +1077,17 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26cs — Statistics & Facts for Events
+
+New. Events (the independent, group-ranked events of 26ca) get the same Statistics & Facts page as tournaments and leagues: records, streaks, Hall of Fame, Top 3, fun facts, charts, filters and PDF / image export.
+
+- Organizers and admins: a new **Statistics & Facts** tab right after Group Standings on the event dashboard (`#/coach/events/<id>?tab=stats`), on every event that has standings (not Social events, not events made before 26ca).
+- Players: an **Event / Statistics & Facts** switch on My Events (`#/myevents/<id>?tab=stats`); their own group is highlighted.
+- The sides are the event's **groups**, never players, so there is still no individual ranking. A match adds to the two groups whose pairs played. Only confirmed results count, like the Group Standings, and a round still hidden from players is left out of their view. The champion is the winner of the Championship Final. Filters: Group (spotlight), Round, and Pool when every group has one.
+- Cards that need a knockout stage or a ranking before the event say why they are empty.
+- `js/stats.js` `PadelStats.forEventPlay` (reads only the `play` the events API already sends, no tournament code or data), `js/facts.js` `UI.factsForEventPlay`, `js/events.js`; test `tests/v26cs.test.js`.
+- Deploy: upload the site. No SQL and no function deploy.
+
 ## Update 26cr — League crown from the full table
 
 Fix. A league closed without the Close League button has no stored top three, and each browser used to work it out from the league data it received. A player outside the division (for example on the waiting list) only receives her own ranking lines, so her own screen ranked her 1st and showed the League Champion crown and gold medal. The server now works out the top three of such a league from the full table before it sends the league to a player, so everyone sees the same champion. A stored top three is sent as it is. Organizers are unchanged.
