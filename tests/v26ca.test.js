@@ -60,7 +60,7 @@ const ok = () => { n++; };
   for (const f2 of ['groupsTab', 'scheduleTab', 'resultsTab', 'standingsTab', 'finalTab', 'historyTab', 'playerView', 'groupDetail']) assert.ok(new RegExp('function ' + f2 + '\\(').test(ui), f2);
   for (const r of ['events/groups/save', 'events/members/add', 'events/captain', 'events/courts/set', 'events/schedule/generate', 'events/match/save', 'events/result', 'events/tie/set', 'events/final/open', 'events/final/pick', 'events/history']) assert.ok(ui.includes("'" + r + "'"), r);
   assert.ok(/LIVE_TABS = \['overview', 'groups', 'players', 'schedule', 'results', 'standings', ('stats', )?'final', 'history'/.test(ev) && /LEGACY_TABS/.test(ev) && /UI\.evPlay\.playerView/.test(ev));
-  const shown = ui.replace(/\/\*[\s\S]*?\*\//, '').replace(/no individual ranking|tournament rankings?|Players are not ranked/gi, '');
+  const shown = ui.replace(/\/\*[\s\S]*?\*\//, '').replace(/no individual ranking|tournament rankings?|Players are not ranked/gi, '').replace(/Player ranking/g, '')      // 26cx: Ali asked for "Player ranking" of the pairs inside each flight (no event-wide player ranking);
   assert.ok(!/ranking/i.test(shown), 'no player ranking on any event screen');
   ok();
   console.log(n + ' v26ca tests passed');

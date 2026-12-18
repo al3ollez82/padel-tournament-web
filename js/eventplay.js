@@ -117,7 +117,7 @@
       return '<tr class="' + (r.medal ? 'ev-podium ' + r.medal.toLowerCase() : '') + (myG === r.groupId ? ' ev-mine' : '') + '"><td class="ev-rank">' + (medalHtml(r.medal) || esc(r.rank || '')) + '</td>' +
         '<td>' + (base ? groupLink(base, g) : dot(g) + esc(r.name)) + (r.pool ? ' <span class="muted small">' + esc(r.pool) + '</span>' : '') + (r.tieFlag ? ' ' + UI.pill('Level', 'warn') : '') + (play.champion && play.champion.groupId === r.groupId ? ' ' + UI.pill('Champion', 'gold') : '') + '</td>' +
         td(r.played) + td(r.won) + td(r.tied) + td(r.lost) + '<td><b>' + esc(r.points) + '</b></td>' + (sm ? td((r.setsWon || 0) + '–' + (r.setsLost || 0)) : '') + td(r.gamesWon + '–' + r.gamesLost) + td(r.diff > 0 ? '+' + r.diff : r.diff) + '</tr>';
-    }), 'ev-standings') + (o.noNote ? '' : sm ? '<p class="muted small">' + esc(setsNote(play)) + ' Order: points, matches won, set difference, game difference, fewest games conceded. Only confirmed results count. Players are not ranked.</p>' : '<p class="muted small">Win ' + esc(play.points.WIN) + ' points, tie ' + esc(play.points.TIE) + ', loss ' + esc(play.points.LOSS) + ', for the group whose pair played. Order: points, games won, game difference. Only confirmed results count. Players are not ranked.</p>');
+    }), 'ev-standings') + (o.noNote ? '' : sm ? '<p class="muted small">' + esc(setsNote(play)) + ' Order: points, matches won, set difference, game difference, fewest games conceded. Only confirmed results count.</p>' : '<p class="muted small">Win ' + esc(play.points.WIN) + ' points, tie ' + esc(play.points.TIE) + ', loss ' + esc(play.points.LOSS) + ', for the group whose pair played. Order: points, games won, game difference. Only confirmed results count. Players are not ranked.</p>');
   }
   /** A group's page: members, captain, its row in the table, its matches. */
   function groupDetail(play, gid, back) {
@@ -281,21 +281,31 @@
   }
 
   // 26ct: inside each flight, the pairs of each group in order: set points, matches won, set difference, game difference, fewest games conceded.
+  // 26cx: Player ranking inside each flight (Ali's ask): one button per flight, then each squad's pairs as rows (rank, names,
+  // points, matches won, set and game difference). The pairs keep their partner, so a pair's place is its two players' place.
   function flightsHtml(play, manageId) {
     var fl = play.flights || [];
     if (!fl.length) return '';
     var ko = play.counts && play.counts.knockouts;
-    return '<section class="card stack-s"><div class="row between wrap"><h3>Flight tables</h3>' + (manageId && ko ? '<button class="btn ghost small" data-act="evk-fill" data-id="' + esc(manageId) + '">Fill the knockout pairs again</button>' : '') + '</div>' +
-      '<p class="muted small">Inside each flight, the pairs of each group: 1 point per set won (the match tie-break counts as a set), then matches won, set difference, game difference and fewest games conceded. Only confirmed results count.' + (ko ? ' When every match of a flight is confirmed, its places go into the knockout matches.' : '') + '</p>' +
-      fl.map(function (f) {
-        return '<details class="ev-section"' + (f.done ? '' : ' open') + '><summary><b>' + esc(f.flight) + '</b> ' + UI.pill(f.done ? 'Finished' : f.confirmed + ' of ' + f.matches + ' confirmed', f.done ? 'ok' : '') + '</summary>' +
-          f.groups.map(function (g) {
-            return '<h4 class="small">' + esc(g.name) + '</h4>' + table(['#', 'Pair', 'P', 'W', 'Pts', 'Sets +/−', 'Games +/−', 'Conceded'], g.pairs.map(function (p) {
-              return '<tr>' + td(p.rank + (p.level ? ' =' : '')) + td(p.names.join(' & ')) + td(p.played) + td(p.won) + '<td><b>' + esc(p.points) + '</b></td>' + td(p.setDiff) + td(p.gameDiff) + td(p.gamesLost) + '</tr>';
-            }), 'ev-flight') + (g.pairs.some(function (p) { return p.level; }) ? '<p class="muted small">"=" level on everything: listed in schedule order. Check before the knockouts.</p>' : '');
-          }).join('') + '</details>';
-      }).join('') + '</section>';
+    var cur = fl.filter(function (f) { return f.flight === st.flight; })[0] || fl.filter(function (f) { return !f.done && f.confirmed; })[0] || fl[0];
+    var sign = function (n) { return (n > 0 ? '+' : '') + n; };
+    var buttons = '<div class="seg ev-flight-tabs" role="tablist">' + fl.map(function (f) {
+      return '<button type="button" role="tab" data-act="evk-flight" data-flight="' + esc(f.flight) + '" aria-selected="' + (f === cur ? 'true' : 'false') + '">' + esc(f.flight) + (f.done ? ' ✓' : '') + '</button>';
+    }).join('') + '</div>';
+    var squads = cur.groups.map(function (g) {
+      return '<div class="ev-pr-squad"><div class="ev-pr-head"><b>' + esc(g.name) + '</b></div>' + g.pairs.map(function (p) {
+        return '<div class="ev-pr-row' + (p.rank === 1 && p.played ? ' top' : '') + '"><span class="ev-pr-rank">' + esc(p.rank) + (p.level ? '=' : '') + '</span>' +
+          '<span class="ev-pr-names">' + esc(p.names.join(' & ')) + '<small class="muted">' + esc(p.played + ' played · ' + p.won + ' won · sets ' + sign(p.setDiff) + ' · games ' + sign(p.gameDiff) + ' · conceded ' + p.gamesLost) + '</small></span>' +
+          '<span class="ev-pr-pts"><b>' + esc(p.points) + '</b><small class="muted">pts</small></span></div>';
+      }).join('') + (g.pairs.some(function (p) { return p.level; }) ? '<p class="muted small">"=" level on everything: listed in schedule order.</p>' : '') + '</div>';
+    }).join('');
+    return '<section class="card stack-s"><div class="row between wrap"><h3>Player ranking</h3>' + (manageId && ko ? '<button class="btn ghost small" data-act="evk-fill" data-id="' + esc(manageId) + '">Fill the knockout pairs again</button>' : '') + '</div>' +
+      buttons +
+      '<div class="row between wrap"><b>' + esc(cur.flight) + '</b>' + UI.pill(cur.done ? 'Finished' : cur.confirmed + ' of ' + cur.matches + ' confirmed', cur.done ? 'ok' : '') + '</div>' +
+      '<div class="ev-pr-grid">' + squads + '</div>' +
+      '<p class="muted small">Players are ranked as the pair they play in, inside their squad in this flight: 1 point per set won (the match tie-break counts as a set), then matches won, set difference, game difference and fewest games conceded. Only confirmed results count.' + (ko ? ' When every match of a flight is confirmed, its places go into the next matches.' : '') + '</p></section>';
   }
+  A['evk-flight'] = function (el) { st.flight = el.dataset.flight; host().rerender(); };
 
   function standingsTab(d) {
     var e = d.event, play = d.play, can = d.can || {}, base = BASE + '/' + encodeURIComponent(e.id) + '?tab=standings';
@@ -416,7 +426,7 @@
       case 'history': return historyTab(d);
       default: return '';
     }
-  }, overview: overviewPlay, playerView: playerView, standingsTable: standingsTable, reset: function () { st = { edit: null, gen: {}, hist: {}, loadingHist: {} }; } };
+  }, overview: overviewPlay, playerView: playerView, standingsTable: standingsTable, reset: function () { st = { edit: null, gen: {}, hist: {}, loadingHist: {}, flight: '' }; } };
 
   // ------------------------------------------------------------ handlers
   F.evgSave = function (form, data) {
