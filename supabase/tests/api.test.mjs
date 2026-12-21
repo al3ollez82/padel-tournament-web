@@ -109,7 +109,7 @@ const apiNoAi = makeApi({ db, auth, storage, mailer, engine: E });
 let autoApprove = true;      // v26av: a new account starts PENDING; the older tests need to log in, so they approve it (the v26av test switches this off)
 const call = async (body) => {
   // 26da: registration needs the Privacy Policy / Terms acknowledgement; older tests did not send it (a test that sets the key keeps its value)
-  if (body.action === 'register' && body.fields && !('acceptPrivacy' in body.fields)) body = Object.assign({}, body, { fields: Object.assign({ acceptPrivacy: true }, body.fields) });
+  if (body.action === 'register' && body.fields && !('acceptPrivacy' in body.fields)) body = Object.assign({}, body, { fields: Object.assign({ acceptPrivacy: true, confirmAge: true }, body.fields) });
   const r = await api.handle(body);
   if (autoApprove && body.action === 'register' && r.ok) await db0.query(`update players set is_approved = true, approval_status = 'APPROVED' where username = $1`, [r.username]);
   return r;
@@ -1788,7 +1788,7 @@ console.log('store.js in Supabase mode');
     const o = await S.login('admin', 'secret-pw'); assert.equal(o.ok, true, o.error); const x = await S.exportPlayers({}); assert.equal(x.ok, true, x.error); assert.match(x.filename, /\.xlsx$/); S.logout();
   });
   await test('store: register goes to the server', async () => {
-    const r = await S.register({ username: 'viastore', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'Via', lastName: 'Store', gender: 'MALE', level: 'BEGINNER', phone: '+9715', address: 'x', preferredSide: 'LEFT', acceptPrivacy: true });
+    const r = await S.register({ username: 'viastore', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'Via', lastName: 'Store', gender: 'MALE', level: 'BEGINNER', phone: '+9715', address: 'x', preferredSide: 'LEFT', acceptPrivacy: true, confirmAge: true });
     assert.equal(r.ok, true, r.error);
   });
 
@@ -3110,7 +3110,7 @@ console.log('store.js in Supabase mode');
     let seq = 0;
     async function mkUser(username, { role = 'player', resident = true, test = false, phone } = {}) {
       const ph = phone || '+97150' + String(7000000 + (++seq)).padStart(7, '0');
-      const r = await apiMk.handle({ action: 'register', fields: { username, password: 'abcd12', confirmPassword: 'abcd12', firstName: username[0].toUpperCase() + username.slice(1), lastName: 'Market', gender: 'MALE', level: 'C', phone: ph, address: 'Dubai', preferredSide: 'LEFT', acceptPrivacy: true } });
+      const r = await apiMk.handle({ action: 'register', fields: { username, password: 'abcd12', confirmPassword: 'abcd12', firstName: username[0].toUpperCase() + username.slice(1), lastName: 'Market', gender: 'MALE', level: 'C', phone: ph, address: 'Dubai', preferredSide: 'LEFT', acceptPrivacy: true, confirmAge: true } });
       assert.equal(r.ok, true, r.error);
       await db0.query(`update players set is_approved = true, approval_status = 'APPROVED', role = $2, is_jvt_resident = $3, is_test_player = $4, phone = $5 where username = $1`, [username, role, resident, test, ph]);
       const lg = await apiMk.handle({ action: 'login', username, password: 'abcd12' }); assert.equal(lg.ok, true, lg.error);
@@ -3516,7 +3516,8 @@ console.log('store.js in Supabase mode');
     let ana, ben, orgT;
     await test('26da register: the Privacy Policy / Terms acknowledgement is required; consents are stored with their versions; club news is optional and off unless ticked', async () => {
       const base = { username: 'noack', password: 'abcd12', confirmPassword: 'abcd12', firstName: 'No', lastName: 'Ack', gender: 'MALE', level: 'C', phone: '+971500009991', address: 'JVT', preferredSide: 'LEFT' };
-      for (const v of [false, '', undefined, 'no']) assert.match((await call({ action: 'register', fields: Object.assign({}, base, { acceptPrivacy: v }) })).error, /Privacy Policy/, String(v));
+      for (const v of [false, '', undefined, 'no']) assert.match((await call({ action: 'register', fields: Object.assign({}, base, { acceptPrivacy: v, confirmAge: true }) })).error, /Privacy Policy/, String(v));
+      for (const v of [false, '', 'no']) assert.match((await call({ action: 'register', fields: Object.assign({}, base, { confirmAge: v }) })).error, /14 or older/, 'age ' + String(v));
       assert.equal((await rows(`select count(*)::int n from players where username = 'noack'`))[0].n, 0, 'no account without the acknowledgement');
       ana = await signUp('anaprivacy');
       ben = await signUp('benprivacy', { marketingWhatsapp: 'on' });

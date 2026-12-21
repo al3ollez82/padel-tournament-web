@@ -263,6 +263,7 @@
   store.register = function (f) {
     var local = E.validateRegistration(store.mode === 'demo' ? store.state : null, f);
     if (local) return Promise.resolve({ ok: false, error: local });
+    if (!(f.confirmAge === true || f.confirmAge === 'true' || f.confirmAge === 'on')) return Promise.resolve({ ok: false, error: 'You must be 14 or older to create an account.' });      // 26da (the server checks it too)
     if (!(f.acceptPrivacy === true || f.acceptPrivacy === 'true' || f.acceptPrivacy === 'on')) return Promise.resolve({ ok: false, error: 'Please confirm that you have read the Privacy Policy and accept the Terms and Conditions.' });      // 26da (the server checks it too)
     if (store.mode === 'demo') {
       var id = E.newId('u');

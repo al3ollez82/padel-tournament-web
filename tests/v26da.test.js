@@ -105,6 +105,7 @@ function world(role) {
     UI.route = { parts: ['register'], query: {} };
     const h = UI.views.register();
     assert.ok(/<input type="checkbox" name="acceptPrivacy" value="true" required>/.test(h));
+    assert.ok(/<input type="checkbox" name="confirmAge" value="true" required>/.test(h), 'age 14+ box');
     assert.ok(/<input type="checkbox" name="marketingWhatsapp" value="true">/.test(h), 'marketing box is optional and unticked');
     assert.ok(!/name="marketingWhatsapp"[^>]*checked/.test(h));
     ['/privacy-policy', '/terms-and-conditions'].forEach((x) => assert.ok(h.includes('href="' + x + '"'), x));

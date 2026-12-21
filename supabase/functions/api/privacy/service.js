@@ -340,6 +340,7 @@ export function makePrivacy({ db, E, whoIs, auth = null, storage = null, readSta
   /** After a registration: the acknowledgement and the (optional) marketing choice, with the versions shown on the form. */
   async function onRegister(player, f) {
     const docs = await currentDocs();
+    await audit(player.id, 'AGE_CONFIRMED', player.id, '', 'Confirmed being 14 or older at registration.');
     await consent(player.id, 'PRIVACY_NOTICE', true, 'REGISTER', player.id, docs);
     await consent(player.id, 'TERMS', true, 'REGISTER', player.id, docs);
     const mk = R.accepted(f && f.marketingWhatsapp);
