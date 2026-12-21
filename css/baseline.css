@@ -166,6 +166,9 @@
 :root:is([data-theme="default"], [data-theme="dark"]) .hero svg.court { opacity: .2; }
 :root:is([data-theme="default"], [data-theme="dark"]) .hero-feats b { color: #FFFFFF; }      /* 26db: sign-in welcome */
 :root:is([data-theme="default"], [data-theme="dark"]) .hero-feats svg { color: var(--bl-signal, #B7F34A); }
+:root:is([data-theme="default"], [data-theme="dark"]) .upcoming .up-date { background: var(--bl-brand-soft); color: var(--bl-brand); }
+:root:is([data-theme="default"], [data-theme="dark"]) .upcoming .up-spots.is-open { color: var(--bl-brand); background: var(--bl-brand-soft); border-color: transparent; }
+:root:is([data-theme="default"], [data-theme="dark"]) .upcoming li { border-top-color: var(--bl-line, var(--line-soft)); }
 
 /* ---- feedback: toast, dialogs, loading ---- */
 :root:is([data-theme="default"], [data-theme="dark"]) .toast { background: var(--bl-navy); color: #FFFFFF; border: 0; border-radius: var(--bl-r-md); box-shadow: var(--bl-shadow-3); font-size: 0.9rem; }

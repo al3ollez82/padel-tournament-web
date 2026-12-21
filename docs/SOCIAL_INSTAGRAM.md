@@ -25,7 +25,7 @@ or in the Page's settings (Linked accounts > Instagram).
    (`pages_show_list` and `pages_read_engagement` let the app find the Instagram account through the Page and are
    required by Meta for publishing; the messaging/comments/ads permissions are not used by the app and may stay or go.)
 4. **App settings > Basic**: copy the **App ID** and the **App secret** (press Show). Set the **Privacy Policy URL** to
-   `https://jvtpadel.com/privacy-policy` and *User data deletion* to the instructions URL `https://jvtpadel.com/data-deletion`
+   `https://padel-lovers.com/privacy-policy` and *User data deletion* to the instructions URL `https://padel-lovers.com/data-deletion`
    (public static pages, 26bn; use your Netlify address instead if the domain is not connected yet).
 5. While the app is unpublished (development mode), only people with a role on the app can sign in: the admin who
    connects must be listed under **App roles > Roles**. For long-term use, publish the app and request Advanced Access

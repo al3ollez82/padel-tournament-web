@@ -201,6 +201,20 @@ await test('organizer creates a tournament with a picture (stored in Storage), p
   assert.ok((await rows('select count(*)::int c from matches where "tournamentId" = $1', [tid]))[0].c > 0);
   assert.ok((await rows('select count(*)::int c from alerts where "tournamentId" = $1', [tid]))[0].c >= 0);
 });
+await test('26db public/upcoming: no sign-in; open tournaments only, soonest first; tournament facts, never players, teams or pictures', async () => {
+  const mk = await call({ action: 'act', token: org.token, name: 'createTournament', args: { type: 'GROUP_STAGE', name: 'Spring Open', level: 'OPEN', date: '2099-03-01', location: 'JVT', capacity: 8, fees: 50, isActive: true, imageUrl: PNG } });
+  assert.equal(mk.ok, true, mk.error);
+  const hid = await call({ action: 'act', token: org.token, name: 'createTournament', args: { type: 'AMERICANO', name: 'Hidden Trial', category: 'MIX', level: 'C', date: '2099-02-01', location: 'JVT', capacity: 8, fees: 0, isActive: true, scoringMode: 'POINTS', scoringTarget: 16, isTestTournament: true } });
+  assert.equal(hid.ok, true, hid.error);
+  const r = await call({ action: 'public/upcoming' });
+  assert.equal(r.ok, true, r.error);
+  const names = r.tournaments.map((t) => t.name);
+  assert.ok(names.includes('Spring Open')); assert.ok(!names.includes('Hidden Trial')); assert.ok(!names.includes('DB Cup'));
+  const t = r.tournaments.find((x) => x.name === 'Spring Open');
+  assert.deepEqual(Object.keys(t).sort(), ['capacity', 'categoryLabel', 'date', 'entries', 'fees', 'id', 'levelLabel', 'location', 'name', 'open', 'spotsLeft', 'typeLabel', 'unit', 'waitingList']);
+  assert.equal(t.spotsLeft, 8); assert.equal(t.open, true);
+  assert.doesNotMatch(JSON.stringify(r), /phone|firstName|playerIds|imageUrl|username/);
+});
 await test('AI planner: organizers only, needs the key, plans are checked against the real teams, approval saves them', async () => {
   const snap = (await call({ action: 'snapshot', token: adminTok })).state;
   const names = (id) => E.teamName(snap, id);

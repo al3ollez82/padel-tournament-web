@@ -24,6 +24,23 @@
   UI.statTiles = tiles;
 
   // ------------------------------------------------------------- sign in
+  /** 26db (Ali's choice): upcoming tournaments for visitors, tournament facts only (no players). Read once per visit, then the page redraws. */
+  var upcomingList = null, upcomingAsked = false;
+  function upcoming() {
+    if (!upcomingAsked && S.publicUpcoming) {
+      upcomingAsked = true;
+      S.publicUpcoming().then(function (r) { upcomingList = r && r.ok && Array.isArray(r.tournaments) ? r.tournaments : []; if (!S.session) UI.render(); });
+    }
+    if (!upcomingList || !upcomingList.length) return '';
+    return '<section class="upcoming card" aria-labelledby="up-h"><h2 id="up-h">Upcoming tournaments</h2><ul>' + upcomingList.map(function (t) {
+      var d = t.date ? new Date(t.date + 'T12:00:00') : null;
+      var day = d && !isNaN(d) ? '<b>' + d.getDate() + '</b><span>' + d.toLocaleString('en', { month: 'short' }) + '</span>' : '<b>?</b><span>TBC</span>';
+      var spots = !t.open ? 'Coming soon' : t.spotsLeft > 0 ? t.spotsLeft + (t.spotsLeft === 1 ? ' spot' : ' spots') + ' left' : t.waitingList ? 'Full · waiting list' : 'Full';
+      var meta = [t.categoryLabel, t.typeLabel, t.levelLabel].filter(Boolean).join(' · ');
+      return '<li><div class="up-date">' + day + '</div><div class="up-main"><b>' + esc(t.name) + '</b><span>' + esc(meta) + '</span>' +
+        (t.location ? '<span>' + esc(t.location) + '</span>' : '') + '</div><span class="up-spots' + (t.open && t.spotsLeft > 0 ? ' is-open' : '') + '">' + esc(spots) + '</span></li>';
+    }).join('') + '</ul><p class="small muted">Sign in or <a href="#/register">create an account</a> to enroll.</p></section>';
+  }
   /** 26db: what the community offers, for visitors who are not signed in yet (no player data, the same for everyone). */
   function welcome() {
     var ic = UI.navIcon || function () { return ''; };
@@ -44,7 +61,7 @@
       '<label class="field"><span>Password</span><input class="input" name="password" type="password" autocomplete="current-password" required value="' + (demo && !prefill ? 'padel' : '') + '"></label>' +
       '<button class="btn block" type="submit">Sign in</button>' +
       '<div class="row between small"><a href="#/forgot">Forgot password?</a><a href="#/register">Create an account</a></div></form>' +
-      UI.legalLinks() +
+      upcoming() + UI.legalLinks() +
       (demo ? '<div class="card flat demo-note"><p class="muted small"><b>Demo mode.</b> Sample data stays in this browser. Try <code>maya</code> (player), <code>omark</code> (organizer) or <code>admin</code>. Players and the organizer use the password <code>padel</code>; the admin uses <code>admin</code>. Organizers and admins are taken to the organizer dashboard automatically.</p></div>' : '') +
       '</div>';
   };

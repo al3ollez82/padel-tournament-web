@@ -65,7 +65,7 @@ function world(role) {
       const h = rd(p + '.html');
       assert.ok(/^<!doctype html>/i.test(h), p);
       assert.ok(h.includes('<title>' + t + ' · JVT Padel</title>'), p + ' title');
-      assert.ok(h.includes('<link rel="canonical" href="https://jvtpadel.com/' + p + '">'), p + ' canonical');
+      assert.ok(h.includes('<link rel="canonical" href="https://padel-lovers.com/' + p + '">'), p + ' canonical');
       assert.ok(h.includes('<h1>' + t + '</h1>'), p + ' h1');
       assert.ok(/Version \d+\.\d+ · Last updated/.test(h), p + ' version line');
       assert.ok(!/<script src=/.test(h) && !h.includes('#/'), p + ' no app scripts');
