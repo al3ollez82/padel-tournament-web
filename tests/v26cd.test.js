@@ -14,7 +14,7 @@ const t = (name, fn) => tests.push([name, fn]);
   const T = await import(path.join(root, 'supabase/functions/api/notifications/templates.js'));
   const ctx = { categories: new Set(['rackets', 'bags']), locations: new Set(['clubhouse']), today: '2026-12-14', assistedPhone: '' };
 
-  t('version is 26cd-1 or later', () => assert.ok(/^26c[d-z]-1$/.test(E.APP_VERSION)));
+  t('version is 26cd-1 or later', () => assert.ok(/^26c[d-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
   t('WhatsApp numbers: international digits, the same as the engine for usable numbers; unusable ones refused', () => {
     for (const [inp, out] of [['+971 50 118 2244', '971501182244'], ['00971501182244', '971501182244'], ['050 118 2244', '971501182244'], ['(050) 118-2244', '971501182244'],

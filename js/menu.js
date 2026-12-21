@@ -32,6 +32,7 @@
     dot: '<circle cx="12" cy="12" r="2.2"/>',
     events: '<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><circle cx="12" cy="15" r="2.6"/>',      // v26br: Events module
     bag: '<path d="M5 8h14l-1.2 12.1a1 1 0 0 1-1 .9H7.2a1 1 0 0 1-1-.9z"/><path d="M9 10V6.5a3 3 0 0 1 6 0V10"/>',      // v26ce: Marketplace
+    shield: '<path d="M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6z"/><path d="M8.5 12l2.5 2.5 4.5-4.5"/>',      // v26da: Privacy & data
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0M17 4a3.5 3.5 0 0 1 0 7M22 20a6 6 0 0 0-4-5.6"/>'
   };
   function badge(n) { return n ? '<span class="badge">' + n + '</span>' : ''; }
@@ -52,12 +53,13 @@
     ];
     var main = all.filter(function (x) { return nav[x[5]] !== false; });
     var more = org ?
-      [['#/live', 'Live', 'clock', c0 === 'live'], ['#/rankings', 'Rankings', 'league', c0 === 'rankings'], ['#/coach/alerts', 'Organizer alerts', 'bell', cur[1] === 'alerts', badge(orgAlerts)], ['#/alerts', 'My alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/coach/registrations', 'Registrations', 'user', cur[1] === 'registrations', badge(E.registrationStats(s).pending)], ['#/coach/players', 'Players', 'user', cur[1] === 'players'], ['#/coach/events', 'Events', 'events', cur[1] === 'events'], ['#/coach/market', 'Marketplace management', 'bag', cur[1] === 'market', badge(UI.marketPendingCount ? UI.marketPendingCount() : 0)], ['#/coach/organizers', 'Organizers', 'user', cur[1] === 'organizers'], ['#/games', 'My games', 'list', c0 === 'games']].concat(S.role() === 'admin' ? [['#/coach/whatsapp', 'WhatsApp', 'wa', cur[1] === 'whatsapp']] : []) :
+      [['#/live', 'Live', 'clock', c0 === 'live'], ['#/rankings', 'Rankings', 'league', c0 === 'rankings'], ['#/coach/alerts', 'Organizer alerts', 'bell', cur[1] === 'alerts', badge(orgAlerts)], ['#/alerts', 'My alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/coach/registrations', 'Registrations', 'user', cur[1] === 'registrations', badge(E.registrationStats(s).pending)], ['#/coach/players', 'Players', 'user', cur[1] === 'players'], ['#/coach/events', 'Events', 'events', cur[1] === 'events'], ['#/coach/market', 'Marketplace management', 'bag', cur[1] === 'market', badge(UI.marketPendingCount ? UI.marketPendingCount() : 0)], ['#/coach/organizers', 'Organizers', 'user', cur[1] === 'organizers'], ['#/games', 'My games', 'list', c0 === 'games']].concat(S.role() === 'admin' ? [['#/coach/whatsapp', 'WhatsApp', 'wa', cur[1] === 'whatsapp'], ['#/coach/privacy', 'Data protection', 'shield', cur[1] === 'privacy']] : []) :
       [['#/alerts', 'Alerts', 'bell', c0 === 'alerts', badge(myAlerts)], ['#/requests', 'Partner requests', 'user', c0 === 'requests', badge(E.requestTabs(s, id).reduce(function (n, x) { return n + x.pending; }, 0))], ['#/games', 'My games', 'list', c0 === 'games'], ['#/players', 'Players', 'user', c0 === 'players']];
     more = more.filter(function (x) { return x[2] === 'bell' ? nav.alerts : (x[1] === 'Players' ? nav.players !== false || org : (x[1] === 'My games' ? nav.games : true)); });
     if (UI.marketAllowed && UI.marketAllowed()) more.splice(org ? 0 : 1, 0, ['#/market', 'Marketplace', 'bag', c0 === 'market']);      // v26ce: JVT residents, organizers and admins (side menu, not the bottom bar)
     else more = more.filter(function (x) { return x[0] !== '#/coach/market'; });      // v26ch: management only where the marketplace runs
     var social = org && UI.socialMenuItems ? UI.socialMenuItems(org) : [];      // v26bg: admins and organizers only (js/social.js)
+    more.push(['#/privacy', 'Privacy & my data', 'shield', c0 === 'privacy']);      // v26da: Privacy Center, every signed-in person
     return { main: main, more: more, social: social, settings: ['#/settings', 'Settings', 'gear', ['settings', 'themes', 'install', 'connect'].indexOf(c0) >= 0] };
   }
   function row(it) { return '<a class="drawer-link" href="' + it[0] + '"' + (it[3] ? ' aria-current="page"' : '') + '>' + ico(ICONS[it[2]]) + '<span>' + esc(it[1]) + '</span>' + (it[4] || '') + '</a>'; }
@@ -90,7 +92,7 @@
   };
   /** Phones: the floating bottom bar. The last button opens the side panel with everything else (alerts, profile, history, settings, logout). */
   UI.tabBar = function (org) {
-    var n = moreCount(org), meOn = ['profile', 'alerts', 'requests', 'history', 'settings', 'themes', 'install', 'players'].indexOf(UI.route.parts[0]) >= 0 || (org && ['alerts', 'organizers'].indexOf(UI.route.parts[1]) >= 0);
+    var n = moreCount(org), meOn = ['profile', 'alerts', 'requests', 'history', 'settings', 'themes', 'install', 'players', 'privacy'].indexOf(UI.route.parts[0]) >= 0 || (org && ['alerts', 'organizers'].indexOf(UI.route.parts[1]) >= 0);
     return '<nav class="tabbar" aria-label="Main sections">' + tabItems(org).map(function (it) { return tabLink(it, 'tb-link'); }).join('') +
       '<button type="button" class="tb-link tb-more" data-act="menu-toggle" aria-controls="drawer" aria-expanded="' + open + '"' + (meOn ? ' aria-current="page"' : '') + '>' + ico(org ? ICONS.more : ICONS.user) + '<span>' + (org ? 'More' : 'Me') + '</span>' + (n ? '<i class="tab-badge" aria-label="' + n + ' unread">' + n + '</i>' : '') + '</button></nav>';
   };
@@ -103,7 +105,7 @@
     '#/tournaments': 1, '#/coach/events': 1, '#/league': 1, '#/results': 1, '#/live': 1, '#/rankings': 1, '#/history': 1,
     '#/coach/players': 2, '#/coach/registrations': 2, '#/coach/organizers': 2, '#/players': 2, '#/requests': 2,
     '#/market': 3, '#/coach/market': 3, '#/match/new': 3, '#/matches?s=open': 3, '#/games': 3,
-    '#/coach/whatsapp': 4, '#/profile': 6
+    '#/coach/whatsapp': 4, '#/coach/privacy': 4, '#/profile': 6, '#/privacy': 6
   };
   var SIDE_ICON = { '#/live': 'live', '#/rankings': 'podium', '#/results': 'board', '#/coach/players': 'users', '#/players': 'users', '#/coach/registrations': 'check', '#/games': 'racket', '#/requests': 'users', '#/coach': 'dash', '#/home': 'home' };      // icons only
   function sideGroups(org) {
@@ -222,7 +224,7 @@
       card('Notifications', 'Get a notification on your phone when a match you are in becomes full, and when its details or result change. Status: <b>' + esc(state) + '</b>.',
         (perm === 'granted' ? '<button class="btn ghost" data-act="notify-test">Send a test</button>' : perm === 'default' ? '<button class="btn" data-act="notify-enable">Turn on notifications</button>' : '')) +
       card('Install the app', 'Add the app to your home screen to open it like any other app.', '<a class="btn ghost" href="#/install">Install App</a>') +
-      card('Privacy and your data', 'How JVT Padel uses your information, and how to ask for it to be deleted.', '<a class="btn ghost" href="/privacy-policy">Privacy Policy</a><a class="btn ghost" href="/data-deletion">Data Deletion</a>') +
+      card('Privacy and your data', 'How JVT Padel uses your information. See, download or correct your data, choose your messages, or ask for your account to be deleted.', '<a class="btn" href="#/privacy">Privacy &amp; my data</a><a class="btn ghost" href="/privacy-policy">Privacy Policy</a><a class="btn ghost" href="/terms-and-conditions">Terms</a><a class="btn ghost" href="/data-deletion">Data Deletion</a>') +
       (org ? card('Matches for players', 'Organizers always see Create Match and View Matches. Turn this on to give them to JVT residents too, on the dashboard and in the menu. Non-JVT players never get them.',
         '<label class="row"><span class="switch"><input type="checkbox" data-change="allow-players-create"' + (E.allowPlayersCreateMatch(S.state) ? ' checked' : '') + ' aria-label="Enable Create Match and View Matches for Players"><i></i></span><span class="small">Enable Create Match &amp; View Matches for Players</span></label>') : '') +
       (org ? card('Connection', 'Where the data is stored (organizers only).', '<a class="btn ghost" href="#/connect">Connection</a>') : '') + '</div>';

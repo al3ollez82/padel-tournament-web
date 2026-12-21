@@ -8,6 +8,8 @@
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     X-Frame-Options = "SAMEORIGIN"
+    Strict-Transport-Security = "max-age=31536000"      # 26da: HTTPS only
+    Permissions-Policy = "geolocation=(), microphone=(), payment=(), usb=(), interest-cohort=()"      # 26da: the app uses none of these
 
 [[headers]]
   for = "/js/*"
@@ -37,7 +39,7 @@
   [headers.values]
     Cache-Control = "public, max-age=604800"
 
-# 26bn: public legal pages for Meta App Review. Real static HTML (no sign-in, no JavaScript routing),
+# 26bn: public legal pages for Meta App Review (26da: + terms, cookies, data protection, contact). Real static HTML (no sign-in, no JavaScript routing),
 # served at clean addresses. The .html files stay reachable too.
 [[redirects]]
   from = "/privacy-policy"
@@ -60,5 +62,53 @@
 [[redirects]]
   from = "/data-deletion/"
   to = "/data-deletion.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/terms-and-conditions"
+  to = "/terms-and-conditions.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/terms-and-conditions/"
+  to = "/terms-and-conditions.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/cookie-policy"
+  to = "/cookie-policy.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/cookie-policy/"
+  to = "/cookie-policy.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/data-protection"
+  to = "/data-protection.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/data-protection/"
+  to = "/data-protection.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/contact-privacy"
+  to = "/contact-privacy.html"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/contact-privacy/"
+  to = "/contact-privacy.html"
   status = 200
   force = true

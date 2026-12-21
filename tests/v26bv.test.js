@@ -15,7 +15,7 @@ const COURTS = [{ id: 'c1', name: 'Court 1', isActive: true }, { id: 'c2', name:
   const T = await import(path.join(root, 'supabase/functions/api/events/structure.js'));
   const X = await import(path.join(root, 'supabase/functions/api/events/matching.js'));
   const V = await import(path.join(root, 'supabase/functions/api/events/validate.js'));
-  assert.ok(/^26(b[v-z]|c[a-z])-1$/.test(E.APP_VERSION), 'version 26bv-1 or later'); ok();
+  assert.ok(/^26(b[v-z]|c[a-z]|d[a-z])-1$/.test(E.APP_VERSION), 'version 26bv-1 or later'); ok();
 
   const A = ['Sara Ali', 'Maria Jose', 'Hana Khan', 'Noor Saleh', 'Lea Dupont', 'Zainab Omar', 'Amal Aziz', 'Rana Sami'].map((nm, i) => acct('a' + i, ...nm.split(' ')));
   A.push(acct('m1', 'Omar', 'Faris', 'MALE'));

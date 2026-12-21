@@ -130,7 +130,23 @@
     return '<div class="section-head"><h2>' + esc(title) + '</h2>' + (right || '') + '</div>';
   };
   /** 26bn: links to the public legal pages (real pages outside the app, open without signing in). */
-  UI.legalLinks = function () { return '<nav class="legal-links" aria-label="Legal"><a href="/privacy-policy">Privacy Policy</a><a href="/data-deletion">Data Deletion</a></nav>'; };
+  UI.legalLinks = function () {      // 26da: every public privacy page
+    return '<nav class="legal-links" aria-label="Legal"><a href="/privacy-policy">Privacy Policy</a><a href="/terms-and-conditions">Terms</a><a href="/cookie-policy">Cookies</a>' +
+      '<a href="/data-protection">Data Protection</a><a href="/data-deletion">Data Deletion</a><a href="/contact-privacy">Contact privacy</a></nav>';
+  };
+  /**
+   * 26da: the privacy notice on Create account. The acknowledgement is required (the server refuses a registration without it and stores
+   * it with the document versions); club news on WhatsApp is optional and never ticked in advance.
+   */
+  UI.registerPrivacyFields = function () {
+    var link = function (href, text) { return '<a href="' + href + '" target="_blank" rel="noopener">' + text + '</a>'; };
+    return '<fieldset class="field full consent-box"><legend>Your privacy</legend>' +
+      '<p class="small muted">We use your details to run tournaments, leagues and events. Other members see your name, picture, level and results, and your phone number so partners can reach you (you can hide it later under Privacy &amp; my data). Organizers see your phone and address. ' +
+      'Read the ' + link('/privacy-policy', 'Privacy Policy') + ' and the ' + link('/terms-and-conditions', 'Terms and Conditions') + '.</p>' +
+      '<label class="consent-row"><input type="checkbox" name="acceptPrivacy" value="true" required> <span>I have read the Privacy Policy and accept the Terms and Conditions. <b class="small">(required)</b></span></label>' +
+      '<label class="consent-row"><input type="checkbox" name="marketingWhatsapp" value="true"> <span>Send me club news and offers on WhatsApp. <span class="muted small">(optional; you can change this any time. Messages about the tournaments you play in are separate.)</span></span></label>' +
+      '</fieldset>';
+  };
   UI.back = function (href, label) { return '<p><a href="' + esc(href) + '">&larr; ' + esc(label || 'Back') + '</a></p>'; };
   /** A player's picture, or their initials when they have none. */
   UI.avatar = function (p, cls) {

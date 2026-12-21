@@ -6,7 +6,7 @@ const E = require('../js/engine.js');
 let n = 0, bad = 0;
 function t(name, fn) { try { fn(); n++; console.log('  ok  ' + name); } catch (e) { bad++; console.error('FAIL  ' + name + '\n      ' + (e.stack || e.message)); } }
 console.log('v26cm');
-t('version is 26cm-1 or later', () => assert.ok(/^26c[m-z]-1$/.test(E.APP_VERSION)));
+t('version is 26cm-1 or later', () => assert.ok(/^26c[m-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 t('phase 5a styles live in the Default/Dark component layer only', () => {
   const css = rd('css/baseline.css'), part = css.slice(css.indexOf('26cm Phase 5a'));
   assert.ok(part.length > 100);

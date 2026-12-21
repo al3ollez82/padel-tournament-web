@@ -154,7 +154,7 @@
       S.whatsappPref().then(function (r) {
         pref.loading = false; pref.loaded = true;
         if (r && r.ok) { pref.on = r.whatsappEnabled !== false; pref.error = ''; } else pref.error = (r && r.error) || 'Could not load.';
-        if (UI.route && UI.route.parts[0] === 'profile') UI.render(true);
+        if (UI.route && ['profile', 'privacy'].indexOf(UI.route.parts[0]) >= 0) UI.render(true);
       });
     }
     if (!pref.loaded) return head + '<p class="muted small">Loading…</p></section>';

@@ -11,7 +11,7 @@ const ok = () => { n++; };
 
 (async () => {
   const G = await import(path.join(root, 'supabase/functions/api/events/groups.js'));
-  assert.ok(/^26c[a-z]-1$/.test(E.APP_VERSION), 'version 26ca-1 or later'); ok();
+  assert.ok(/^26c[a-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION), 'version 26ca-1 or later'); ok();
 
   // ---- points: win 3, tie 1, loss 0, for the group; every pair's games add up under its group
   assert.deepStrictEqual(G.POINTS, { WIN: 3, TIE: 1, LOSS: 0 });

@@ -10,7 +10,7 @@ const P = require('../js/stats.js');
 function test(name, fn) { try { fn(); console.log('  ok  ' + name); } catch (e) { console.error('FAIL  ' + name + '\n      ' + (e.stack || e.message)); process.exitCode = 1; } }
 console.log('v26bb');
 
-test('version is 26bb-1 or later', () => assert.ok(/^26b[b-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
+test('version is 26bb-1 or later', () => assert.ok(/^26b[b-z]-1$|^26c[a-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
 test('a closed tournament gets its full Statistics / Facts, champion included', () => {
   const s = E.buildDemoState(), t = E.tournamentById(s, 't_past');

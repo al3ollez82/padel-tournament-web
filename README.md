@@ -1077,6 +1077,20 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26da — Data protection, privacy and security
+
+Full write-up: `docs/DATA_PROTECTION_AUDIT.md` (what was found), `docs/DATA_PROTECTION_IMPLEMENTATION_PLAN.md` (P0/P1/P2), `docs/DATA_PROTECTION_FINAL_REPORT.md` (what changed, tests, open legal decisions, deployment).
+
+- **Security (migration 60)**: players can no longer change their own name, phone, address, gender or level straight through the database (only email, theme and picture, as the app always did); blocked, pending and refused accounts no longer act as themselves in the database rules; internal database functions are no longer callable without signing in; the list of profile pictures can no longer be read anonymously (single pictures still load); a few lookup tables lost write access they never needed.
+- **Legal pages**: `/privacy-policy` (v2.0), `/terms-and-conditions`, `/cookie-policy`, `/data-protection`, `/data-deletion` (v2.0), `/contact-privacy`: static pages, no sign-in, linked from sign-in, registration and Settings. Items only the owner or a lawyer can decide are marked **[To confirm: …]** on the pages: replace them before publishing.
+- **Registration**: a required "I have read the Privacy Policy and accept the Terms" box, and a separate, optional, unticked "club news on WhatsApp" box. The choice and the document versions are recorded.
+- **Privacy & my data** (`#/privacy`, everyone): see your data, download it (JSON), ask for a correction, hide your phone number from other players, club news on/off, match messages on/off, privacy requests (access, copy, deletion, objection…), consent history, re-confirm updated policies.
+- **Data protection** (`#/coach/privacy`, admins only): requests with status, answer and target date; one person's consents and requests, export, and account anonymisation (name, contacts, picture, login and message content removed, match results kept as "Former player"; refused while the person is in a running tournament, open league or live listing); consent overview; policy versions; retention settings (no period is pre-filled; nothing runs until an admin sets a period, switches it on and types RUN); security incident register; audit log.
+- **WhatsApp**: a new "club news" message kind that only goes to players who opted in; match messages unchanged.
+- Google Fonts are now served from the site (`css/fonts.css`, `fonts/google/`), so visitors' addresses are not sent to Google. Netlify sends HSTS and Permissions-Policy headers.
+
+Database: `supabase/60_data_protection.sql` (new tables `privacy_*`, `data_retention_policies`, `security_incidents`; grants and policies tightened; no data removed). Deploy: run it in Supabase, `supabase functions deploy api`, upload the site.
+
 ## Update 26cz — Events: set-by-set result entry and time-slot buttons
 
 Live Results: a set-score match is entered as pair | set boxes | pair. Set 1 and Set 2 have a box for each pair; the match tie-break row appears by itself when the sets are one each. Each round can have a "Race to (games)" in Group Standings, "How the groups score" (for example Round 1 = 5, Round 2 = 4): a set must end at that number (5-4 at most for a race to 5) and a match tie-break goes to 10 by 2. Live Results shows one button per time slot; the slot picked shows its matches (the first slot with unconfirmed matches opens first). Deploy: `supabase functions deploy api`, upload the site. No SQL.

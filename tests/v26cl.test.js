@@ -6,7 +6,7 @@ const E = require('../js/engine.js');
 let n = 0, bad = 0;
 function t(name, fn) { try { fn(); n++; console.log('  ok  ' + name); } catch (e) { bad++; console.error('FAIL  ' + name + '\n      ' + (e.stack || e.message)); } }
 console.log('v26cl');
-t('version is 26cl-1 or later', () => assert.ok(/^26c[l-z]-1$/.test(E.APP_VERSION)));
+t('version is 26cl-1 or later', () => assert.ok(/^26c[l-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 t('the sidebar is built only from the tab and side-panel entries (no new addresses)', () => {
   const m = rd('js/menu.js'), side = m.slice(m.indexOf('function sideGroups'), m.indexOf('UI.sideNav = function'));
   assert.ok(/tabItems\(org\)\.forEach\(add\); it\.main\.forEach\(add\); it\.more\.forEach\(add\);/.test(side));

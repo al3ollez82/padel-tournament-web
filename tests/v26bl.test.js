@@ -56,7 +56,7 @@ const server = (role, p, extra) => (a, args) => {
   return { ok: true };
 };
 
-test('version is 26bl-1 or later', () => assert.ok(/^26b[l-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
+test('version is 26bl-1 or later', () => assert.ok(/^26b[l-z]-1$|^26c[a-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
 test('studio: a draft shows the approval box; submit sends the fingerprint it shows and the note', () => {
   const { UI, calls } = loadUi(world(), 'org', 'supabase', server('organizer'));

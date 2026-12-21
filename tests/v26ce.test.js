@@ -26,7 +26,7 @@ function load(who, mode) {
   return { UI, S, calls };
 }
 
-t('version is 26ce-1 or later', () => assert.ok(/^26c[e-z]-1$/.test(E.APP_VERSION)));
+t('version is 26ce-1 or later', () => assert.ok(/^26c[e-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
 t('filters from the address: unknown values dropped, Lost & Found sub-filter only in its section', () => {
   const { UI } = load('resident', 'supabase');
@@ -97,7 +97,7 @@ t('wiring: script tag, offline shell, store, menu, Home tile, organizer route, C
   assert.match(store, /store\.market = function \(action, args\)/);
   assert.match(menu, /\['#\/market', 'Marketplace', 'bag'/);
   assert.match(player, /UI\.marketHomeTile/);
-  assert.match(app, /'myevents', 'market'\]\.indexOf\(name\)/);
+  assert.match(app, /'myevents', 'market'(, 'privacy')?\]\.indexOf\(name\)/);
   const css = read('css/themes.css');
   ['--mk-sale', '--mk-free', '--mk-wanted', '--mk-lost', '--mk-found'].forEach((v) => assert.ok(css.indexOf(v + ':') >= 0, v));
   assert.ok(!/tabItems[\s\S]{0,1500}#\/market/.test(menu.slice(menu.indexOf('function tabItems'), menu.indexOf('function tabLink'))), 'not in the bottom bar');

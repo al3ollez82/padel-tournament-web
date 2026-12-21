@@ -77,7 +77,8 @@
       '<label class="field"><span>Confirm password</span><input class="input" name="confirmPassword" type="password" autocomplete="new-password" required></label>' +
       UI.imagePicker('photoUrl', '', 'Profile picture (optional)', 'JPG or PNG. You can add or change it later from your profile.', 'round') +
       '<p class="small full" style="color:#2ecc71">All fields are required except the profile picture.</p>' +
-      '<button class="btn block full" type="submit">Create account</button></div></form></div>';
+      UI.registerPrivacyFields() +
+      '<button class="btn block full" type="submit">Create account</button></div></form>' + UI.legalLinks() + '</div>';
   };
   F.register = function (form, d) {
     return S.register(d).then(function (r) {
@@ -1059,6 +1060,7 @@
       '<form class="card stack-s" data-form="changePassword"><h3>Change password</h3><label class="field"><span>Current password</span><input class="input" name="oldPassword" type="password" autocomplete="current-password" required></label>' +
       '<label class="field"><span>New password</span><input class="input" name="newPassword" type="password" autocomplete="new-password" minlength="6" required></label><button class="btn" type="submit">Change password</button></form>' +
       myPartnerCards(s, id) + (UI.whatsappPrefCard ? UI.whatsappPrefCard() : '') +
+      '<section class="card stack-s"><h3>Privacy &amp; my data</h3><p class="muted small">See and download what the app keeps about you, choose who sees your phone number and which messages you get, or ask for a correction or for your account to be deleted.</p><div class="row wrap"><a class="btn ghost" href="#/privacy">Privacy &amp; my data</a></div></section>' +
       '<form class="card" data-form="profilePhoto">' + UI.imagePicker('photoUrl', me.photoUrl || '', 'Profile picture', 'JPG or PNG. Shown in your profile and in player lists.', 'round') + '<button class="btn" type="submit">Save picture</button></form>' +
       UI.sectionHead('Achievements') + achievementTiles(E.achievementsFor(s, id)) +
       UI.sectionHead('Career statistics') + tiles(E.careerStatsFor(s, id)) +

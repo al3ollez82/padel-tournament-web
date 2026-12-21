@@ -263,6 +263,7 @@
   store.register = function (f) {
     var local = E.validateRegistration(store.mode === 'demo' ? store.state : null, f);
     if (local) return Promise.resolve({ ok: false, error: local });
+    if (!(f.acceptPrivacy === true || f.acceptPrivacy === 'true' || f.acceptPrivacy === 'on')) return Promise.resolve({ ok: false, error: 'Please confirm that you have read the Privacy Policy and accept the Terms and Conditions.' });      // 26da (the server checks it too)
     if (store.mode === 'demo') {
       var id = E.newId('u');
       store.state.players.push({
@@ -439,6 +440,19 @@
     if (!store.session) return Promise.resolve({ ok: false, error: 'Please sign in again.' });
     if (store.mode !== 'supabase') return Promise.resolve({ ok: false, error: 'The marketplace needs the Supabase server. It is not available in demo or Google Sheet mode.', unavailable: true });
     var body = { action: String(action || ''), token: store.session.token };
+    Object.keys(args || {}).forEach(function (k) { if (k !== 'action' && k !== 'token') body[k] = args[k]; });
+    return api(body);
+  };
+  /**
+   * v26da: Data protection. privacy/... routes in supabase/functions/api/privacy/service.js: the Privacy Center for every
+   * signed-in person, privacy/admin/... for admins only (checked on the server). Needs the Supabase server.
+   *   store.privacy(action, args)   action without the "privacy/" prefix, e.g. 'overview', 'admin/requests'
+   */
+  store.privacyAvailable = function () { return store.mode === 'supabase'; };
+  store.privacy = function (action, args) {
+    if (!store.session) return Promise.resolve({ ok: false, error: 'Please sign in again.' });
+    if (store.mode !== 'supabase') return Promise.resolve({ ok: false, error: 'Privacy requests need the Supabase server. They are not available in demo or Google Sheet mode.', unavailable: true });
+    var body = { action: 'privacy/' + String(action || ''), token: store.session.token };
     Object.keys(args || {}).forEach(function (k) { if (k !== 'action' && k !== 'token') body[k] = args[k]; });
     return api(body);
   };

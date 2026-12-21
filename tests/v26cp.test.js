@@ -6,7 +6,7 @@ const E = require('../js/engine.js');
 let n = 0, bad = 0;
 function t(name, fn) { try { fn(); n++; console.log('  ok  ' + name); } catch (e) { bad++; console.error('FAIL  ' + name + '\n      ' + (e.stack || e.message)); } }
 console.log('v26cp');
-t('version is 26cp-1 or later', () => assert.ok(/^26c[p-z]-1$/.test(E.APP_VERSION)));
+t('version is 26cp-1 or later', () => assert.ok(/^26c[p-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 t('phase 5d styles are scoped to Default and Dark', () => {
   const css = rd('css/baseline.css'), part = css.slice(css.indexOf('*/', css.indexOf('26cp Phase 5d')) + 2).replace(/\/\*[\s\S]*?\*\//g, '');
   assert.ok(part.length > 100);

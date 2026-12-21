@@ -9,7 +9,7 @@ function test(name, fn) { try { fn(); passed++; console.log('  ok  ' + name); } 
 const privacy = rd('privacy-policy.html'), deletion = rd('data-deletion.html');
 const text = (h) => h.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 
-test('version is 26bn-1 or later', () => assert.ok(/^26b[n-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
+test('version is 26bn-1 or later', () => assert.ok(/^26b[n-z]-1$|^26c[a-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
 test('both pages are complete static HTML with a title, description and canonical address', () => {
   [[privacy, 'Privacy Policy', '/privacy-policy'], [deletion, 'Data Deletion Instructions', '/data-deletion']].forEach(([h, t, p]) => {
@@ -29,10 +29,11 @@ test('both pages are complete static HTML with a title, description and canonica
 
 test('privacy policy has every section of the given text', () => {
   const t = text(privacy);
-  ['Last updated: 7 December 2026', 'Introduction', 'JVT Padel is a community sports management platform that provides tournament management, league management, player rankings, scheduling, statistics, social features, and optional social media integrations.',
+  // 26da: v2.0 of the policy; "Hosting and analytics providers" went (the app has no analytics) and the date line changed
+  ['Last updated', 'Introduction', 'JVT Padel is a community sports app for padel players',
     'Information We Collect', 'Account Information', 'Tournament & League Data', 'Instagram Integration Data', 'Publishing permissions granted by the user', 'We do not collect passwords for Instagram accounts.',
     'How We Use Information', 'Publishing content to connected Instagram Business Accounts', 'Instagram Permissions', 'Publishing actions are always initiated by the account owner.',
-    'Data Protection', 'Third Party Services', 'Supabase', 'Instagram Graph API', 'Meta Platforms', 'Hosting and analytics providers', 'Data Retention', 'User Rights', 'Disconnect Instagram accounts',
+    'Data Protection', 'Third Party Services', 'Supabase', 'Instagram Graph API', 'Meta Platforms', 'Data Retention', 'User Rights', 'Disconnect Instagram accounts',
     'Contact Information', 'support@jvtpadel.com', 'https://jvtpadel.com'].forEach((x) => assert.ok(t.includes(x), x));
 });
 
@@ -53,7 +54,7 @@ test('Netlify serves the clean addresses, with and without a trailing slash', ()
 
 test('the service worker leaves the legal pages to the network (offline app copy is never replaced)', () => {
   const sw = rd('service-worker.js');
-  const m = sw.match(/if \((\/\^\\\/\(privacy-policy\|data-deletion\)[^)]*\)[^/]*\/)\.test\(url\.pathname\)\) return;/);
+  const m = sw.match(/if \((\/\^\\\/\(privacy-policy\|data-deletion[^)]*\)\S*?\$\/)\.test\(url\.pathname\)\) return;/);      // 26da: more legal pages in the same group
   assert.ok(m, 'bypass line');
   const re = eval(m[1]);
   ['/privacy-policy', '/privacy-policy/', '/privacy-policy.html', '/data-deletion', '/data-deletion/', '/data-deletion.html'].forEach((p) => assert.ok(re.test(p), p));

@@ -29,7 +29,7 @@ function load(answers, opts) {
 const STATS = { total: 9, pending: 2, published: 5, sale: 2, free: 1, wanted: 1, lost: 1, found: 0, resolved: 1, reported: 1 };
 const ROW = { id: 'ml_abc', title: '<b>Racket</b>', kind: 'SALE', playerName: 'Sam', categoryName: 'Rackets', submittedAt: '2026-12-14T08:00:00Z', status: 'PENDING', statusLabel: 'Pending approval', priority: 'URGENT', openReports: 2, editWaiting: false, version: 1 };
 
-t('version is 26ch-1 or later', () => assert.ok(/^26c[h-z]-1$/.test(E.APP_VERSION)));
+t('version is 26ch-1 or later', () => assert.ok(/^26c[h-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
 t('management page: the 10 numbers, the filters, the table, escaped titles; the filter goes to the server', () => {
   const x = load({ 'market/meta': { ok: true }, 'market/admin/dashboard': { ok: true, stats: STATS, total: 1, rows: [ROW] } });

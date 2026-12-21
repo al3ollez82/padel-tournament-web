@@ -2,7 +2,9 @@
 // Data is prepared by events.js (names, formatted dates); nothing here knows about the database or the provider.
 // ctx: { brand, appUrl, name }  (name = the recipient's first name)
 
-export const EVENTS = ['registration', 'partner_invitation', 'partner_accepted', 'draw_released', 'match_reminder', 'attendance', 'results', 'winner', 'event_update', 'market_update'];
+export const EVENTS = ['registration', 'partner_invitation', 'partner_accepted', 'draw_released', 'match_reminder', 'attendance', 'results', 'winner', 'event_update', 'market_update', 'promotion'];
+// 26da: marketing messages. Sent only to players who opted in (privacy_preferences.marketing_whatsapp); every other event is operational.
+export const MARKETING_EVENTS = ['promotion'];
 export const EVENT_LABEL = {
   registration: 'Registration confirmation',
   partner_invitation: 'Partner invitation',
@@ -14,6 +16,7 @@ export const EVENT_LABEL = {
   winner: 'Winner',
   event_update: 'Events: published, changes and announcements',
   market_update: 'Marketplace: listing approved, rejected, changes requested, expiring',
+  promotion: 'Club news and offers (marketing: only players who opted in)',
   test: 'Test message',
 };
 
@@ -78,6 +81,9 @@ const T = {
     if (d.kind === 'changes') return `${hi(ctx)}, an organizer asked for changes to your marketplace listing ${t}:${why ? '\n' + why : ''}\nEdit it in My Marketplace and submit it again.` + foot(ctx);
     if (d.kind === 'expiring') return `⏰ ${hi(ctx)}, your marketplace listing ${t} expires${d.dateLabel ? ' on ' + clean(d.dateLabel) : ' soon'}. Renew it in My Marketplace if it is still current.` + foot(ctx);
     return `✅ ${hi(ctx)}, your listing ${t} is approved and now published in the Padel Community Marketplace.` + foot(ctx);
+  },
+  promotion(d, ctx) {
+    return `${hi(ctx)}, ` + [d.eventName ? '*' + clean(d.eventName) + '*' : '', clean(d.body)].filter(Boolean).join('\n') + foot(ctx) + '\n\nYou get club news because you chose it. Switch it off any time in Privacy & Data Protection.';
   },
   test(d, ctx) { return clean(d.body) ? String(d.body).slice(0, 4000) : `✅ Test message from ${clean(ctx.brand) || 'JVT Padel Community'}. WhatsApp notifications are working.`; },
 };

@@ -9,7 +9,7 @@
 //
 // Tables (supabase/42_whatsapp_notifications.sql): notification_queue (queue + history), notification_audit (append-only),
 // notification_prefs (per player on/off), notification_settings (admin switches).
-import { render, EVENTS, EVENT_LABEL } from './templates.js';
+import { render, EVENTS, EVENT_LABEL, MARKETING_EVENTS } from './templates.js';
 
 export const STATUSES = ['QUEUED', 'SENDING', 'RETRY', 'SENT', 'FAILED', 'SKIPPED'];
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -77,6 +77,16 @@ export function makeNotificationService({
     }
     return out;
   }
+  /** 26da: players who opted in to marketing messages (privacy_preferences; no row or no table = not opted in). */
+  async function marketingOptIns(ids) {
+    const out = new Set();
+    try {
+      for (const part of chunks([...new Set(ids.filter(Boolean))], 200)) {
+        must(await db.from('privacy_preferences').select('player_id,marketing_whatsapp').in('player_id', part)).forEach((r) => { if (r.marketing_whatsapp === true) out.add(r.player_id); });
+      }
+    } catch (e) { /* 60_data_protection.sql not run yet: nobody has opted in */ }
+    return out;
+  }
   async function getPref(playerId) {
     const row = must(await db.from('notification_prefs').select('player_id,whatsapp_enabled').eq('player_id', playerId).maybeSingle());
     return { whatsappEnabled: !row || row.whatsapp_enabled !== false };
@@ -107,6 +117,7 @@ export function makeNotificationService({
       sendWinnerNotification: add('winner'),
       sendEventUpdate: add('event_update'),      // v26bz: Events module
       sendMarketUpdate: add('market_update'),    // 26cd: Padel Community Marketplace
+      sendPromotion: add('promotion'),           // 26da: marketing, opt-in only (checked in enqueue)
       get size() { return items.length; },
       flush: () => enqueue(items.splice(0), opts),
     };
@@ -126,6 +137,7 @@ export function makeNotificationService({
     const keys = live.map((it) => it.key).filter(Boolean);
     for (const part of chunks([...new Set(keys)], 200)) must(await db.from('notification_queue').select('dedupe_key').in('dedupe_key', part)).forEach((r) => seen.add(r.dedupe_key));
     const off = await optedOut(live.map((it) => it.recipient.id));
+    const optIn = live.some((it) => MARKETING_EVENTS.includes(it.event)) ? await marketingOptIns(live.filter((it) => MARKETING_EVENTS.includes(it.event)).map((it) => it.recipient.id)) : new Set();
     const t = iso(now());
     const rows = [];
     for (const it of live) {
@@ -135,6 +147,7 @@ export function makeNotificationService({
       let why = '';
       if (p.is_test_player === true) why = 'Test player: never messaged.';
       else if (p.id && off.has(p.id)) why = 'The player turned WhatsApp notifications off.';
+      else if (MARKETING_EVENTS.includes(it.event) && !(p.id && optIn.has(p.id))) why = 'Marketing: the player has not opted in to club news.';
       else if (!to) why = 'No valid phone number.';
       const body = render(it.event, it.data, { brand, appUrl, name: p.firstName || '' });
       rows.push({

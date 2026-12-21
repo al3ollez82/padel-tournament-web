@@ -5,7 +5,7 @@ const rd = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 let passed = 0;
 function t(name, fn) { try { fn(); passed++; console.log('  ok  ' + name); } catch (e) { console.error('FAIL  ' + name + '\n      ' + (e.stack || e.message)); process.exitCode = 1; } }
 
-t('version is 26ck-1 or later', () => assert.ok(/^26c[k-z]-1$/.test(E.APP_VERSION)));
+t('version is 26ck-1 or later', () => assert.ok(/^26c[k-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 t('dark is a theme key right after default; every key has a label and a CSS block', () => {
   assert.strictEqual(E.THEME_KEYS[0], 'default'); assert.strictEqual(E.THEME_KEYS[1], 'dark');
   const css = rd('css/themes.css');

@@ -27,7 +27,7 @@ function load(answers) {
 }
 const META = { ok: true, enabled: true, can: { post: true }, guidelinesAccepted: true, guidelines: 'Intro\n- Rule one\n- Rule two', categories: [{ id: 'rackets', name: 'Rackets', active: true }], locations: [], conditions: [{ key: 'NEW', label: 'Brand new' }], registeredPhoneUsable: true, assistedReturn: true, limits: { maxImages: 4 }, counts: {} };
 
-t('version is 26cf-1 or later', () => assert.ok(/^26c[f-z]-1$/.test(E.APP_VERSION)));
+t('version is 26cf-1 or later', () => assert.ok(/^26c[f-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
 t('each kind shows its own fields', () => {
   const { UI } = load();

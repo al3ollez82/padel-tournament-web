@@ -28,7 +28,7 @@ function load(answers, confirmAnswer) {
 const META = { ok: true, enabled: true, can: { post: true }, assistedReturn: true, counts: {} };
 const item = (o) => Object.assign({ id: 'x', kind: 'LOST', title: 'Bag', status: 'PUBLISHED', available: true, images: [], priority: 'NORMAL', lf: { date: '2026-12-12', place: 'Court 2', extra: '', assisted: false } }, o);
 
-t('version is 26cg-1 or later', () => assert.ok(/^26c[g-z]-1$/.test(E.APP_VERSION)));
+t('version is 26cg-1 or later', () => assert.ok(/^26c[g-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
 t('the Lost & Found page asks for recent lost, recent found and resolved, and offers both posts', () => {
   const x = load({ 'market/meta': META, 'market/list': (a) => ({ ok: true, total: 1, counts: {}, items: [item({ id: 'i_' + (a.kind || ''), kind: a.kind === 'FOUND' ? 'FOUND' : 'LOST' })] }) });

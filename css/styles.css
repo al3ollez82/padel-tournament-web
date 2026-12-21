@@ -1781,3 +1781,10 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .ev-race-grid { display: flex; flex-direction: column; gap: 8px; }
 .ev-race-row { display: grid; grid-template-columns: minmax(7em, 1fr) 1fr 1fr; gap: 10px; align-items: end; }
 @media (max-width: 480px) { .ev-set-grid { grid-template-columns: 1fr; text-align: center; } .ev-set-grid .ev-set-pair:last-child { text-align: center; } .ev-race-row { grid-template-columns: 1fr 1fr; } .ev-race-row > b { grid-column: 1 / -1; } }
+
+/* v26da: privacy notice and consent boxes (registration form, Privacy & my data) */
+.consent-box { border: 1px solid var(--line, rgba(127,127,127,.3)); border-radius: 12px; padding: 12px 14px; margin: 4px 0; display: grid; gap: 10px; min-width: 0; }
+.consent-box legend { font-weight: 600; padding: 0 6px; }
+.consent-box p { margin: 0; }
+.consent-row { display: flex; align-items: flex-start; gap: 10px; font-size: .95em; line-height: 1.4; cursor: pointer; }
+.consent-row input[type=checkbox] { width: 22px; height: 22px; min-width: 22px; margin: 1px 0 0; accent-color: var(--gold, currentColor); }

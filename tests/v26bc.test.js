@@ -29,7 +29,7 @@ function twoSeasons() {
   return { s, old, s2, pid };
 }
 
-test('version is 26bc-1 or later', () => assert.ok(/^26b[c-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
+test('version is 26bc-1 or later', () => assert.ok(/^26b[c-z]-1$|^26c[a-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
 test('isPlayerLeague: the LADIES preset and any ladies league count, a mixed league does not', () => {
   assert.strictEqual(E.isPlayerLeague({ code: 'LADIES', gender: 'FEMALE' }), true);

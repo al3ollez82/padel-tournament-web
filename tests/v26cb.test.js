@@ -13,7 +13,7 @@ const ok = () => { n++; };
   const G = await import(path.join(root, 'supabase/functions/api/events/groups.js'));
   const I = await import(path.join(root, 'supabase/functions/api/events/importer.js'));
   const V = await import(path.join(root, 'supabase/functions/api/events/validate.js'));
-  assert.ok(/^26c[b-z]-1$/.test(E.APP_VERSION), 'version 26cb-1 or later'); ok();
+  assert.ok(/^26c[b-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION), 'version 26cb-1 or later'); ok();
 
   // ---- a round is finished when every match of it that is not cancelled is confirmed; the final is never hidden
   const m = (round, status, stage) => ({ round_id: round, status, stage: stage || 'GROUP' });

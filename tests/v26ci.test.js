@@ -9,7 +9,7 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 let n = 0;
 const t = (name, fn) => { try { fn(); n++; } catch (e) { console.error('FAIL  ' + name + '\n', e); process.exitCode = 1; } };
 
-t('version is 26ci-1 or later', () => assert.ok(/^26c[i-z]-1$/.test(E.APP_VERSION)));
+t('version is 26ci-1 or later', () => assert.ok(/^26c[i-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 t('top-bar tabs carry their name as a tooltip', () => assert.ok(/class="' \+ cls \+ '" href="' \+ it\[0\] \+ '" title="' \+ esc\(it\[1\]\) \+ '"/.test(read('js/menu.js'))));
 t('tablets: tabs show icons only, the open tab keeps its name, names stay for screen readers', () => {
   const css = read('css/styles.css');
