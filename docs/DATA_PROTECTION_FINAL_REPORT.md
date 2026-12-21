@@ -129,7 +129,9 @@ Backward compatible; no table dropped, no row deleted, no column removed.
 
 ## 8. Remaining legal and business decisions
 
-Marked on the pages as `[To confirm: …]`:
+Answered by Ali on 21 December 2026 and now in the pages: controller JVT PADEL COMMUNITY, Jumeirah Village Triangle (JVT), Dubai; privacy e-mail jvtpadelcommunity@gmail.com; remaining personal data removed within 30 days after an account is deleted; minimum age 14; Supabase region South Asia (Mumbai, India). Items 1, 2 and 4 (region part) below are therefore closed, item 5 is closed for deleted accounts only, and item 6 is narrowed to guardian consent for ages 14 to 17. The app does not yet ask for an age at registration.
+
+Originally marked on the pages as `[To confirm: …]`:
 
 1. Legal name and address of the controller (the club, a company or a person) and who offers the app (Terms).
 2. Name / contact of the person responsible for data protection, and a postal address, if appointed.
