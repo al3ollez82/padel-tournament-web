@@ -35,22 +35,25 @@
   function tile(label, value) { return '<div class="stat"><b>' + esc(value) + '</b><span>' + esc(label) + '</span></div>'; }
 
   function viewHtml(p) {
-    var wa = p.whatsappUrl
+    var hid = p.hidden || {}, priv = '<span class="muted">Private</span>';      // 26dc: what this player has not switched on for other players
+    var wa = hid.whatsapp ? '<button class="btn wa block" disabled>WhatsApp contact is switched off by this player</button>' : p.whatsappUrl
       ? '<a class="btn wa block" id="wa-btn" href="' + esc(p.whatsappUrl) + '" target="_blank" rel="noopener noreferrer">Contact on WhatsApp</a>'
       : '<button class="btn wa block" disabled>No valid phone number for WhatsApp</button>';
     var st = p.stats, ach = p.achievements || { titles: 0, plateTitles: 0, bestRoundLabel: '' };
     return '<div class="row">' + UI.avatar({ id: p.id, photoUrl: p.photoUrl, firstName: p.firstName, lastName: p.lastName }, 'big') + '<div><h2>' + (p.role ? UI.markForRole(p.role) : UI.orgMark(p.id)) + esc(p.name) + UI.nameBadges(p.id) + '</h2>' +
       (p.username ? '<p class="muted small">@' + esc(p.username) + (p.role && p.role !== 'player' ? ' · ' + esc(p.role) : '') + '</p>' : '') + '</div></div>' +
-      '<div class="mt">' + UI.kv('Phone', p.phone ? UI.phoneWa(p.phone, p.name) : 'Not provided') + UI.kv('Ranking', p.ranking ? '#' + esc(p.ranking) : 'Not ranked') + UI.kv('Residency', p.isJvtResident ? 'JVT Resident' : 'Non-JVT Resident') + UI.kv('Gender', esc(p.genderLabel || 'Not set')) + UI.kv('Level', esc(p.levelLabel)) +
+      '<div class="mt">' + UI.kv('Phone', hid.phone ? priv : !p.phone ? 'Not provided' : hid.whatsapp ? esc(p.phone) : UI.phoneWa(p.phone, p.name)) +
+      (p.email !== undefined ? UI.kv('Email', hid.email ? priv : esc(p.email || 'Not provided')) : '') + UI.kv('Ranking', p.ranking ? '#' + esc(p.ranking) : 'Not ranked') + UI.kv('Residency', p.isJvtResident ? 'JVT Resident' : 'Non-JVT Resident') + UI.kv('Gender', esc(p.genderLabel || 'Not set')) + UI.kv('Level', esc(p.levelLabel)) +
       UI.kv('Preferred side', esc(p.preferredSideLabel || 'Not set')) + (p.address !== undefined ? UI.kv('Address', esc(p.address || 'Not provided')) : '') + '</div>' +
       '<div class="stack-s mt">' + wa + '</div>' +
+      (hid.stats ? '<h3 class="mt">Statistics</h3><p class="muted small">This player keeps their statistics, achievements and tournaments private.</p>' :
       '<h3 class="mt">Career statistics</h3>' + UI.statTiles(st) +
       '<h3 class="mt">Achievements</h3><div class="stats ach">' + [tile('Times champion', ach.titles), tile('Plate champion', ach.plateTitles), tile('Gold medals', UI.badgeOf(p.id).gold), tile('Silver medals', UI.badgeOf(p.id).silver), tile('Bronze medals', UI.badgeOf(p.id).bronze), tile('Reigning champion', UI.badgeOf(p.id).crown ? '\uD83D\uDC51 Crown' : 'No'), tile('Best round', ach.bestRoundLabel || 'Not yet')].join('') + '</div>' +
       '<h3 class="mt">Tournaments participated</h3>' + (p.tournaments.length
         ? '<div class="card flat">' + p.tournaments.map(function (t) {
             return '<div class="pick" style="cursor:default"><span class="grow"><b>' + esc(t.name) + '</b><br><span class="muted small">' + esc(t.typeLabel) + ' · ' + esc(t.levelLabel) + ' · ' + esc(E.shortDay(t.date)) + '</span></span>' + UI.pill(t.status) + '</div>';
           }).join('') + '</div>'
-        : '<p class="muted small">No tournaments yet.</p>') +
+        : '<p class="muted small">No tournaments yet.</p>')) +
       (p.canManage ? '<div class="row wrap mt"><button class="btn" data-act="user-edit">Edit user</button>' + (p.canDelete ? '<button class="btn danger" data-act="user-delete">Delete user</button>' : '') + '</div>' : '');
   }
   function editHtml(p) {
@@ -103,7 +106,7 @@
     S.profile(el.dataset.id).then(function (r) {
       var url = r && r.ok && r.profile && r.profile.whatsappUrl;
       if (url) { if (w) w.location.href = url; else window.location.href = url; }
-      else { if (w) w.close(); UI.toast('This player has no valid phone number for WhatsApp.', true); }
+      else { if (w) w.close(); UI.toast(r && r.ok && r.profile && r.profile.hidden && r.profile.hidden.whatsapp ? 'This player has not switched on WhatsApp contact.' : 'This player has no valid phone number for WhatsApp.', true); }
     }, function () { if (w) w.close(); UI.toast('Could not open WhatsApp. Check your connection.', true); });
   };
 
@@ -119,12 +122,12 @@
     var list = s.players.slice().sort(      // v26be: admins are listed like any player
       function (a, b) { return E.fullName(a).localeCompare(E.fullName(b)); });
     return '<div class="stack"><div class="row between wrap"><h1>Players</h1><span class="muted">' + list.length + ' players</span></div>' +
-      '<p class="muted small">Tap a player to open the player card, or the green icon to chat on WhatsApp.</p>' +
+      '<p class="muted small">Tap a player to open the player card. The green icon shows for players who allow WhatsApp contact.</p>' +
       '<label class="field"><span class="sr">Search players</span><input class="input" type="search" placeholder="Search by name" data-input="filter-players" autocomplete="off"></label>' + UI.playerFilterBar() +
       '<div class="card flat" id="player-list">' + (list.length ? list.map(function (p) {
         return '<div class="pick pl-row" style="cursor:default" data-search="' + esc(E.fullName(p).toLowerCase()) + '"' + UI.playerAttrs(p) + '>' + UI.avatar(p, 'sm') +
           '<span class="pl-main"><b>' + UI.profileLink(p) + '</b> ' + UI.residencyTag(p) + ' ' + (p.ranking ? UI.pill('#' + p.ranking, 'gold') : '') + '<br><span class="muted small">' + esc(E.LEVEL_LABEL[p.level] || '') + (p.gender ? ', ' + esc(E.GENDER_LABEL[p.gender] || '') : '') + (p.preferredSide ? ', ' + esc(E.SIDE_LABEL[p.preferredSide] || '') + ' side' : '') + '</span></span>' +
-          '<span class="pl-actions">' + UI.waPlayerButton(p.id, E.fullName(p)) + '<button class="btn ghost small pl-open" data-act="profile" data-id="' + esc(p.id) + '">Player card</button></span></div>';
+          '<span class="pl-actions">' + (p.canWhatsapp === false ? '' : UI.waPlayerButton(p.id, E.fullName(p))) + '<button class="btn ghost small pl-open" data-act="profile" data-id="' + esc(p.id) + '">Player card</button></span></div>';
       }).join('') + '<p class="banner" id="no-match" style="display:none">No player matches that search.</p>' : '<div class="banner">No players have registered yet.</div>') + '</div></div>';
   };
   A['modal-close'] = close;

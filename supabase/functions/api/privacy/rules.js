@@ -86,3 +86,26 @@ export function photoPath(url) {
 export function exportFileName(username, date) {
   return 'jvt-padel-my-data-' + String(username || 'account').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 40) + '-' + String(date || '').slice(0, 10) + '.json';
 }
+
+// ------------------------------------------------------------ 26dc: what other players may see of a person
+/** key in the app -> column of privacy_preferences, and the words of the audit line. */
+export const VISIBILITY = [
+  ['showPhone', 'show_phone', 'Mobile number'],
+  ['showEmail', 'show_email', 'E-mail address'],
+  ['showPhoto', 'show_photo', 'Profile picture'],
+  ['showStats', 'show_stats', 'Statistics'],
+  ['allowWhatsapp', 'allow_whatsapp', 'WhatsApp contact'],
+];
+/**
+ * The five switches of one person as true / false. row = their privacy_preferences row (or nothing), role = players.role.
+ * Not chosen (null) = private for players, visible for organizers and admins. A row read before migration 61 has no show_photo
+ * column: its show_phone was only a default, so only a "hidden" counts. An anonymised account shows nothing.
+ */
+export function visibilityOf(row, role) {
+  const staff = role === 'organizer' || role === 'admin', old = !!row && !('show_photo' in row), out = {};
+  VISIBILITY.forEach(([key, col]) => {
+    const v = row ? row[col] : null;
+    out[key] = row && row.anonymized_at ? false : v === false ? false : v === true && !old ? true : staff;
+  });
+  return out;
+}

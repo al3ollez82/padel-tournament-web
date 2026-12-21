@@ -141,7 +141,7 @@
   UI.registerPrivacyFields = function () {
     var link = function (href, text) { return '<a href="' + href + '" target="_blank" rel="noopener">' + text + '</a>'; };
     return '<fieldset class="field full consent-box"><legend>Your privacy</legend>' +
-      '<p class="small muted">We use your details to run tournaments, leagues and events. Other members see your name, picture, level and results, and your phone number so partners can reach you (you can hide it later under Privacy &amp; my data). Organizers see your phone and address. ' +
+      '<p class="small muted">We use your details to run tournaments, leagues and events. Other players see your name, level and results. Your phone number, email, picture and statistics stay private until you switch them on in your profile. Organizers see your phone and address. ' +
       'Read the ' + link('/privacy-policy', 'Privacy Policy') + ' and the ' + link('/terms-and-conditions', 'Terms and Conditions') + '.</p>' +
       '<label class="consent-row"><input type="checkbox" name="confirmAge" value="true" required> <span>I am 14 or older. <b class="small">(required)</b></span></label>' +      // 26da: Ali's rule, minimum age 14
       '<label class="consent-row"><input type="checkbox" name="acceptPrivacy" value="true" required> <span>I have read the Privacy Policy and accept the Terms and Conditions. <b class="small">(required)</b></span></label>' +

@@ -1077,6 +1077,18 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26dc — Private player profiles
+
+Other players no longer see a player's mobile number, email, profile picture or statistics, and cannot open a WhatsApp chat with them, until that player switches each one on. This replaces the single "Show my phone number" switch of 26da (which was on by default).
+
+- **Profile → What other players can see** (also in Privacy & my data → My choices): five switches: mobile number, email address, profile picture, statistics, WhatsApp contact. Off for players, on for organizers and admins, until the person changes them. Changes are in the privacy audit.
+- **Server side**: the `api` function blanks what is not switched on in every answer to a player (snapshot, player card, partner and match search, matches), and a search by phone number no longer finds someone whose number is private. Organizers and admins still see everything.
+- **Statistics** means the player card (career statistics, achievements, tournaments) and the match statistics of a player. Match results, standings, rankings, medals and the Statistics / Facts tab of a tournament stay visible: they are the competition record.
+- A **marketplace** listing still opens WhatsApp with its owner: the owner chooses that number on each listing.
+- Demo and Google Sheet mode are unchanged.
+
+Database: `supabase/61_player_privacy_defaults.sql` (script 1: all players private; the reset happens on the first run only) and `supabase/62_organizer_privacy_defaults.sql` (script 2: everything on for organizers and admins; never undoes a "switched off"). Both are safe to run twice and delete no data. Deploy in this order: `supabase functions deploy api`, run 61, run 62, upload the site. Migration 60 must be in place first.
+
 ## Update 26db — Live-site polish (first impressions)
 
 From a review of the live site padel-lovers.com. Visual and wording only: no rules, data or permissions changed.

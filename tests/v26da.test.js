@@ -36,6 +36,17 @@ function world(role) {
 
   await test('version is 26da-1 or later', () => assert.ok(/^26d[a-z]-1$/.test(E.APP_VERSION)));
 
+  await test('26dc visibility: private for players, on for organizers, a choice always wins, nothing for a deleted account', () => {
+    const v = (row, role) => Object.values(R.visibilityOf(row, role)).join(), all = (x) => [x, x, x, x, x].join();
+    const none = { show_phone: null, show_email: null, show_photo: null, show_stats: null, allow_whatsapp: null };
+    assert.strictEqual(v(null, 'player'), all(false)); assert.strictEqual(v(none, 'player'), all(false)); assert.strictEqual(v(null, undefined), all(false));
+    ['organizer', 'admin'].forEach((r) => { assert.strictEqual(v(undefined, r), all(true)); assert.strictEqual(v(Object.assign({}, none, { show_photo: false }), r), 'true,true,false,true,true'); });
+    assert.strictEqual(v(Object.assign({}, none, { show_email: true }), 'player'), 'false,true,false,false,false');
+    assert.strictEqual(v({ show_phone: true }, 'player'), all(false), 'before migration 61 "true" was only the default');
+    assert.strictEqual(v({ show_phone: false }, 'organizer'), 'false,true,true,true,true');
+    assert.strictEqual(v(Object.assign({}, none, { show_photo: true, anonymized_at: '2026-12-21' }), 'organizer'), all(false));
+  });
+
   await test('privacy rules: requests, status changes, retention, incidents, picture paths', () => {
     assert.ok(R.checkRequest({ kind: 'nope' }).error);
     assert.deepStrictEqual(R.checkRequest({ kind: 'deletion' }), { kind: 'DELETION', details: '' });
