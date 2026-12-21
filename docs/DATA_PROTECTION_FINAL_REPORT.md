@@ -129,7 +129,7 @@ Backward compatible; no table dropped, no row deleted, no column removed.
 
 ## 8. Remaining legal and business decisions
 
-Answered by Ali on 21 December 2026 and now in the pages: controller JVT PADEL COMMUNITY, Jumeirah Village Triangle (JVT), Dubai; privacy e-mail jvtpadelcommunity@gmail.com; remaining personal data removed within 30 days after an account is deleted; minimum age 14; Supabase region South Asia (Mumbai, India). Items 1, 2 and 4 (region part) below are therefore closed, item 5 is closed for deleted accounts only, and item 6 is narrowed to guardian consent for ages 14 to 17. The app does not yet ask for an age at registration.
+Answered by Ali on 21 December 2026 and now in the pages: controller JVT PADEL COMMUNITY, Jumeirah Village Triangle (JVT), Dubai; privacy e-mail jvtpadelcommunity@gmail.com; remaining personal data removed within 30 days after an account is deleted; minimum age 14; Supabase region South Asia (Mumbai, India). Items 1, 2 and 4 (region part) below are therefore closed, item 5 is closed for deleted accounts only, and item 6 is narrowed to guardian consent for ages 14 to 17. Ali also decided (21 December 2026) that registration asks for a required "I am 14 or older" box (refused by the browser and the server without it; recorded as AGE_CONFIRMED in the privacy audit) and that players aged 14 to 17 need no parent's or guardian's agreement. That is the club's decision; a lawyer should still check it against Federal Decree-Law No. 26 of 2025 on Child Digital Safety, which treats everyone under 18 as a child.
 
 Originally marked on the pages as `[To confirm: …]`:
 

@@ -13,6 +13,7 @@ import { makePrivacy } from './privacy/service.js';
 import { accepted as privacyAccepted } from './privacy/rules.js';
 
 const PAGE = 1000;
+const AGE_MSG = 'You must be 14 or older to create an account.';      // 26da: minimum age 14 (club rule)
 const PRIVACY_ACK_MSG = 'Please confirm that you have read the Privacy Policy and accept the Terms and Conditions.';
 // Columns written back per table (everything the engine knows about). Password data is never part of this.
 const COLS = {
@@ -244,6 +245,7 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
     const err = E.validateRegistration({ players }, f);
     if (err) return fail(err);
     // 26da: the Privacy Policy and Terms must be acknowledged (stored with their versions); club news on WhatsApp is optional
+    if (!privacyAccepted(f.confirmAge)) return fail(AGE_MSG);
     if (!privacyAccepted(f.acceptPrivacy)) return fail(PRIVACY_ACK_MSG);
     const username = String(f.username || '').trim().toLowerCase();
     const photoUrl = f.photoUrl ? await saveImage(f.photoUrl, 'player') : '';
