@@ -1,0 +1,7 @@
+# 26db: the app pages need a sign-in; the public pages are the home page and the legal pages.
+User-agent: *
+Allow: /
+Disallow: /supabase-test.html
+Disallow: /design/
+
+Sitemap: https://padel-lovers.com/sitemap.xml

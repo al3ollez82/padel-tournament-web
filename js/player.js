@@ -24,11 +24,20 @@
   UI.statTiles = tiles;
 
   // ------------------------------------------------------------- sign in
+  /** 26db: what the community offers, for visitors who are not signed in yet (no player data, the same for everyone). */
+  function welcome() {
+    var ic = UI.navIcon || function () { return ''; };
+    var list = [['cup', 'Tournaments & leagues', 'Americano, group stage and season leagues'], ['live', 'Live scores', 'Follow every court as it is played'],
+      ['podium', 'Rankings & stats', 'Your record, titles and win rate'], ['events', 'Events & marketplace', 'Team nights, and kit to buy, sell or give away']];
+    return '<ul class="hero-feats" aria-label="What you get">' + list.map(function (x) {
+      return '<li>' + ic(x[0]) + '<div><b>' + esc(x[1]) + '</b><span>' + esc(x[2]) + '</span></div></li>';
+    }).join('') + '</ul>';
+  }
   V.login = function () {
     var demo = S.mode === 'demo';
     var prefill = UI.route.query.username || '';
     return '<div class="hero">' + UI.courtSvg() + '<div class="inner"><div class="wordmark">' + esc(E.BRAND.toUpperCase()) + '</div>' +
-      '<h1>Tournaments</h1><p class="muted">Enroll, follow your group, watch the scores live.</p></div></div>' +
+      '<h1>Tournaments</h1><p class="muted">Enroll, follow your group, watch the scores live.</p>' + welcome() + '</div></div>' +
       '<div class="auth stack">' +
       '<form class="card stack" data-form="login" autocomplete="on"><h2>Sign in</h2>' + (UI.inviteBanner ? UI.inviteBanner('login') : '') +
       '<label class="field"><span>Username</span><input class="input" name="username" autocomplete="username" autocapitalize="none" required value="' + esc(prefill || (demo ? 'maya' : '')) + '"></label>' +
@@ -68,15 +77,15 @@
       '<label class="field"><span>Last name</span><input class="input" name="lastName" autocomplete="family-name" required></label>' +
       '<label class="field"><span>Gender</span><select class="input" name="gender" required><option value="">Choose…</option>' + UI.options(E.GENDERS.map(function (g) { return [g, E.GENDER_LABEL[g]]; }), '') + '</select></label>' +
       '<label class="field"><span>Skill level</span>' + UI.levelSelect('level', '', { required: true, blank: true }) + '</label>' +
-      '<label class="field"><span>Phone</span><input class="input" name="phone" type="tel" autocomplete="tel" required></label>' +
+      '<label class="field"><span>Phone</span><input class="input" name="phone" type="tel" autocomplete="tel" required placeholder="e.g. +971 50 123 4567"></label>' +
       '<label class="field"><span>Address</span><input class="input" name="address" autocomplete="street-address" required placeholder="Area, city"></label>' +
       '<fieldset class="field full side-pick"><legend>Preferred side</legend>' +
       UI.sideChoices('preferredSide', '') + '</fieldset>' +
-      '<label class="field full"><span>Username</span><input class="input" name="username" autocomplete="username" autocapitalize="none" required minlength="3"><small style="color:#ff4d4d">User name should be without spaces</small></label>' +
-      '<label class="field"><span>Password</span><input class="input" name="password" type="password" autocomplete="new-password" required minlength="6"><small class="hint-pw" style="color:#ff4d4d">Password should be minimum 6 characters</small></label>' +
+      '<label class="field full"><span>Username</span><input class="input" name="username" autocomplete="username" autocapitalize="none" required minlength="3"><small class="muted">At least 3 characters, no spaces</small></label>' +
+      '<label class="field"><span>Password</span><input class="input" name="password" type="password" autocomplete="new-password" required minlength="6"><small class="hint-pw muted">At least 6 characters</small></label>' +
       '<label class="field"><span>Confirm password</span><input class="input" name="confirmPassword" type="password" autocomplete="new-password" required></label>' +
       UI.imagePicker('photoUrl', '', 'Profile picture (optional)', 'JPG or PNG. You can add or change it later from your profile.', 'round') +
-      '<p class="small full" style="color:#2ecc71">All fields are required except the profile picture.</p>' +
+      '<p class="small full muted">All fields are required except the profile picture.</p>' +
       UI.registerPrivacyFields() +
       '<button class="btn block full" type="submit">Create account</button></div></form>' + UI.legalLinks() + '</div>';
   };

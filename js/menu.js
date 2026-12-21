@@ -35,6 +35,7 @@
     shield: '<path d="M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6z"/><path d="M8.5 12l2.5 2.5 4.5-4.5"/>',      // v26da: Privacy & data
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20a7 7 0 0 1 14 0M17 4a3.5 3.5 0 0 1 0 7M22 20a6 6 0 0 0-4-5.6"/>'
   };
+  UI.navIcon = function (name) { return ICONS[name] ? ico(ICONS[name]) : ''; };      // 26db: the sign-in welcome list uses the same icons
   function badge(n) { return n ? '<span class="badge">' + n + '</span>' : ''; }
 
   /** The menu entries, in order: [href, label, icon, active(cur), extra]. */

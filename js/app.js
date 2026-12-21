@@ -35,7 +35,10 @@
   function syncBadge() {
     if (S.mode === 'demo') return '<div class="sync">Demo mode: saved in this browser</div>';
     if (S.offline) return '<div class="sync"><b>Offline</b> · showing the last saved data</div>';
+    // 26db: visitors who are not signed in see no badge; players see only when the data was last updated; organizers still see the backend name
+    if (!S.session) return '';
     var t = S.lastSync ? S.lastSync.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    if (!S.isOrganizer()) return t ? '<div class="sync">Updated ' + t + '</div>' : '';
     return '<div class="sync"><b>' + (S.mode === 'supabase' ? 'Supabase' : 'Google Sheet') + '</b>' + (t ? ' synced ' + t : '') + '</div>';
   }
 

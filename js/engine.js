@@ -19,7 +19,7 @@
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26da-1';
+  var APP_VERSION = '26db-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -33,7 +33,7 @@
   var SCORING_LABEL = { POINTS: 'Points', GAMES: 'Games' };
   var SIDES = ['LEFT', 'RIGHT', 'BOTH'];                                // BOTH = comfortable on either side
   var SIDE_LABEL = { LEFT: 'Left', RIGHT: 'Right', BOTH: 'Both' };
-  var SIDE_CHOICE_LABEL = { LEFT: 'Left', RIGHT: 'Right', BOTH: 'Both Side' };   // wording of the choice in forms
+  var SIDE_CHOICE_LABEL = { LEFT: 'Left', RIGHT: 'Right', BOTH: 'Both sides' };   // wording of the choice in forms
   var MATCH_STATUS = ['NOT_STARTED', 'LIVE', 'FINISHED'];
   var MATCH_STATUS_LABEL = { NOT_STARTED: 'Not started', LIVE: 'Live', FINISHED: 'Finished' };
   var STAGES = ['REGISTRATION', 'GROUP', 'KNOCKOUT', 'FINISHED'];       // QUARTER/SEMI/FINAL are legacy values, read as KNOCKOUT

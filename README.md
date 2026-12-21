@@ -1077,6 +1077,18 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26db — Live-site polish (first impressions)
+
+From a review of the live site padel-lovers.com. Visual and wording only: no rules, data or permissions changed.
+
+- **Backend label**: the "Supabase · synced" line is no longer shown to visitors who are not signed in. Players see "Updated 14:32"; organizers still see the backend name.
+- **Create account**: the username and password hints are grey instead of red ("At least 3 characters, no spaces", "At least 6 characters"), the "All fields are required" line is grey instead of green, the phone box shows an example (+971 50 123 4567), and the side choice reads "Both sides".
+- **Link previews**: Open Graph and X tags plus a 1200×630 picture (`icons/og-image.jpg`), so a link shared on WhatsApp, Instagram or Facebook shows a title, text and picture. New `robots.txt` and `sitemap.xml`. The browser connects to Supabase early (`preconnect`).
+- **Splash**: 2.5 seconds instead of 5, in the app's midnight, blue and lime colours (was black and gold).
+- **Sign-in welcome**: four lines under the heading say what the community offers (tournaments and leagues, live scores, rankings and stats, events and marketplace). On desktop they fill the dark half of the page.
+
+Deploy: upload the site to Netlify. No SQL, no function deploy.
+
 ## Update 26da — Data protection, privacy and security
 
 Full write-up: `docs/DATA_PROTECTION_AUDIT.md` (what was found), `docs/DATA_PROTECTION_IMPLEMENTATION_PLAN.md` (P0/P1/P2), `docs/DATA_PROTECTION_FINAL_REPORT.md` (what changed, tests, open legal decisions, deployment).
