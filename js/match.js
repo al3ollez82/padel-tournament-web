@@ -433,13 +433,14 @@
   /** v26g: only organizers who have the setting on get Create Match / Show Matches. */
   function canMatches() { return !!S.session && E.accessFor(S.state, S.session.userId).canCreateMatch; }
   UI.createMatchButton = function () { if (!canMatches()) return ''; return '<span class="dash-actions"><a class="btn create-match" href="#/match/new">Create Match</a><a class="btn ghost show-matches" href="#/matches?s=open">View Matches</a></span>'; };
-  /** Match statistics (six figures) and ONE game: the active game, else the last completed one. View All opens the full list. */
-  UI.matchDashboardSection = function (userId) {
+  /** Match statistics (created matches only) and ONE game: the active game, else the last completed one. View All opens the full list.
+   *  26dd: `beside` = the "This tournament" card, shown in the same row. */
+  UI.matchDashboardSection = function (userId, beside) {
     var st = E.playerMatchStats(S.state, userId), d = E.dashboardMatch(S.state, userId, me());
-    return UI.sectionHead('Match statistics') + statTiles(st) +
+    return '<div class="d-pair">' + (beside || '') + UI.dashScope('Match statistics', 'Matches set up outside tournaments and leagues.', st, 'Matches your organizer sets up outside tournaments and leagues are counted here.') + '</div>' + (!st.totalMatches && !d.match && !d.openCount ? '' :
       UI.sectionHead(d.kind === 'ACTIVE' ? 'Active game' : 'Last game', d.total && canMatches() ? '<a class="btn ghost small" href="#/matches?s=mine">View All</a>' : '') +
       (d.match ? '<div class="stack-s">' + matchCard(d.match) + '</div>' : '<p class="muted small">Matches your organizer sets up for you appear here.' + (canMatches() ? ' <a href="#/match/new">Create Match</a>' : '') + '</p>') +
-      (d.kind !== 'ACTIVE' && d.openCount && canMatches() ? '<p class="muted small">' + d.openCount + ' of your matches ' + (d.openCount === 1 ? 'is' : 'are') + ' waiting for players. <a href="#/matches?s=mine">View All</a></p>' : '');
+      (d.kind !== 'ACTIVE' && d.openCount && canMatches() ? '<p class="muted small">' + d.openCount + ' of your matches ' + (d.openCount === 1 ? 'is' : 'are') + ' waiting for players. <a href="#/matches?s=mine">View All</a></p>' : ''));
   };
 
   /* ---------------------------------------------------------------- invited people: Create Account / Sign in pages show the match they came for */

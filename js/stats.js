@@ -670,5 +670,27 @@
     return out;
   }
 
-  return { compute: compute, forTournament: forTournament, forLeague: forLeague, forEventPlay: forEventPlay, tournamentEvent: tournamentEvent, leagueEvent: leagueEvent, eventPlayEvent: eventPlayEvent, WHY: WHY };
+  /**
+   * 26dd: the last results of one player over everything that counts in the career statistics (tournaments, leagues, created matches),
+   * oldest first, and the run of equal results that ends with the newest one. { list: [{ outcome, date, name }], run: { outcome, count } }
+   */
+  function recentForm(E, s, userId, limit) {
+    var all = [];
+    function add(outcome, date, time, order, name) { if (outcome) all.push({ outcome: outcome, date: date || '', time: time || '', order: order || 0, i: all.length, name: name || '' }); }
+    if (userId) {
+      (s.matches || []).forEach(function (m) { var o = E.outcomeForPlayer(s, m, userId), t = o && E.tournamentById(s, m.tournamentId); if (o) add(o, m.date || (t && t.date), m.time, (KO_ORDER[m.stage] || 0) * 100 + num(m.round), t && t.name); });
+      (s.leagueMatches || []).forEach(function (m) {
+        var o = E.outcomeForPlayer(s, m, userId); if (!o) return;
+        var w = E.weekById(s, m.weekId), l = (s.leagues || []).filter(function (x) { return x.id === m.leagueId; })[0];
+        add(o, m.date || (w && w.date), m.time, num(m.round), l && l.name);
+      });
+      E.playerMatchHistory(s, userId, null).forEach(function (m) { add(m.outcome, m.date, m.time, 0, 'Match'); });
+    }
+    all.sort(function (a, b) { return cmpStr(a.date, b.date) || cmpStr(a.time, b.time) || a.order - b.order || a.i - b.i; });
+    var last = all[all.length - 1], k = 0;
+    if (last) while (k < all.length && all[all.length - 1 - k].outcome === last.outcome) k++;
+    return { list: all.slice(-(limit || 10)).map(function (x) { return { outcome: x.outcome, date: x.date, name: x.name }; }), run: { outcome: last ? last.outcome : '', count: k } };
+  }
+
+  return { recentForm: recentForm, compute: compute, forTournament: forTournament, forLeague: forLeague, forEventPlay: forEventPlay, tournamentEvent: tournamentEvent, leagueEvent: leagueEvent, eventPlayEvent: eventPlayEvent, WHY: WHY };
 });
