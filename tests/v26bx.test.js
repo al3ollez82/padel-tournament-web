@@ -9,7 +9,7 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 let n = 0;
 const ok = () => { n++; };
 
-assert.ok(/^26(b[x-z]|c[a-z])-1$/.test(E.APP_VERSION), 'version 26bx-1 or later'); ok();
+assert.ok(/^26(b[x-z]|c[a-z]|d[a-z])-1$/.test(E.APP_VERSION), 'version 26bx-1 or later'); ok();
 
 // a non-JVT player may open My Events; nothing else changes for them
 const s = E.emptyState();

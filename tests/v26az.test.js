@@ -9,7 +9,7 @@ const E = require('../js/engine.js');
 function test(name, fn) { try { fn(); console.log('  ok  ' + name); } catch (e) { console.error('FAIL  ' + name + '\n      ' + (e.stack || e.message)); process.exitCode = 1; } }
 console.log('v26az');
 
-test('version is 26az-1 or later', () => assert.ok(/^26a[z]-1$|^26b[a-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
+test('version is 26az-1 or later', () => assert.ok(/^26a[z]-1$|^26b[a-z]-1$|^26c[a-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 test('bars use padel icons: court, ball, podium, scoreboard, racket', () => {
   const m = rd('js/menu.js');
   ['court:', 'ball:', 'racket:', 'podium:', 'board:'].forEach((k) => assert.ok(m.indexOf(k) >= 0, k));

@@ -41,7 +41,7 @@ function event() {
 }
 const byKey = (sec, k) => sec.filter((r) => r.key === k)[0];
 
-test('version is 26ba-1 or later', () => assert.ok(/^26b[a-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
+test('version is 26ba-1 or later', () => assert.ok(/^26b[a-z]-1$|^26c[a-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
 test('performance records: champion, wins, win %, game difference, games won and conceded, undefeated', () => {
   const r = P.compute(event()), s = r.sections.performance;

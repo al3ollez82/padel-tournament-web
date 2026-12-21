@@ -24,7 +24,7 @@ function page(listing) {
 }
 const base = { id: 'ml_1', title: 'Christmas mug', description: 'Christmas mug with bag', status: 'PUBLISHED', available: true, playerName: 'Rima Katkhada', postedAt: '2026-12-15T09:00:00Z', images: [{ url: 'https://x.test/a.jpg' }] };
 
-t('version is 26cj-1 or later', () => assert.ok(/^26c[j-z]-1$/.test(E.APP_VERSION)));
+t('version is 26cj-1 or later', () => assert.ok(/^26c[j-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 t('a found item: date and place as tiles, the same area is not repeated, "Waiting for its owner", "Found by"', () => {
   const h = page(Object.assign({}, base, { kind: 'FOUND', lf: { date: '2026-12-13', place: 'Court 2' }, locationName: 'Court 2' }));
   assert.ok(h.includes('class="mk-factgrid"')); assert.ok(h.includes('Date found') && h.includes('Where it was found'));

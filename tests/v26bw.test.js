@@ -14,7 +14,7 @@ const COURTS = [{ id: 'c1', name: 'Court 1', isActive: true }];
 (async () => {
   const T = await import(path.join(root, 'supabase/functions/api/events/structure.js'));
   const X = await import(path.join(root, 'supabase/functions/api/events/matching.js'));
-  assert.ok(/^26(b[w-z]|c[a-z])-1$/.test(E.APP_VERSION), 'version 26bw-1 or later'); ok();
+  assert.ok(/^26(b[w-z]|c[a-z]|d[a-z])-1$/.test(E.APP_VERSION), 'version 26bw-1 or later'); ok();
   const A = ['Sara Ali', 'Maria Jose', 'Hana Khan', 'Noor Saleh', 'Lea Dupont'].map((nm, i) => acct('a' + i, ...nm.split(' ')));
   let k = 0; const newId = (p) => p + (++k);
 

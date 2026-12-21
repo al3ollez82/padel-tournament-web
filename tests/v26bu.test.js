@@ -14,7 +14,7 @@ const COURTS = [{ id: 'c1', name: 'Court 1', isActive: true }, { id: 'c2', name:
 (async () => {
   const T = await import(path.join(root, 'supabase/functions/api/events/structure.js'));
   const X = await import(path.join(root, 'supabase/functions/api/events/matching.js'));
-  assert.ok(/^26(b[u-z]|c[a-z])-1$/.test(E.APP_VERSION), 'version 26bu-1 or later'); ok();
+  assert.ok(/^26(b[u-z]|c[a-z]|d[a-z])-1$/.test(E.APP_VERSION), 'version 26bu-1 or later'); ok();
 
   // ---- courts
   const C = (name) => { const r = T.matchCourt(name, COURTS); return r ? r.court.id + ':' + r.how : ''; };

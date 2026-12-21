@@ -19,7 +19,7 @@
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26cz-1';
+  var APP_VERSION = '26da-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -5564,8 +5564,11 @@
     return approvalOf(p) === 'REJECTED' ? REJECTED_MSG : APPROVAL_MSG;
   }
   /** May this person appear in a search / list for a viewer? source (organizers only): REAL (default), TEST or ALL. Pending and rejected accounts never do. */
+  /** 26da: an account deleted through Privacy & Data Protection keeps its sporting record as "Former player" (username deleted-<id>). */
+  var ANON_PREFIX = 'deleted-';
+  function isAnonymized(p) { return !!p && !!p.id && String(p.username || '') === ANON_PREFIX + p.id; }
   function playerListable(p, viewerRole, source) {
-    if (!isApprovedPlayer(p)) return false;
+    if (!isApprovedPlayer(p) || isAnonymized(p)) return false;      // 26da: never offered in lists, searches or exports again
     var t = isTestPlayer(p);
     if (!isOrganizerRole(viewerRole)) return !t;
     return source === 'TEST' ? t : source === 'ALL' ? true : !t;
@@ -8087,7 +8090,7 @@
     cmpRankValues: cmpRankValues, rankRows: rankRows,
     validateEmail: validateEmail, cleanEmail: cleanEmail, needsEmail: needsEmail, maskEmail: maskEmail, setMyEmail: setMyEmail, passwordEmail: passwordEmail, validNewPassword: validNewPassword,
     cancelTournament: cancelTournament, cancelLeague: cancelLeague, assignablePartners: assignablePartners, assignEligibility: assignEligibility, isChoosePartner: isChoosePartner, participantLists: participantLists, defaultTournamentTab: defaultTournamentTab, alertLink: alertLink, selectPartner: selectPartner, withdrawPartnerRequest: withdrawPartnerRequest, resetPartner: resetPartner, availablePartners: availablePartners, searchPartners: searchPartners, searchAllPartners: searchAllPartners, DUP_REQUEST_RE: DUP_REQUEST_RE, requestsByTournament: requestsByTournament, requestTabs: requestTabs, MAX_PARTNER_REQUESTS: MAX_PARTNER_REQUESTS, respondPartner: respondPartner, cancelPartnerRequest: cancelPartnerRequest, pendingRequestsOf: pendingRequestsOf, partnerStatusOf: partnerStatusOf, incomingPartnerRequests: incomingPartnerRequests, partnerLockReason: partnerLockReason, partnerRequestsOf: partnerRequestsOf, PARTNER_TAKEN_MSG: PARTNER_TAKEN_MSG, NO_PARTNER: NO_PARTNER,
-    RANKING_ALIAS: RANKING_ALIAS, rankingKey: rankingKey, marginAverage: marginAverage, rankOverridesOf: rankOverridesOf, setRankOverride: setRankOverride, isTestPlayer: isTestPlayer, approvalOf: approvalOf, isApprovedPlayer: isApprovedPlayer, accessMessage: accessMessage, playerListable: playerListable, realPlayers: realPlayers, registrationFields: registrationFields, registrationAlertRow: registrationAlertRow, approvalLogRow: approvalLogRow, stripHiddenPlayers: stripHiddenPlayers, registrationStats: registrationStats, registrationRequests: registrationRequests, testPlayerRows: testPlayerRows, seedTestPlayers: seedTestPlayers, TEST_PLAYER_NAMES: TEST_PLAYER_NAMES, TEST_PASSWORD: TEST_PASSWORD, APPROVAL_MSG: APPROVAL_MSG, REJECTED_MSG: REJECTED_MSG, AI_MAX_PROMPT: AI_MAX_PROMPT, aiBuildPrompt: aiBuildPrompt, aiParsePlan: aiParsePlan, aiScheduleCheck: aiScheduleCheck, aiDrawCheck: aiDrawCheck, aiApplySchedule: aiApplySchedule, aiApplyDraw: aiApplyDraw, aiContext: aiContext, RANKING_TYPES: RANKING_TYPES, RANKING_LABEL: RANKING_LABEL, RANKING_HELP: RANKING_HELP, rankingTypeOf: rankingTypeOf, setRankingType: setRankingType, rankingTable: rankingTable,
+    RANKING_ALIAS: RANKING_ALIAS, rankingKey: rankingKey, marginAverage: marginAverage, rankOverridesOf: rankOverridesOf, setRankOverride: setRankOverride, isTestPlayer: isTestPlayer, approvalOf: approvalOf, isApprovedPlayer: isApprovedPlayer, accessMessage: accessMessage, playerListable: playerListable, isAnonymized: isAnonymized, ANON_PREFIX: ANON_PREFIX, realPlayers: realPlayers, registrationFields: registrationFields, registrationAlertRow: registrationAlertRow, approvalLogRow: approvalLogRow, stripHiddenPlayers: stripHiddenPlayers, registrationStats: registrationStats, registrationRequests: registrationRequests, testPlayerRows: testPlayerRows, seedTestPlayers: seedTestPlayers, TEST_PLAYER_NAMES: TEST_PLAYER_NAMES, TEST_PASSWORD: TEST_PASSWORD, APPROVAL_MSG: APPROVAL_MSG, REJECTED_MSG: REJECTED_MSG, AI_MAX_PROMPT: AI_MAX_PROMPT, aiBuildPrompt: aiBuildPrompt, aiParsePlan: aiParsePlan, aiScheduleCheck: aiScheduleCheck, aiDrawCheck: aiDrawCheck, aiApplySchedule: aiApplySchedule, aiApplyDraw: aiApplyDraw, aiContext: aiContext, RANKING_TYPES: RANKING_TYPES, RANKING_LABEL: RANKING_LABEL, RANKING_HELP: RANKING_HELP, rankingTypeOf: rankingTypeOf, setRankingType: setRankingType, rankingTable: rankingTable,
     ENROLLMENT_TYPES: ENROLLMENT_TYPES, ENROLLMENT_LABEL: ENROLLMENT_LABEL, ENROLLMENT_HELP: ENROLLMENT_HELP, enrollmentTypeOf: enrollmentTypeOf, setEnrollmentType: setEnrollmentType, partnerAssignmentView: partnerAssignmentView, assignPartner: assignPartner, generateTeams: generateTeams,
     PLATE_MODES: PLATE_MODES, PLATE_MODE_LABEL: PLATE_MODE_LABEL, platePartnerAllowed: platePartnerAllowed, plateModeOf: plateModeOf, plateView: plateView, setPlateMode: setPlateMode, setPlatePartner: setPlatePartner, clearPlatePartners: clearPlatePartners, generatePlateDraw: generatePlateDraw,
     DRAW_METHODS: DRAW_METHODS, drawMethodAllowed: drawMethodAllowed, drawMethodsFor: drawMethodsFor, topSeeds: topSeeds, setPartnerPick: setPartnerPick, autoPartnerPicks: autoPartnerPicks, americanoMatchCounts: americanoMatchCounts, TOP2_ONLY_MSG: TOP2_ONLY_MSG, DRAW_METHOD_LABEL: DRAW_METHOD_LABEL, DRAW_METHOD_HELP: DRAW_METHOD_HELP, drawMethodOf: drawMethodOf, drawStarted: drawStarted,

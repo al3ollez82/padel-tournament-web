@@ -12,7 +12,7 @@ const acct = (id, firstName, lastName, username, extra) => Object.assign({ id, f
 
 (async () => {
   const X = await import(path.join(root, 'supabase/functions/api/events/matching.js'));
-  assert.ok(/^26b[t-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION), 'version 26bt-1 or later'); ok();
+  assert.ok(/^26b[t-z]-1$|^26c[a-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION), 'version 26bt-1 or later'); ok();
 
   const A = [acct('a1', 'Sara', 'Ali', 'sara.ali'), acct('a2', 'Maria', 'José', 'mjose'), acct('a3', 'Hana', 'Khan', 'hana'), acct('a4', 'Noor', 'Saleh', 'noor1'), acct('a5', 'Noor', 'Hassan', 'noorh'),
     acct('a6', 'Lea', 'Dupont', 'lea'), acct('a7', 'Omar', 'Farouk', 'omarf'), acct('b1', 'Blocked', 'Person', 'blk', { blocked: true }), acct('b2', 'Pending', 'Person', 'pnd', { is_approved: false, approval_status: 'PENDING' }),

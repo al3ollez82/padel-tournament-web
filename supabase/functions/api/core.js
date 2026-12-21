@@ -9,8 +9,11 @@
 import { detectEvents, dueReminders, queueEvents } from './notifications/events.js';
 import { makeEvents } from './events/service.js';
 import { makeMarket } from './market/service.js';
+import { makePrivacy } from './privacy/service.js';
+import { accepted as privacyAccepted } from './privacy/rules.js';
 
 const PAGE = 1000;
+const PRIVACY_ACK_MSG = 'Please confirm that you have read the Privacy Policy and accept the Terms and Conditions.';
 // Columns written back per table (everything the engine knows about). Password data is never part of this.
 const COLS = {
   players: ['id', 'username', 'firstName', 'lastName', 'gender', 'level', 'phone', 'address', 'joinedOn', 'role', 'preferredSide', 'photoUrl', 'ranking', 'email', 'preferredTheme', 'is_jvt_resident', 'allow_players_create_match', 'blocked', 'is_test_player', 'is_approved', 'approval_status', 'approved_by', 'approved_at'],
@@ -240,6 +243,8 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
     const players = await readAll('players', 'id,username');
     const err = E.validateRegistration({ players }, f);
     if (err) return fail(err);
+    // 26da: the Privacy Policy and Terms must be acknowledged (stored with their versions); club news on WhatsApp is optional
+    if (!privacyAccepted(f.acceptPrivacy)) return fail(PRIVACY_ACK_MSG);
     const username = String(f.username || '').trim().toLowerCase();
     const photoUrl = f.photoUrl ? await saveImage(f.photoUrl, 'player') : '';
     const created = await createLogin(emailFor(username), String(f.password));
@@ -254,6 +259,7 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
     try { must(await db.from('players').insert(row)); }
     catch (e) { await auth.deleteUser(created.id); throw e; }
     try { must(await db.from('alerts').insert(E.registrationAlertRow(row))); } catch (e) { /* the request is still in the Registrations list */ }
+    try { await privacy.onRegister(row, f); } catch (e) { try { console.error('privacy consent not stored: ' + ((e && e.message) || e)); } catch (_e) { /* no console */ } }
     return ok({ username });
   }
 
@@ -475,7 +481,12 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
     const who = await whoIs(req.token);
     if (!who) return fail('Please sign in again.', { auth: true });
     const state = await readState();
-    return E.playerProfile(state, { userId: who.userId, role: who.role }, String(req.id || req.playerId || ''));
+    const res = E.playerProfile(state, { userId: who.userId, role: who.role }, String(req.id || req.playerId || ''));
+    // 26da: a player may hide their phone number from other players (organizers and admins still see it)
+    if (res && res.ok && res.profile.id !== who.userId && !E.isOrganizerRole(who.role) && (await privacy.phoneHidden(res.profile.id))) {
+      res.profile.phone = ''; res.profile.whatsappUrl = ''; res.profile.phoneHidden = true;
+    }
+    return res;
   }
 
 
@@ -694,6 +705,9 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
   // 26cd: the Padel Community Marketplace (market/service.js). Its routes check membership, ownership and moderation rights themselves.
   const market = makeMarket({ db, E, whoIs, storage, notify, defer, now, cronSecret });
 
+  // 26da: data protection (privacy/service.js): the player's Privacy Center and the admin's Data Protection page.
+  const privacy = makePrivacy({ db, E, whoIs, auth, storage, readState, now });
+
   async function handle(req) {
     try {
       var byTid = /^requests\/by-tournament\/(.+)$/.exec(String(req.action || ''));      // /api/requests/by-tournament/:id
@@ -816,6 +830,7 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
           const a = String(req.action || '');
           if (a.indexOf('events/') === 0) return await events.handle(req);
           if (a.indexOf('market/') === 0) return await market.handle(req);
+          if (a.indexOf('privacy/') === 0) return await privacy.handle(req);
           return fail('Unknown action.');
         }
       }

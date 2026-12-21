@@ -6,7 +6,7 @@ const E = require('../js/engine.js');
 let n = 0, bad = 0;
 function t(name, fn) { try { fn(); n++; console.log('  ok  ' + name); } catch (e) { bad++; console.error('FAIL  ' + name + '\n      ' + (e.stack || e.message)); } }
 console.log('v26cq');
-t('version is 26cq-1 or later', () => assert.ok(/^26c[q-z]-1$/.test(E.APP_VERSION)));
+t('version is 26cq-1 or later', () => assert.ok(/^26c[q-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 t('phone tap targets for the statistics info and +N buttons, scoped to Default and Dark', () => {
   const part = rd('css/baseline.css').slice(rd('css/baseline.css').indexOf('26cq Phases 6 and 7'));
   assert.ok(/@media \(max-width: 760px\)/.test(part));

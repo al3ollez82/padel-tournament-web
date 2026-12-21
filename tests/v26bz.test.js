@@ -13,7 +13,7 @@ const fmt = { day: (d) => E.longDay(d), time: (t) => E.timeLabel(t) };
 (async () => {
   const N = await import(path.join(root, 'supabase/functions/api/events/notify.js'));
   const T = await import(path.join(root, 'supabase/functions/api/notifications/templates.js'));
-  assert.ok(/^26(bz|c[a-z])-1$/.test(E.APP_VERSION)); ok();
+  assert.ok(/^26(bz|c[a-z]|d[a-z])-1$/.test(E.APP_VERSION)); ok();
 
   // ---- 26ca: a published event of groups, as play.modelOut returns it: one message per group member, with group, partner, first match
   const P = (playerId, name) => ({ playerId, name });

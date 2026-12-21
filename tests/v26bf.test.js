@@ -34,7 +34,7 @@ function world() {
   const Ev = await import(N + 'events.js');
   const Sv = await import(N + 'service.js');
 
-  test('version is 26bf-1 or later', () => assert.ok(/^26b[f-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
+  test('version is 26bf-1 or later', () => assert.ok(/^26b[f-z]-1$|^26c[a-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
   // ------------------------------------------------------------ providers
   await test('UltraMsg: posts token, to (+digits), body and referenceId to /{instance}/messages/chat', async () => {

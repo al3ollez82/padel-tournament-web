@@ -26,7 +26,7 @@ function load(who, mode) {
   return { UI, S, calls };
 }
 
-t('version is 26ce-1 or later', () => assert.ok(/^26c[e-z]-1$/.test(E.APP_VERSION)));
+t('version is 26ce-1 or later', () => assert.ok(/^26c[e-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
 t('filters from the address: unknown values dropped, Lost & Found sub-filter only in its section', () => {
   const { UI } = load('resident', 'supabase');

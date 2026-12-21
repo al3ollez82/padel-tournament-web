@@ -31,7 +31,7 @@ const MOCK = `
   grant select on storage.buckets to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 `;
-const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql', '59_event_set_points.sql'];
+const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql', '59_event_set_points.sql', '60_data_protection.sql'];
 
 const U = { admin: '00000000-0000-0000-0000-0000000000a1', org: '00000000-0000-0000-0000-0000000000a2',
             p3: '00000000-0000-0000-0000-000000000003', p4: '00000000-0000-0000-0000-000000000004', p5: '00000000-0000-0000-0000-000000000005' };
@@ -144,8 +144,12 @@ async function checks(db) {
     const mine = await q(db, 'select * from get_my_profile()');
     ok(mine.length === 1 && mine[0].id === 'p3' && mine[0].phone === '+971500000003', 'get_my_profile returns own full profile');
     ok((await q(db, 'select * from players_with_contact()')).length === 0, 'players_with_contact is empty for a player');
-    ok((await db.query(`update players set "firstName" = 'Samuel' where id = 'p3'`)).affectedRows === 1, 'player updates own profile');
-    ok((await db.query(`update players set "firstName" = 'Hack' where id = 'p4'`)).affectedRows === 0, 'player cannot update someone else');
+    ok((await db.query(`update players set email = 'sam@x.test' where id = 'p3'`)).affectedRows === 1, 'player updates own e-mail');
+    ok((await db.query(`update players set email = 'hack@x.test' where id = 'p4'`)).affectedRows === 0, 'player cannot update someone else');
+    // 26da (60_data_protection.sql A2): name, phone, address, gender, level and side are organizer-only, as in the app
+    for (const col of ['"firstName"', '"lastName"', 'phone', 'address', 'gender', 'level', '"preferredSide"']) {
+      await throws(db.query(`update players set ${col} = 'x' where id = 'p3'`), /permission denied/, 'player cannot change own ' + col + ' directly');
+    }
     await throws(db.query(`update players set role = 'admin' where id = 'p3'`), /permission denied/, 'player cannot make themselves admin');
     await throws(db.query(`update players set "passwordHash" = 'x' where id = 'p3'`), /permission denied/, 'player cannot write passwordHash');
     await throws(db.query(`update players set "authId" = null where id = 'p3'`), /permission denied/, 'player cannot re-link authId');
@@ -305,10 +309,13 @@ async function checks(db) {
     await db.query(`select set_player_role('p3', 'player')`);
     await throws(db.query(`select set_player_role('p1', 'player')`), /at least one admin/, 'the last admin cannot be demoted');
     await throws(db.query(`select set_player_role('p3', 'boss')`), /Unknown role/, 'unknown role');
-    ok((await db.query(`update players set "lastName" = 'Renamed' where id = 'p4'`)).affectedRows === 1, 'admin updates any player profile');
+    ok((await db.query(`update players set email = 'p4@x.test' where id = 'p4'`)).affectedRows === 1, 'admin updates any player e-mail directly');
+    await throws(db.query(`update players set "lastName" = 'Renamed' where id = 'p4'`), /permission denied/, '26da: names change only through the api (user/edit), also for admins');
     await throws(db.query(`update players set role = 'admin' where id = 'p4'`), /permission denied/, 'role is only changed through the RPC');
-    await db.query(`insert into players (id, username, "firstName") values ('p9', 'walkin', 'Walk')`);
-    ok((await db.query(`delete from players where id = 'p9'`)).affectedRows === 1, 'admin creates and deletes players');
+    await throws(db.query(`insert into players (id, username, "firstName") values ('p9', 'walkin', 'Walk')`), /permission denied/, '26da: accounts are created by the api only');
+    await db.exec(`reset role`); await db.query(`insert into players (id, username, "firstName") values ('p9', 'walkin', 'Walk')`);
+    await db.exec(`set role authenticated`);
+    ok((await db.query(`delete from players where id = 'p9'`)).affectedRows === 1, 'admin deletes players');
   });
 
   // ---- indexes, realtime, view
@@ -498,6 +505,72 @@ console.log('== upgrade of tables that ALREADY have real types (integer, boolean
   await throws(r(`select public.events_delete('ev1', 'u_admin', 'admin')`).then(async () => { await r(`update events set status = 'PUBLISHED' where id = 'ev5'`); return r(`select public.events_delete('ev5', 'u_admin', 'admin')`); }), /only a draft or cancelled/, 'a published event cannot be deleted');
   ok((await r(`select count(*)::int n from events where id = 'ev1'`))[0].n === 0 && (await r(`select count(*)::int n from tournaments where id = 'tev1'`))[0].n === 0 && (await r(`select count(*)::int n from matches where id = 'em1'`))[0].n === 0, 'deleting a draft removes its draft tournament, teams and matches');
   ok((await r(`select count(*)::int n from event_audit where event_id = 'ev1'`))[0].n === 2, 'the audit history of a deleted event is kept');
+}
+
+// ---- 26da: data protection (60_data_protection.sql)
+console.log('== 26da data protection');
+{
+  const db = new PGlite();
+  await db.exec(MOCK + `alter default privileges in schema public grant all on functions to anon, authenticated, service_role;`);      // as on Supabase
+  for (const f of FILES) await db.exec(sql(f)); await legacyDefaults(db);
+  await db.exec(sql('60_data_protection.sql'));      // safe to run twice
+  await seed(db);
+  const r = (s, p) => q(db, s, p);
+  // A1: blocked / pending / rejected accounts are nobody to the policies
+  await r(`update players set blocked = true where id = 'p4'`);
+  ok((await as(db, 'p4', (d) => q(d, 'select public.current_player_id() id')))[0].id === null, 'a blocked player is nobody to RLS');
+  await r(`update players set blocked = false, approval_status = 'PENDING', is_approved = false where id = 'p4'`);
+  ok((await as(db, 'p4', (d) => q(d, 'select public.current_player_id() id')))[0].id === null, 'a pending account is nobody to RLS');
+  await throws(as(db, 'p4', (d) => d.query(`insert into teams (id, "tournamentId", "playerIds") values ('x1', 't1', '{p4}')`)), /row-level|only enter yourself/, 'a pending account cannot enter a tournament directly');
+  await r(`update players set approval_status = 'APPROVED', is_approved = true where id = 'p4'`);
+  ok((await as(db, 'p4', (d) => q(d, 'select public.current_player_id() id')))[0].id === 'p4', 'an approved player is themselves again');
+  await r(`update players set blocked = true where id = 'p2'`);
+  ok((await as(db, 'org', (d) => q(d, 'select public.is_organizer() o')))[0].o === true, 'organizers are never blocked out (same rule as the app)');
+  await r(`update players set blocked = false where id = 'p2'`);
+  // A3 + A4: functions
+  for (const who of ['anon', 'p3']) await throws(as(db, who, (d) => d.query(`select public.league_sync_week_status('w1')`)), /permission denied/, who + ' cannot call league_sync_week_status');
+  for (const f of ['americano_save_round(text, integer, jsonb)', 'reset_group_matches(text, boolean)', 'set_default_theme(text)', 'league_save_round(text, integer, jsonb)', 'find_group_id(text, text, text)', 'expire_group_organizers()']) {
+    const x = await r(`select has_function_privilege('anon', 'public.${f}', 'execute') a, has_function_privilege('authenticated', 'public.${f}', 'execute') u`);
+    ok(x[0].a === false && x[0].u === true, f + ': not for anon, still for signed-in users (it checks the role inside)');
+  }
+  ok((await r(`select has_function_privilege('anon', 'public.tournament_is_draft(text)', 'execute') a`))[0].a === true, 'helpers used by the read policies stay callable');
+  // A5: no anonymous listing of profile pictures
+  await r(`insert into storage.objects (bucket_id, name) values ('images', 'players/player-1.jpg')`);
+  ok((await as(db, 'anon', (d) => q(d, `select name from storage.objects where bucket_id = 'images'`))).length === 0, 'anon cannot list profile pictures');
+  ok((await as(db, 'p3', (d) => q(d, `select name from storage.objects where bucket_id = 'images'`))).length === 0, 'players cannot list profile pictures');
+  ok((await as(db, 'org', (d) => q(d, `select name from storage.objects where bucket_id = 'images'`))).length === 1, 'organizers still can');
+  // A6
+  await throws(as(db, 'anon', (d) => d.query(`insert into themes (key) values ('x')`)), /permission denied/, 'anon cannot write themes');
+  await throws(as(db, 'org', (d) => d.query(`insert into "approvalLog" (id) values ('x')`)), /permission denied/, 'approvalLog is written by the api only');
+  // B: privacy tables are server-only
+  for (const t of ['privacy_documents', 'privacy_consents', 'privacy_preferences', 'privacy_requests', 'privacy_audit', 'data_retention_policies', 'security_incidents']) {
+    for (const who of ['anon', 'p3', 'admin']) await throws(as(db, who, (d) => d.query(`select * from ${t}`)), /permission denied/, who + ' cannot read ' + t + ' directly');
+  }
+  ok((await r(`select count(*)::int n from privacy_documents where status = 'CURRENT'`))[0].n === 4, 'one current version of each document');
+  await throws(r(`insert into privacy_documents (id, kind, version, status) values ('privacy-9', 'PRIVACY', '9', 'CURRENT')`), /one_current|duplicate/, 'only one current privacy policy');
+  ok((await r(`select count(*)::int n from data_retention_policies where retention_days is not null or enabled`))[0].n === 0, 'no retention period is pre-filled and nothing runs by default');
+  await r(`insert into privacy_consents (id, player_id, purpose, granted) values ('c1', 'p3', 'PRIVACY_NOTICE', true)`);
+  await throws(r(`update privacy_consents set granted = false`), /append-only/, 'consents cannot be edited');
+  await throws(r(`delete from privacy_consents`), /append-only/, 'consents cannot be deleted');
+  await throws(r(`delete from privacy_audit`).then(() => r(`insert into privacy_audit (id, action) values ('a1', 'X')`)).then(() => r(`update privacy_audit set action = 'Y'`)), /append-only/, 'the privacy audit is append-only');
+  // C: anonymisation
+  for (const who of ['anon', 'p3', 'admin']) await throws(as(db, who, (d) => d.query(`select public.privacy_anonymize_player('{}'::jsonb)`)), /permission denied/, who + ' cannot anonymise directly');
+  await r(`update tournaments set status = 'closed' where id = 't3'`);
+  await r(`insert into tournaments (id, name, type, capacity, stage) values ('t9', 'Running Cup', 'GROUP_STAGE', 8, 'REGISTRATION')`);
+  await r(`insert into teams (id, "tournamentId", "playerIds") values ('tm9', 't9', '{p5}')`);
+  const b = (await r(`select public.privacy_anonymize_player('{"playerId":"p5","actorId":"p1"}'::jsonb) j`))[0].j;
+  ok(!b.ok && b.blockers.length === 1 && b.blockers[0].id === 't9', 'refused while the person is in a running tournament');
+  await r(`delete from teams where id = 'tm9'`);
+  await r(`insert into notification_queue (id, event, player_id, recipient, body) values ('nq1', 'results', 'p5', '971500000005', 'Hi Kim')`);
+  const a = (await r(`select public.privacy_anonymize_player('{"playerId":"p5","actorId":"p1","requestId":"pr1"}'::jsonb) j`))[0].j;
+  ok(a.ok && a.authId === U.p5, 'anonymised; the api gets the login id to delete');
+  const p5 = (await r(`select "firstName", "lastName", username, phone, address, email, "photoUrl", "authId" from players where id = 'p5'`))[0];
+  ok(p5.firstName === 'Former' && p5.lastName === 'player' && p5.username === 'deleted-p5' && !p5.phone && !p5.address && !p5.email && p5.authId === null, 'identity and contact data removed, login unlinked');
+  ok((await r(`select count(*)::int n from matches where "homeTeamId" in ('tm2','tmB') or "awayTeamId" in ('tm2','tmB')`))[0].n === 2, 'matches stay (the sporting record is kept)');
+  ok((await r(`select recipient, body from notification_queue where id = 'nq1'`))[0].recipient === '', 'WhatsApp history is redacted');
+  ok((await r(`select action from privacy_audit where player_id = 'p5'`)).map((x) => x.action).join() === 'ANONYMIZED', 'audited');
+  ok(!(await r(`select public.privacy_anonymize_player('{"playerId":"p5"}'::jsonb) j`))[0].j.ok, 'not twice');
+  ok(!(await r(`select public.privacy_anonymize_player('{"playerId":"p1"}'::jsonb) j`))[0].j.ok, 'never an admin');
 }
 
 // ---- 26cd: Padel Community Marketplace (55_marketplace.sql)

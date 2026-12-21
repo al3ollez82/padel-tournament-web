@@ -36,7 +36,7 @@ const PAGES = ['Dashboard', 'Campaigns', 'Media Library', 'Post Studio', 'Reel S
 const meOk = (role) => (a) => a === 'smm/me' ? { ok: true, role, can: {} } : a === 'settings/get' ? { ok: true, brand: { account: '@JVT.PAdel.Lovers', colors: { red: '#D92532' } } } :
   a === 'settings/access' ? { ok: true, items: [{ playerId: 'adm', name: 'Ali', role: 'admin', enabled: true }, { playerId: 'org', name: 'Olga', role: 'organizer', enabled: false }] } : { ok: true };
 
-test('version is 26bg-1 or later', () => assert.ok(/^26b[g-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
+test('version is 26bg-1 or later', () => assert.ok(/^26b[g-z]-1$|^26c[a-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
 test('the app loads js/social.js after the menu and caches it offline', () => {
   const html = rd('index.html');

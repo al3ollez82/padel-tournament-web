@@ -53,7 +53,7 @@ const server = (role, extra) => (a, args) => {
 const J = (x) => JSON.parse(JSON.stringify(x));
 const at = (UI, parts, query) => { UI.route = { parts: ['coach', 'social'].concat(parts), query: query || {} }; return UI.views.coach_social(); };
 
-test('version is 26bi-1 or later', () => assert.ok(/^26b[i-z]-1$|^26c[a-z]-1$/.test(E.APP_VERSION)));
+test('version is 26bi-1 or later', () => assert.ok(/^26b[i-z]-1$|^26c[a-z]-1$|^26d[a-z]-1$/.test(E.APP_VERSION)));
 
 test('media library: upload box, filters, tiles (escaped) with AI score, video and archive buttons', () => {
   const { UI, calls } = loadUi(world(), 'org', 'supabase', server('organizer'));
