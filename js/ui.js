@@ -313,7 +313,7 @@
     var box = el.closest('.field') || el.parentNode, d = box && box.querySelector('.level-desc');
     if (d) d.textContent = E.LEVEL_DESC[el.value] || '';
   };
-  /** Preferred side radios: Left, Right, Both Side. */
+  /** Preferred side radios: Left, Right, Both sides. */
   UI.sideChoices = function (name, sel) {
     return E.SIDES.map(function (k, i) {
       return '<label class="choice"><input type="radio" name="' + esc(name) + '" value="' + k + '"' + (sel === k ? ' checked' : '') + (i === 0 ? ' required' : '') + '><span>' + esc(E.SIDE_CHOICE_LABEL[k]) + '</span></label>';

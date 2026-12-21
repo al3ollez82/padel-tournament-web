@@ -1,4 +1,4 @@
-/* Splash screen: shown for 5 seconds on a fresh visit, before the sign-in page. Skipped when already signed in. */
+/* Splash screen: shown for 2.5 seconds on a fresh visit, before the sign-in page. Skipped when already signed in. */
 (function () {
   'use strict';
   var el = document.getElementById('splash');
@@ -17,5 +17,5 @@
   document.body.classList.add('splashing');
   var skip = el.querySelector('.skip');
   if (skip) skip.addEventListener('click', finish);
-  setTimeout(finish, 4600);   // 4.6s on screen + 0.5s fade = 5s
+  setTimeout(finish, 2200);   // 26db: 2.2s on screen + 0.5s fade (was 5s)
 })();

@@ -1019,7 +1019,7 @@ test('v10: skill levels are Beginner / D / C / C Strong, each with a description
 });
 
 test('v10: preferred side accepts Left, Right and Both Side', () => {
-  assert.deepStrictEqual(E.SIDES, ['LEFT', 'RIGHT', 'BOTH']); assert.strictEqual(E.SIDE_CHOICE_LABEL.BOTH, 'Both Side');
+  assert.deepStrictEqual(E.SIDES, ['LEFT', 'RIGHT', 'BOTH']); assert.strictEqual(E.SIDE_CHOICE_LABEL.BOTH, 'Both sides');
   const reg = { firstName: 'A', lastName: 'B', phone: '1', address: 'x', gender: 'MALE', level: 'C', preferredSide: 'BOTH', username: 'abc', password: 'abcd12', confirmPassword: 'abcd12' };
   assert.strictEqual(E.validateRegistration(null, reg), null);
   assert.match(E.validateRegistration(null, { ...reg, preferredSide: 'MIDDLE' }), /left, right or both/);
