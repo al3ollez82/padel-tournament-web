@@ -48,6 +48,6 @@ Snapshot/reads are role-filtered; writes go through `act`; the client never writ
 One action per call on the `api` function, `token` required except `privacy/documents`. Code: `supabase/functions/api/privacy/service.js`.
 
 - Public: `privacy/documents` (current policy versions).
-- Signed-in person: `privacy/overview`, `privacy/export`, `privacy/prefs/set` (`marketingWhatsapp`, `showPhone`), `privacy/consent/accept` (`kinds`), `privacy/request` (`kind`, `details`), `privacy/request/cancel` (`id`).
+- Signed-in person: `privacy/overview`, `privacy/export`, `privacy/prefs/set` (`marketingWhatsapp`, `showPhone`, `showEmail`, `showPhoto`, `showStats`, `allowWhatsapp`), `privacy/consent/accept` (`kinds`), `privacy/request` (`kind`, `details`), `privacy/request/cancel` (`id`).
 - Admins only (role `admin`, otherwise `forbidden`): `privacy/admin/dashboard`, `requests`, `request/update`, `player`, `export`, `anonymize` (`confirm` = the username), `consents`, `documents`, `document/save`, `document/publish`, `retention`, `retention/save`, `retention/preview`, `retention/run` (`confirm` = `RUN`), `incidents`, `incident/save`, `audit`.
 - `register` now needs `acceptPrivacy: true`; optional `marketingWhatsapp`.

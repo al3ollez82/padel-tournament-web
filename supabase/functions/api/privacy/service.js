@@ -5,7 +5,8 @@
 //   privacy/documents                      the current Privacy Policy, Terms, Cookie Policy and marketing notice versions    anyone
 //   privacy/overview                       my data, my choices, my consent history, my requests, documents to re-read          signed-in
 //   privacy/export                         everything the app holds about me, as JSON (machine-readable)                       signed-in
-//   privacy/prefs/set { marketingWhatsapp?, showPhone? }   my choices; each marketing change is a consent record                signed-in
+//   privacy/prefs/set { marketingWhatsapp?, showPhone?, showEmail?, showPhoto?, showStats?, allowWhatsapp? }   my choices       signed-in
+//                                          (marketing changes are consent records, visibility changes are audited; 26dc)
 //   privacy/consent/accept { kinds: [PRIVACY, TERMS] }     I have read the current version                                      signed-in
 //   privacy/request { kind, details }      a data subject request (access, correction, deletion, objection, question ...)    signed-in
 //   privacy/request/cancel { id }          withdraw my own open request                                                          signed-in
@@ -20,7 +21,7 @@
 //   privacy/admin/retention/preview { category } | privacy/admin/retention/run { category, confirm: 'RUN' }                    admin
 //   privacy/admin/incidents | privacy/admin/incident/save { id?, ...fields }                                                    admin
 //   privacy/admin/audit { playerId? }      the append-only privacy audit                                                         admin
-// Hooks used by core.js: onRegister(player, fields), phoneHidden(playerId), marketingOptIns(ids).
+// Hooks used by core.js: onRegister(player, fields), visibilityRows() (26dc: who shows what to other players).
 
 import * as R from './rules.js';
 
@@ -47,14 +48,16 @@ export function makePrivacy({ db, E, whoIs, auth = null, storage = null, readSta
   }
   async function prefsOf(playerId) {
     const r = must(await db.from('privacy_preferences').select('*').eq('player_id', playerId).maybeSingle());
-    return { marketingWhatsapp: !!(r && r.marketing_whatsapp), showPhone: r ? r.show_phone !== false : true, anonymizedAt: r ? r.anonymized_at : null };
+    const p = must(await db.from('players').select('role').eq('id', playerId).maybeSingle());
+    return Object.assign({ marketingWhatsapp: !!(r && r.marketing_whatsapp), anonymizedAt: r ? r.anonymized_at : null }, R.visibilityOf(r, p ? p.role : 'player'));
   }
   async function savePrefs(playerId, patch) {
-    const cur = await prefsOf(playerId);
-    const row = { player_id: playerId, marketing_whatsapp: patch.marketingWhatsapp !== undefined ? !!patch.marketingWhatsapp : cur.marketingWhatsapp,
-      show_phone: patch.showPhone !== undefined ? !!patch.showPhone : cur.showPhone, updated_at: iso() };
+    // only what was changed is written: a switch nobody touched stays "not chosen" (null), so it keeps following the default
+    const row = { player_id: playerId, updated_at: iso() };
+    if (patch.marketingWhatsapp !== undefined) row.marketing_whatsapp = !!patch.marketingWhatsapp;
+    R.VISIBILITY.forEach(([key, col]) => { if (patch[key] !== undefined) row[col] = !!patch[key]; });
     must(await db.from('privacy_preferences').upsert(row, { onConflict: 'player_id' }));
-    return { marketingWhatsapp: row.marketing_whatsapp, showPhone: row.show_phone };
+    return await prefsOf(playerId);
   }
   async function consent(playerId, purpose, granted, source, actorId, docs) {
     const d = (docs || await currentDocs())[R.PURPOSE_DOC[purpose]] || {};
@@ -137,11 +140,15 @@ export function makePrivacy({ db, E, whoIs, auth = null, storage = null, readSta
     const before = await prefsOf(who.userId);
     const patch = {};
     if (req.marketingWhatsapp !== undefined) patch.marketingWhatsapp = R.accepted(req.marketingWhatsapp);
-    if (req.showPhone !== undefined) patch.showPhone = R.accepted(req.showPhone);
+    R.VISIBILITY.forEach(([key]) => { if (req[key] !== undefined) patch[key] = R.accepted(req[key]); });
     if (!Object.keys(patch).length) return fail('Nothing to change.');
-    const after = await savePrefs(who.userId, patch);
+    let after;
+    try { after = await savePrefs(who.userId, patch); }
+    catch (e) { if (/show_|allow_whatsapp/.test(String(e && e.message))) return fail('These switches are not set up on the server yet. Run supabase/61_player_privacy_defaults.sql in Supabase.'); throw e; }
     if (patch.marketingWhatsapp !== undefined && patch.marketingWhatsapp !== before.marketingWhatsapp) await consent(who.userId, 'MARKETING_WHATSAPP', patch.marketingWhatsapp, 'PRIVACY_CENTER', who.userId);
-    if (patch.showPhone !== undefined && patch.showPhone !== before.showPhone) await audit(who.userId, 'VISIBILITY', who.userId, '', patch.showPhone ? 'Phone number shown to other players.' : 'Phone number hidden from other players.');
+    for (const [key, , label] of R.VISIBILITY) {
+      if (patch[key] !== undefined && patch[key] !== before[key]) await audit(who.userId, 'VISIBILITY', who.userId, '', label + (patch[key] ? ' switched on for other players.' : ' switched off for other players.'));
+    }
     return ok({ prefs: after });
   }
   async function acceptDocs(who, req) {
@@ -347,10 +354,17 @@ export function makePrivacy({ db, E, whoIs, auth = null, storage = null, readSta
     await consent(player.id, 'MARKETING_WHATSAPP', mk, 'REGISTER', player.id, docs);
     await savePrefs(player.id, { marketingWhatsapp: mk });
   }
-  /** True when the player asked to hide their phone number from other players. Defaults to false (today's behaviour). */
-  async function phoneHidden(playerId) {
-    try { const r = must(await db.from('privacy_preferences').select('show_phone').eq('player_id', String(playerId || '')).maybeSingle()); return !!r && r.show_phone === false; }
-    catch (e) { return false; }
+  /** 26dc: every privacy_preferences row, by player id. Without the table (60 not run yet) nobody has chosen anything: the private defaults apply. */
+  async function visibilityRows() {
+    const out = new Map();
+    try {
+      for (let from = 0; ; from += 1000) {
+        const rows = must(await db.from('privacy_preferences').select('*').order('player_id').range(from, from + 999));
+        rows.forEach((r) => out.set(r.player_id, r));
+        if (rows.length < 1000) break;
+      }
+    } catch (e) { if (!missing(e)) throw e; }
+    return out;
   }
 
   // ------------------------------------------------------------ routing
@@ -398,5 +412,5 @@ export function makePrivacy({ db, E, whoIs, auth = null, storage = null, readSta
     }
   }
 
-  return { handle, onRegister, phoneHidden, buildExport, ROUTES: ['privacy/documents'].concat(Object.keys(PLAYER), Object.keys(ADMIN)) };
+  return { handle, onRegister, visibilityRows, buildExport, ROUTES: ['privacy/documents'].concat(Object.keys(PLAYER), Object.keys(ADMIN)) };
 }

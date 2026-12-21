@@ -28,7 +28,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql', '59_event_set_points.sql', '60_data_protection.sql']) await db0.exec(sql(f));
+for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql', '59_event_set_points.sql', '60_data_protection.sql', '61_player_privacy_defaults.sql', '62_organizer_privacy_defaults.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -747,7 +747,7 @@ await test('v25: players cannot edit, delete or reset other players (organizer e
   assert.equal((await call({ action: 'act', token: ptok, name: 'deleteUser', args: { userId: other.id } })).ok, false);
   assert.equal((await call({ action: 'resetPassword', token: ptok, playerId: other.id, newPassword: 'abcdef' })).ok, false);
   const pr = await call({ action: 'playerProfile', token: ptok, id: other.id });                                              // reading the card is allowed
-  assert.equal(pr.ok, true); assert.ok(pr.profile.whatsappUrl); assert.equal(pr.profile.canManage, false); assert.equal(pr.profile.address, undefined);
+  assert.equal(pr.ok, true); assert.equal(pr.profile.whatsappUrl, '', '26dc: private until switched on'); assert.equal(pr.profile.canManage, false); assert.equal(pr.profile.address, undefined);
 });
 await test('v26: league picture upload, active/closed tournaments, grouped My Games', async () => {
   const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
@@ -830,6 +830,9 @@ await test('v26c: Create Match - create, join by link, assign, lock result, publ
   assert.equal((await call({ action: 'act', token: tok[0], name: 'submitMatchResult', args: { id, sets: [[0, 6]] } })).ok, false);                  // locked
   const g = await call({ action: 'pmatches/get', token: tok[2], id }); assert.equal(g.ok, true); assert.equal(g.match.status, 'COMPLETED'); assert.equal(g.enrollments.length, 4);
   const lst = await call({ action: 'pmatches/list', token: tok[2], q: pls[0].firstName }); assert.equal(lst.ok, true); assert.ok(lst.matches.some((m) => m.id === id));
+  assert.equal((await call({ action: 'pmatches/stats', token: tok[2], playerId: pls[0].id })).statsHidden, true, '26dc: statistics are private until switched on');
+  assert.equal(lst.players.find((p) => p.id === pls[0].id).stats, null);
+  assert.equal((await call({ action: 'privacy/prefs/set', token: tok[0], showStats: true })).ok, true);
   const st = await call({ action: 'pmatches/stats', token: tok[2], playerId: pls[0].id }); assert.equal(st.stats.wins, 1); assert.equal(st.stats.points, 3); assert.equal(st.history.length, 1);
   const lose = await call({ action: 'pmatches/stats', token: tok[2], playerId: pls[2].id }); assert.equal(lose.stats.losses, 1);
   const snap = await call({ action: 'snapshot', token: tok[2] }); assert.ok(snap.state.playerMatches.some((m) => m.id === id));                    // matches are public
@@ -839,6 +842,8 @@ await test('v26c: Create Match - create, join by link, assign, lock result, publ
   const sid = s1.result.matchId;
   const inv = await call({ action: 'pmatches/invite', id: sid }); assert.equal(inv.ok, true); assert.equal(inv.invite.openPlaces, 1); assert.equal(inv.invite.typeLabel, 'Singles');
   const ph = (await rows(`select phone from players where id = $1`, [pls[5].id]))[0].phone, dg = String(ph).replace(/\D/g, '').slice(-5);
+  assert.ok(!(await call({ action: 'pmatches/players', token: tok[0], q: dg, matchId: sid })).players.some((p) => p.id === pls[5].id), '26dc: a private number is not searchable');
+  await rows(`insert into privacy_preferences (player_id, show_phone) values ($1, true) on conflict (player_id) do update set show_phone = true`, [pls[5].id]);
   const srch = await call({ action: 'pmatches/players', token: tok[0], q: dg, matchId: sid }); assert.equal(srch.ok, true); assert.ok(srch.players.some((p) => p.id === pls[5].id)); assert.ok(!JSON.stringify(srch).includes(ph));
   assert.equal((await call({ action: 'pmatches/players', q: dg })).auth, true);
   assert.equal((await call({ action: 'act', token: org.token, name: 'assignMatchPlayer', args: { id: sid, playerId: pls[5].id, side: 'B' } })).ok, true);
@@ -860,7 +865,7 @@ await test('v26c: Create Match - create, join by link, assign, lock result, publ
   assert.equal((await call({ action: 'act', token: org.token, name: 'assignMatchPlayer', args: { id: tid2, playerId: pls[4].id, side: 'B' } })).ok, true);
   assert.equal((await call({ action: 'act', token: tok[0], name: 'submitMatchResult', args: { id: tid2, sets: [[6, 3], [2, 6]] } })).ok, true);
   row = (await rows(`select * from "playerMatches" where id = $1`, [tid2]))[0]; assert.equal(row.isLocked, true); assert.equal(row.winner, ''); assert.equal(row.winnerId, ''); assert.deepEqual(row.resultBlocks, ['6-3', '2-6']);
-  const tst = await call({ action: 'pmatches/stats', token: tok[0], playerId: pls[4].id }); assert.equal(tst.stats.ties, 1); assert.equal(tst.stats.tieMatches, 1); assert.equal(tst.stats.wins, 0); assert.equal(tst.stats.setsWon, 1); assert.equal(tst.stats.setsLost, 1);
+  const tst = await call({ action: 'pmatches/stats', token: org.token, playerId: pls[4].id }); assert.equal(tst.stats.ties, 1); assert.equal(tst.stats.tieMatches, 1); assert.equal(tst.stats.wins, 0); assert.equal(tst.stats.setsWon, 1); assert.equal(tst.stats.setsLost, 1);
   assert.equal((await call({ action: 'pmatches/list', token: tok[0], result: 'TIE', playerId: pls[4].id })).matches.length, 1);
   const full = (await rows(`select "userId", body, "matchId" from alerts where title = 'Match full'`)).filter((a) => a.matchId === id);
   assert.deepEqual(full.map((a) => a.userId).sort(), [pls[0].id, pls[1].id, pls[2].id, pls[3].id].sort()); assert.ok(full.every((a) => a.body === 'Your match is now full. Get ready!'));
@@ -3544,7 +3549,8 @@ console.log('store.js in Supabase mode');
     await test('26da overview: my own data, choices, consents and requests; documents to re-read for accounts made before 26da', async () => {
       const o = await P({ action: 'privacy/overview', token: ana.token });
       assert.equal(o.ok, true, o.error); assert.equal(o.me.id, ana.userId); assert.ok(o.me.phone); assert.deepEqual(o.needsAck, []);
-      assert.equal(o.prefs.showPhone, true); assert.equal(o.prefs.marketingWhatsapp, false); assert.equal(o.consents.length, 3);
+      for (const k of ['showPhone', 'showEmail', 'showPhoto', 'showStats', 'allowWhatsapp']) assert.equal(o.prefs[k], false, '26dc: a new player starts private: ' + k);
+      assert.equal(o.prefs.marketingWhatsapp, false); assert.equal(o.consents.length, 3);
       assert.equal((await P({ action: 'privacy/overview' })).auth, true, 'signed-out callers are refused');
       const adm = await P({ action: 'privacy/overview', token: orgT.token }); assert.deepEqual(adm.needsAck, ['PRIVACY', 'TERMS'], 'an older account is asked to read the current versions');
       assert.deepEqual((await P({ action: 'privacy/consent/accept', token: orgT.token, kinds: ['PRIVACY', 'TERMS'] })).needsAck, []);
@@ -3561,7 +3567,8 @@ console.log('store.js in Supabase mode');
       assert.equal((await rows(`select action from privacy_audit where player_id = $1 and action = 'EXPORTED'`, [ana.userId])).length, 1, 'audited');
     });
     await test('26da choices: hide my phone from other players (organizers still see it); marketing changes are consent records', async () => {
-      assert.ok((await P({ action: 'players/profile', token: ben.token, id: ana.userId })).profile.phone, 'visible by default (unchanged behaviour)');
+      assert.equal((await P({ action: 'privacy/prefs/set', token: ana.token, showPhone: true })).ok, true);
+      assert.ok((await P({ action: 'players/profile', token: ben.token, id: ana.userId })).profile.phone, 'visible once switched on');
       assert.equal((await P({ action: 'privacy/prefs/set', token: ana.token, showPhone: false, marketingWhatsapp: true })).ok, true);
       const seen = (await P({ action: 'players/profile', token: ben.token, id: ana.userId })).profile;
       assert.equal(seen.phone, ''); assert.equal(seen.whatsappUrl, ''); assert.equal(seen.phoneHidden, true);
@@ -3572,6 +3579,46 @@ console.log('store.js in Supabase mode');
       await P({ action: 'privacy/prefs/set', token: ana.token, marketingWhatsapp: false });
       assert.equal((await rows(`select count(*)::int n from privacy_consents where player_id = $1 and purpose = 'MARKETING_WHATSAPP'`, [ana.userId]))[0].n, 3, 'withdrawal recorded');
       assert.equal((await P({ action: 'privacy/prefs/set', token: ana.token })).ok, false);
+    });
+    await test('26dc private profiles: phone, email, picture, statistics and WhatsApp stay hidden from players until each is switched on', async () => {
+      const PIC = 'https://files.test/images/players/ana-secret.jpg', phone = (await rows('select phone from players where id = $1', [ana.userId]))[0].phone;
+      await rows(`update players set "photoUrl" = $2, email = 'ana@example.com' where id = $1`, [ana.userId, PIC]);
+      const card = async (who) => (await P({ action: 'players/profile', token: who.token, id: ana.userId })).profile;
+      const row = async (who) => (await P({ action: 'snapshot', token: who.token })).state.players.find((p) => p.id === ana.userId);
+      const set = async (o) => { const r = await P(Object.assign({ action: 'privacy/prefs/set', token: ana.token }, o)); assert.equal(r.ok, true, r.error); return r.prefs; };
+      await set({ showPhone: false });
+      let c = await card(ben), s = await row(ben);
+      assert.deepEqual(c.hidden, { phone: true, email: true, photo: true, stats: true, whatsapp: true });
+      assert.deepEqual([c.phone, c.email, c.photoUrl, c.whatsappUrl, c.stats, c.achievements, c.tournaments.length], ['', '', '', '', null, null, 0]);
+      assert.deepEqual([s.photoUrl, s.phone, s.email, s.canWhatsapp, s.statsHidden], ['', '', '', false, true]);
+      // no route a player can call carries the picture, the e-mail or the number, and a search by number finds nobody
+      const digits = phone.replace(/\D/g, '');
+      for (const req of [{ action: 'snapshot' }, { action: 'players/profile', id: ana.userId }, { action: 'players/search', q: 'anapriv' }, { action: 'pmatches/players', q: 'anapriv' }, { action: 'pmatches/list', q: 'anapriv' }, { action: 'dashboard' }, { action: 'pmatches/dashboard' }, { action: 'pmatches/history' }, { action: 'act', name: 'setPreferredTheme', args: { theme: 'default' } }]) {
+        const r = await P(Object.assign({ token: ben.token }, req)); assert.equal(r.ok, true, req.action + ' ' + r.error);
+        const txt = JSON.stringify(r); for (const v of [PIC, 'ana@example.com', phone, digits, digits.slice(-9)]) assert.ok(!txt.includes(v), req.action + ' leaks ' + v);
+      }
+      const found = await P({ action: 'players/search', token: ben.token, q: 'anapriv' }); assert.equal(found.players.length, 1, 'still found by name'); assert.equal(found.players[0].phone, '');
+      for (const a of ['players/search', 'pmatches/players']) assert.ok(!(await P({ action: a, token: ben.token, q: digits })).players.some((p) => p.id === ana.userId), a + ' by number');
+      // one switch at a time
+      await set({ showPhone: true }); c = await card(ben); assert.equal(c.phone, phone); assert.equal(c.whatsappUrl, '', 'a visible number is not a WhatsApp permission'); assert.equal(c.photoUrl, '');
+      await set({ showPhone: false, allowWhatsapp: true }); c = await card(ben); assert.equal(c.phone, ''); assert.match(c.whatsappUrl, /wa\.me/); assert.equal((await row(ben)).canWhatsapp, true);
+      await set({ showEmail: true }); assert.equal((await card(ben)).email, 'ana@example.com');
+      await set({ showPhoto: true }); assert.equal((await card(ben)).photoUrl, PIC); assert.equal((await row(ben)).photoUrl, PIC);
+      await set({ showStats: true }); c = await card(ben); assert.ok(c.stats && c.achievements); assert.equal((await row(ben)).statsHidden, false);
+      const off = await set({ showPhone: false, showEmail: false, showPhoto: false, showStats: false, allowWhatsapp: false });
+      assert.deepEqual([off.showEmail, off.showPhoto, off.showStats, off.allowWhatsapp], [false, false, false, false]);
+      // I and the organizers see everything; reading never changed what is stored
+      for (const who of [ana, orgT]) { c = await card(who); assert.deepEqual([c.phone, c.email, c.photoUrl], [phone, 'ana@example.com', PIC]); assert.ok(c.stats && c.whatsappUrl); assert.equal(c.hidden, undefined); assert.equal((await row(who)).photoUrl, PIC); }
+      const db1 = (await rows('select phone, email, "photoUrl" from players where id = $1', [ana.userId]))[0]; assert.deepEqual([db1.phone, db1.email, db1.photoUrl], [phone, 'ana@example.com', PIC]);
+      assert.ok((await rows(`select detail from privacy_audit where player_id = $1 and action = 'VISIBILITY'`, [ana.userId])).some((x) => /Statistics switched on/.test(x.detail)), 'audited');
+    });
+    await test('26dc organizers are visible to players by default, until they switch something off', async () => {
+      const oid = orgT.userId; await rows(`update players set phone = '+971500007777', email = 'org@example.com' where id = $1`, [oid]);
+      await rows('delete from privacy_preferences where player_id = $1', [oid]);
+      const card = async () => (await P({ action: 'players/profile', token: ben.token, id: oid })).profile;
+      let c = await card(); assert.deepEqual([c.phone, c.email], ['+971500007777', 'org@example.com']); assert.ok(c.whatsappUrl && c.stats);
+      assert.equal((await P({ action: 'privacy/prefs/set', token: orgT.token, showPhone: false, allowWhatsapp: false })).ok, true);
+      c = await card(); assert.equal(c.phone, ''); assert.equal(c.whatsappUrl, ''); assert.equal(c.email, 'org@example.com', 'the rest stays on');
     });
     let reqId;
     await test('26da requests: a player files and cancels their own; one open request per kind; strangers cannot touch it', async () => {

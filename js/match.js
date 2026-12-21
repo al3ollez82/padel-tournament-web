@@ -361,7 +361,7 @@
   }
   function playerSummary(p) {
     return '<div class="card stack-s"><div class="row">' + pav(p, 'big') + '<div class="grow"><h3><button type="button" class="linklike" data-act="profile" data-id="' + esc(p.id) + '">' + esc(p.name) + '</button></h3><p class="muted small">Match statistics</p></div>' +
-      '<a class="btn ghost small" href="#/matches?p=' + esc(p.id) + '">History</a></div>' + statTiles(p.stats) + '</div>';
+      '<a class="btn ghost small" href="#/matches?p=' + esc(p.id) + '">History</a></div>' + ((E.playerById(S.state, p.id) || {}).statsHidden ? '<p class="muted small">This player keeps their statistics private.</p>' : statTiles(p.stats)) + '</div>';
   }
 
   /* ---------------------------------------------------------------- filters under "Match status": date (single or range), win / lose, player. They combine and update the list as you type. */

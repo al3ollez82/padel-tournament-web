@@ -58,7 +58,7 @@ RLS on, no grants to `anon` / `authenticated`: only the `api` function (service 
 |---|---|
 | `privacy_documents` | policy versions (PRIVACY, TERMS, COOKIES, MARKETING), one CURRENT per kind |
 | `privacy_consents` | append-only record of each acknowledgement / marketing choice with the document version |
-| `privacy_preferences` | per player: `marketing_whatsapp` (default false), `show_phone` (default true), `anonymized_at` |
+| `privacy_preferences` | per player: `marketing_whatsapp` (default false), `show_phone`, `show_email`, `show_photo`, `show_stats`, `allow_whatsapp` (26dc; null = not chosen: private for players, visible for organizers), `anonymized_at` |
 | `privacy_requests` | access / export / correction / deletion / objection / restriction / question requests and their handling |
 | `privacy_audit` | append-only log of privacy actions |
 | `data_retention_policies` | per data category: period (null = not decided), action, automated, enabled |

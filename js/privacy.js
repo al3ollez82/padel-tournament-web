@@ -1,7 +1,7 @@
 /*
  * v26da: Privacy Center (#/privacy), for every signed-in person.
  *   tabs  data      what the app keeps about me, Download my data (JSON), ask for a correction
- *         choices   phone number visible to other players, club news on WhatsApp (marketing, opt-in), match messages on WhatsApp
+ *         choices   what other players can see of me (26dc: phone, email, picture, statistics, WhatsApp contact; also on Profile), club news on WhatsApp (marketing, opt-in), match messages on WhatsApp
  *         requests  my privacy requests (access, copy, correction, deletion, objection, ...), cancel an open one, delete my account
  *         history   my consent history and the current policy versions
  * Everything goes through the Supabase server (privacy/... routes in supabase/functions/api/privacy/service.js); the server
@@ -31,7 +31,7 @@
     S.privacy('overview').then(function (r) {
       pv.loading = false;
       if (r && r.ok) { pv.data = r; pv.error = ''; } else { pv.error = (r && r.error) || 'Could not load.'; }
-      if (UI.route && UI.route.parts[0] === 'privacy') UI.render(true);
+      if (UI.route && ['privacy', 'profile'].indexOf(UI.route.parts[0]) >= 0) UI.render(true);
     });
   }
   UI.privacyReload = function () { pv.data = null; load(true); };
@@ -61,11 +61,32 @@
       '<label class="field"><span>What should be corrected</span><textarea class="input" name="details" rows="3" maxlength="2000" required placeholder="For example: my phone number is now +971 50 ..."></textarea></label>' +
       '<button class="btn" type="submit">Send correction request</button></form>';
   }
+  /** 26dc: what other players can see of me. Everything starts private for players and on for organizers (decided on the server). */
+  var VISIBLE = [
+    ['showPhone', 'Mobile number', 'Shown on your player card.'],
+    ['showEmail', 'Email address', 'Shown on your player card.'],
+    ['showPhoto', 'Profile picture', 'Shown wherever your name appears with a picture. Off: a plain icon.'],
+    ['showStats', 'Statistics', 'Your career statistics, achievements and tournaments on your player card.'],
+    ['allowWhatsapp', 'WhatsApp contact', 'Players can tap "Contact on WhatsApp". The chat shows them your number.']
+  ];
+  function visibilityCard(p) {
+    return '<section class="card stack-s" id="visibility"><h3>What other players can see</h3>' +
+      '<p class="muted small">Only what you switch on is visible to other players. Organizers and admins always see your details. Your name, level, match results and rankings stay visible, because they are part of the tournaments.</p>' +
+      VISIBLE.map(function (x) {
+        return '<label class="row"><span class="switch"><input type="checkbox" data-change="pv-vis" data-key="' + x[0] + '"' + (p[x[0]] === true ? ' checked' : '') + ' aria-label="' + esc(x[1]) + '"><i></i></span>' +
+          '<span class="grow small"><b>' + esc(x[1]) + '</b><br><span class="muted">' + esc(x[2]) + '</span></span></label>';
+      }).join('') + '</section>';
+  }
+  /** The same card on the Profile page (js/player.js). Empty without the Supabase server. */
+  UI.visibilityCard = function () {
+    if (S.mode !== 'supabase') return '';
+    load();
+    if (pv.data) return visibilityCard(pv.data.prefs || {});
+    return '<section class="card stack-s" id="visibility"><h3>What other players can see</h3>' + (pv.error ? '<div class="banner bad" role="alert">' + esc(pv.error) + '</div><button class="btn ghost small" data-act="pv-reload">Try again</button>' : '<div class="loading" role="status">Loading…</div>') + '</section>';
+  };
   function choicesTab(r) {
     var p = r.prefs || {};
-    return '<section class="card stack-s"><h3>Who sees my phone number</h3>' +
-      sw('pv-show-phone', p.showPhone !== false, 'Show my phone number to other players') +
-      '<p class="muted small">On: players can see your number on your profile, to arrange matches with you. Off: only organizers and admins see it. Your name, picture, level and results stay visible to members either way, because they are part of the tournament records.</p></section>' +
+    return visibilityCard(p) +
       '<section class="card stack-s"><h3>Club news on WhatsApp</h3>' +
       sw('pv-marketing', !!p.marketingWhatsapp, 'Send me club news and offers on WhatsApp') +
       '<p class="muted small">Optional and off unless you switch it on. You can change it any time; we keep a record of each change.</p></section>' +
@@ -148,9 +169,16 @@
     el.disabled = true;
     S.privacy('request/cancel', { id: el.dataset.id }).then(function (r) { el.disabled = false; done(r, 'Request cancelled.'); });
   };
-  C['pv-show-phone'] = function (el) {
-    var on = el.checked;
-    S.privacy('prefs/set', { showPhone: on }).then(function (r) { if (!done(r, on ? 'Players can see your phone number.' : 'Your phone number is hidden from other players.')) el.checked = !on; });
+  C['pv-vis'] = function (el) {
+    var on = el.checked, key = el.dataset.key, args = {}; args[key] = on;
+    var item = VISIBLE.filter(function (x) { return x[0] === key; })[0];
+    el.disabled = true;
+    S.privacy('prefs/set', args).then(function (r) {
+      el.disabled = false;
+      if (!r || !r.ok) { el.checked = !on; UI.toast((r && r.error) || 'Could not save.', true); return; }
+      if (pv.data) pv.data.prefs = r.prefs;
+      UI.toast(item[1] + (on ? ': on. Other players can see or use it.' : ': off. Private.'));
+    });
   };
   C['pv-marketing'] = function (el) {
     var on = el.checked;

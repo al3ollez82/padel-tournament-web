@@ -10,7 +10,7 @@ import { detectEvents, dueReminders, queueEvents } from './notifications/events.
 import { makeEvents } from './events/service.js';
 import { makeMarket } from './market/service.js';
 import { makePrivacy } from './privacy/service.js';
-import { accepted as privacyAccepted } from './privacy/rules.js';
+import { accepted as privacyAccepted, visibilityOf } from './privacy/rules.js';
 
 const PAGE = 1000;
 const AGE_MSG = 'You must be 14 or older to create an account.';      // 26da: minimum age 14 (club rule)
@@ -117,12 +117,37 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
     return p ? { userId: p.id, role: p.role || 'player' } : null;
   }
 
-  /** What a given person may see: players get nobody else's phone/address and no organizer alerts. */
-  function publicState(state, who) {
+  /**
+   * 26dc: the state as this person may read it. For players, the picture and phone number of everybody who has not switched them on
+   * are blank (so a search by phone number does not find them either). Read routes only: never save a state that came from here.
+   */
+  async function readStateFor(who, only) {
+    const [state, prefs] = await Promise.all([readState(only), E.isOrganizerRole(who.role) ? null : privacy.visibilityRows()]);
+    return prefs ? maskPlayers(state, who, prefs) : state;
+  }
+  function maskPlayers(state, who, prefs) {
+    state.players = state.players.map((p) => {
+      if (p.id === who.userId) return p;
+      const v = visibilityOf(prefs.get(p.id), p.role);
+      return Object.assign({}, p, { photoUrl: v.showPhoto ? p.photoUrl : '', phone: v.showPhone ? p.phone : '' });
+    });
+    return state;
+  }
+
+  /** What a given person may see: players get nobody else's phone/address and no organizer alerts. prefs = privacy.visibilityRows() (26dc). */
+  function publicState(state, who, prefs) {
     if (!E.isOrganizerRole(who.role)) state = E.stripHiddenPlayers(E.stripHiddenTests(state, who.userId, who.role), who.userId, who.role);      // v26av: no test / pending players   // test tournaments reach only the people an organizer entered
     const out = JSON.parse(JSON.stringify(state));
     const org = E.isOrganizerRole(who.role);
-    out.players = out.players.map((p) => { if (!org && p.id !== who.userId) { p.phone = ''; p.email = ''; p.address = ''; p.joinedOn = ''; } return p; });
+    out.players = out.players.map((p) => {
+      if (org || p.id === who.userId) return p;
+      const v = visibilityOf(prefs.get(p.id), p.role);      // 26dc: private until the player switches it on
+      p.canWhatsapp = v.allowWhatsapp && !!E.whatsappLink(p.phone);
+      p.statsHidden = !v.showStats;
+      if (!v.showPhoto) p.photoUrl = '';
+      p.phone = ''; p.email = ''; p.address = ''; p.joinedOn = '';
+      return p;
+    });
     if (!org) out.alerts = out.alerts.filter((a) => a.audience === 'PLAYER' && (!a.userId || a.userId === who.userId));
     // league data: only what the league visibility rules allow (members, and replacements for their own day)
     if (!org) Object.assign(out, E.leagueStateFor(state, who.userId, who.role));
@@ -276,13 +301,13 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
   }
 
   async function snapshot(req) {
-    const [who, state] = await Promise.all([whoIs(req.token), readState()]);      // v26j: sign-in check and data read together
+    const [who, state, prefs] = await Promise.all([whoIs(req.token), readState(), privacy.visibilityRows()]);      // v26j: sign-in check and data read together
     if (!who) return fail('Please sign in again.', { auth: true });
-    return ok({ state: publicState(state, who), role: who.role, serverTime: new Date().toISOString() });
+    return ok({ state: publicState(state, who, prefs), role: who.role, serverTime: new Date().toISOString() });
   }
 
   async function act(req) {
-    const [who, state] = await Promise.all([whoIs(req.token), readState()]);
+    const [who, state, prefs] = await Promise.all([whoIs(req.token), readState(), privacy.visibilityRows()]);
     if (!who) return fail('Please sign in again.', { auth: true });
     const before = JSON.parse(JSON.stringify(state));
     const name = String(req.name || ''), args = req.args || {};
@@ -311,7 +336,7 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
       if (k === 'ok') return;
       if (v && typeof v === 'object' && v.id) result[k === 'player' ? 'playerId' : k + 'Id'] = v.id; else result[k] = v;
     });
-    return ok({ result, state: publicState(state, who) });
+    return ok({ result, state: publicState(state, who, prefs) });
   }
 
   async function live(req) {
@@ -338,7 +363,7 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
   async function dashboard(req) {
     const who = await whoIs(req.token);
     if (!who) return fail('Please sign in again.', { auth: true });
-    const state = await readState();
+    const state = await readStateFor(who);
     return ok({ dashboard: E.playerDashboard(state, who.userId, req.tid || ''), serverTime: new Date().toISOString() });
   }
 
@@ -403,17 +428,25 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
     const status = req.status === 'closed' ? 'closed' : 'active';
     return ok({ status, tournaments: E.tournamentsByStatus(state, status, { userId: who.userId, role: who.role }).map((t) => ({ id: t.id, name: t.name, type: t.type, category: E.categoryOf(t), level: t.level, date: t.date, location: t.location, imageUrl: t.imageUrl || '', status: E.tournamentStatus(t) })) });
   }
+  /** 26dc: may this person see that player's statistics? (id, role) => true / false */
+  async function statsVisible(who) {
+    if (E.isOrganizerRole(who.role)) return () => true;
+    const prefs = await privacy.visibilityRows();
+    return (id, role) => id === who.userId || visibilityOf(prefs.get(id), role).showStats;
+  }
   /** Create Match module (public to every signed-in player): list / search, one match, a player's statistics + history. */
   async function pmatchesList(req) {
     const who = await whoIs(req.token);
     if (!who) return fail('Please sign in again.', { auth: true });
-    const state = await readState();
-    return ok({ matches: E.playerMatchesList(state, { userId: who.userId, role: who.role }, { q: req.q, playerId: req.playerId, status: req.status, type: req.type, from: req.from, to: req.to, result: req.result }), players: E.matchPlayerSearch(state, req.q) });
+    const state = await readStateFor(who);
+    const shows = await statsVisible(who);
+    const players = E.matchPlayerSearch(state, req.q).map((p) => (shows(p.id, (E.playerById(state, p.id) || {}).role) ? p : Object.assign({}, p, { stats: null, statsHidden: true })));
+    return ok({ matches: E.playerMatchesList(state, { userId: who.userId, role: who.role }, { q: req.q, playerId: req.playerId, status: req.status, type: req.type, from: req.from, to: req.to, result: req.result }), players });
   }
   async function pmatchesGet(req) {
     const who = await whoIs(req.token);
     if (!who) return fail('Please sign in again.', { auth: true });
-    const state = await readState();
+    const state = await readStateFor(who);
     const m = E.pmById(state, String(req.id || ''));
     if (!m) return fail('Match not found.');
     return ok({ match: E.matchView(state, m, { userId: who.userId, role: who.role }), enrollments: E.matchEnrollments(state, m.id) });
@@ -422,14 +455,14 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
   async function pmatchesPlayers(req) {
     const who = await whoIs(req.token);
     if (!who) return fail('Please sign in again.', { auth: true });
-    const state = await readState();
+    const state = await readStateFor(who);
     return E.searchMatchPlayers(state, who.userId, req.q, String(req.matchId || ''), String(req.scope || ''));
   }
   /** MatchHistory rows for the History tabs: { type: 'TEAM' | 'INDIVIDUAL' } -> matches with their views (individual = one-on-one). */
   async function pmatchesHistory(req) {
     const who = await whoIs(req.token);
     if (!who) return fail('Please sign in again.', { auth: true });
-    const state = await readState();
+    const state = await readStateFor(who);
     const type = req.type === 'INDIVIDUAL' || req.type === 'individual' ? 'INDIVIDUAL' : req.type === 'TEAM' || req.type === 'team' ? 'TEAM' : '';
     return ok({ history: E.matchHistoryRows(state, { type }), matches: E.playerMatchesList(state, { userId: who.userId, role: who.role }, { type }) });
   }
@@ -442,27 +475,28 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
   async function pmatchesDashboard(req) {
     const who = await whoIs(req.token);
     if (!who) return fail('Please sign in again.', { auth: true });
-    const state = await readState();
+    const state = await readStateFor(who);
     return ok(E.dashboardMatch(state, who.userId, { userId: who.userId, role: who.role }));
   }
   async function pmatchesStats(req) {
     const who = await whoIs(req.token);
     if (!who) return fail('Please sign in again.', { auth: true });
-    const state = await readState();
+    const state = await readStateFor(who);
     const pid = String(req.playerId || who.userId);
+    if (!(await statsVisible(who))(pid, (E.playerById(state, pid) || {}).role)) return fail('This player keeps their statistics private.', { statsHidden: true });
     return ok({ stats: E.playerMatchStats(state, pid), history: E.playerMatchHistory(state, pid, { userId: who.userId, role: who.role }) });
   }
   /** My Games: the groups (tournaments and leagues the caller plays in), or the matches of one group { kind, id }. */
   async function games(req) {
     const who = await whoIs(req.token);
     if (!who) return fail('Please sign in again.', { auth: true });
-    const state = await readState();
+    const state = await readStateFor(who);
     return ok(E.myGames(state, who.userId));
   }
   async function gameMatches(req) {
     const who = await whoIs(req.token);
     if (!who) return fail('Please sign in again.', { auth: true });
-    const state = await readState();
+    const state = await readStateFor(who);
     return E.myGameMatches(state, who.userId, { kind: req.kind === 'LEAGUE' ? 'LEAGUE' : 'TOURNAMENT', id: String(req.id || '') });
   }
 
@@ -485,7 +519,7 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
   async function search(req) {
     const who = await whoIs(req.token);
     if (!who) return fail('Please sign in again.', { auth: true });
-    const state = await readState(['tournaments', 'teams']);
+    const state = await readStateFor(who, ['tournaments', 'teams']);
     return E.searchPlayers(state, who.userId, req.q, req.tid || '', req.source || '');
   }
 
@@ -494,10 +528,17 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
     if (!who) return fail('Please sign in again.', { auth: true });
     const state = await readState();
     const res = E.playerProfile(state, { userId: who.userId, role: who.role }, String(req.id || req.playerId || ''));
-    // 26da: a player may hide their phone number from other players (organizers and admins still see it)
-    if (res && res.ok && res.profile.id !== who.userId && !E.isOrganizerRole(who.role) && (await privacy.phoneHidden(res.profile.id))) {
-      res.profile.phone = ''; res.profile.whatsappUrl = ''; res.profile.phoneHidden = true;
-    }
+    if (!res || !res.ok) return res;
+    const pr = res.profile, p = E.playerById(state, pr.id);
+    if (pr.id === who.userId || E.isOrganizerRole(who.role)) { pr.email = p.email || ''; return res; }
+    // 26dc: other players see only what this person switched on (organizers and admins see everything)
+    const v = visibilityOf((await privacy.visibilityRows()).get(pr.id), p.role);
+    pr.hidden = { phone: !v.showPhone, email: !v.showEmail, photo: !v.showPhoto, stats: !v.showStats, whatsapp: !v.allowWhatsapp };
+    pr.email = v.showEmail ? p.email || '' : '';
+    if (!v.showPhone) { pr.phone = ''; pr.phoneHidden = true; }
+    if (!v.allowWhatsapp) pr.whatsappUrl = '';
+    if (!v.showPhoto) pr.photoUrl = '';
+    if (!v.showStats) { pr.stats = null; pr.achievements = null; pr.tournaments = []; }
     return res;
   }
 
