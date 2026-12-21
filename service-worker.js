@@ -8,15 +8,15 @@
  * - update: a new service worker activates immediately; the page reloads itself when it is safe (not while a score is being entered).
  * BUILD is rewritten by `node tools/build-pwa.js` (a hash of the shell files), so a changed file always means a new cache. */
 'use strict';
-var BUILD = 'v24-e981240bd2';
+var BUILD = 'v24-0c6360ca39';
 var PREFIX = 'jvt-padel-';
 var SHELL_CACHE = PREFIX + 'shell-' + BUILD;
 var RUNTIME_CACHE = PREFIX + 'runtime-' + BUILD;
 var MAX_RUNTIME = 80;
 var SHELL = [
   './', 'index.html', 'offline.html', 'manifest.json',
-  'css/themes.css', 'css/styles.css', 'css/baseline.css', 'css/splash.css', 'fonts/Geist-Variable.woff2', 'fonts/GeistMono-Variable.woff2',
-  'js/splash.js', 'js/config.js', 'js/engine.js', 'js/stats.js', 'js/store.js', 'js/ui.js', 'js/profile.js', 'js/facts.js', 'js/player.js', 'js/coach.js', 'js/league.js', 'js/match.js', 'js/menu.js', 'js/whatsapp.js', 'js/events.js', 'js/market.js', 'js/marketpost.js', 'js/marketlf.js', 'js/marketadmin.js', 'js/eventplay.js', 'js/social.js', 'js/themes.js', 'js/pwa.js', 'js/app.js',
+  'css/themes.css', 'css/styles.css', 'css/baseline.css', 'css/splash.css', 'css/fonts.css', 'fonts/Geist-Variable.woff2', 'fonts/GeistMono-Variable.woff2',
+  'js/splash.js', 'js/config.js', 'js/engine.js', 'js/stats.js', 'js/store.js', 'js/ui.js', 'js/profile.js', 'js/facts.js', 'js/player.js', 'js/coach.js', 'js/league.js', 'js/match.js', 'js/menu.js', 'js/whatsapp.js', 'js/privacy.js', 'js/privacyadmin.js', 'js/events.js', 'js/market.js', 'js/marketpost.js', 'js/marketlf.js', 'js/marketadmin.js', 'js/eventplay.js', 'js/social.js', 'js/themes.js', 'js/pwa.js', 'js/app.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png'
 ];
 
@@ -88,7 +88,7 @@ self.addEventListener('fetch', function (event) {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   if (url.origin === self.location.origin) {
     if (url.pathname.slice(-17) === 'service-worker.js') return;       // always fetched fresh so updates are noticed
-    if (/^\/(privacy-policy|data-deletion)(\.html|\/)?$/.test(url.pathname)) return;   // 26bn: public legal pages load straight from the site, never replaced by the app
+    if (/^\/(privacy-policy|data-deletion|terms-and-conditions|cookie-policy|data-protection|contact-privacy)(\.html|\/)?$/.test(url.pathname)) return;   // 26bn / 26da: public legal pages load straight from the site, never replaced by the app
     if (req.mode === 'navigate') { event.respondWith(pageRequest(event)); return; }
     if (/\.(js|css|json|html)$/.test(url.pathname)) event.respondWith(networkFirst(event)); else event.respondWith(staleWhileRevalidate(event));
     return;

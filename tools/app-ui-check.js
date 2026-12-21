@@ -24,8 +24,8 @@ const port = srv.address().port;
 const SIZES = [['1920', 1920, 1080], ['1440', 1440, 900], ['1280', 1280, 800], ['768', 768, 1024], ['390', 390, 844], ['360', 360, 740]];
 const ROUTES = {
   guest: ['login', 'register', 'forgot'],
-  player: ['home', 'tournaments', 'T', 'T?tab=standings', 'live', 'rankings', 'games', 'history', 'profile', 'alerts', 'requests', 'players', 'league', 'settings', 'themes'],
-  admin: ['coach', 'coach/new', 'coach/T', 'coach/T?tab=matches', 'coach/T?tab=standings', 'coach/registrations', 'coach/players', 'coach/alerts', 'coach/organizers', 'results', 'live', 'league', 'settings']
+  player: ['home', 'tournaments', 'T', 'T?tab=standings', 'live', 'rankings', 'games', 'history', 'profile', 'alerts', 'requests', 'players', 'league', 'settings', 'themes', 'privacy'],
+  admin: ['coach', 'coach/new', 'coach/T', 'coach/T?tab=matches', 'coach/T?tab=standings', 'coach/registrations', 'coach/players', 'coach/alerts', 'coach/organizers', 'results', 'live', 'league', 'settings', 'privacy', 'coach/privacy']
 };
 (async () => {
   const b = await chromium.launch(), problems = []; let pages = 0;

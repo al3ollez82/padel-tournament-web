@@ -416,7 +416,7 @@
     if (isOrganizerRole(p.role)) return true;
     return isJvtResident(p) && allowPlayersCreateMatch(s);
   }
-  var NONJVT_ROUTES = ['home', 'tournaments', 't', 'gallery', 'games', 'history', 'settings', 'themes', 'install', 'myevents'];      // v26bx: My Events (an admin enrolled them)
+  var NONJVT_ROUTES = ['home', 'tournaments', 't', 'gallery', 'games', 'history', 'settings', 'themes', 'install', 'myevents', 'privacy'];      // v26bx: My Events (an admin enrolled them)
   /**
    * What a signed-in person may open and see. `nav` drives the menu, routeAllowed() drives the address bar.
    *  - organizer / admin: everything, Create Match and View Matches always

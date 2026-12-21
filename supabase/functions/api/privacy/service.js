@@ -204,7 +204,7 @@ export function makePrivacy({ db, E, whoIs, auth = null, storage = null, readSta
     must(await db.from('privacy_requests').update(set).eq('id', r.id));
     await audit(who.userId, 'REQUEST_' + to, r.player_id, r.id, set.response ? 'Answer saved.' : '');
     if (to !== r.status && !R.OPEN_STATUSES.includes(to)) {
-      try { must(await db.from('alerts').insert({ id: id('al'), audience: 'PLAYER', userId: r.player_id, kind: 'STATUS', title: 'Your privacy request', body: (R.KIND_LABEL[r.kind] || r.kind) + ': ' + to.toLowerCase().replace('_', ' ') + '. See Privacy & Data Protection.', at: iso(), isRead: false, tournamentId: '', matchId: '' })); } catch (e) { /* optional */ }
+      try { must(await db.from('alerts').insert({ id: id('al'), audience: 'PLAYER', userId: r.player_id, kind: 'STATUS', title: 'Your privacy request', body: (R.KIND_LABEL[r.kind] || r.kind) + ': ' + to.toLowerCase().replace('_', ' ') + '. See Privacy & my data in the app.', at: iso(), isRead: false, tournamentId: '', matchId: '' })); } catch (e) { /* optional */ }
     }
     return ok();
   }

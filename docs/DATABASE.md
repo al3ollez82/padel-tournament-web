@@ -49,3 +49,19 @@ Americano: `americano_group_ranking`, `americano_overall_ranking`, `americano_sa
 
 ## Schema versioning
 Apps Script `SCHEMA_VERSION = '30'`. Supabase has no version table: migrations are applied manually in order (see Technical Debt).
+
+## Data protection tables (26da, `supabase/60_data_protection.sql`)
+
+RLS on, no grants to `anon` / `authenticated`: only the `api` function (service role) reads and writes them.
+
+| Table | What it holds |
+|---|---|
+| `privacy_documents` | policy versions (PRIVACY, TERMS, COOKIES, MARKETING), one CURRENT per kind |
+| `privacy_consents` | append-only record of each acknowledgement / marketing choice with the document version |
+| `privacy_preferences` | per player: `marketing_whatsapp` (default false), `show_phone` (default true), `anonymized_at` |
+| `privacy_requests` | access / export / correction / deletion / objection / restriction / question requests and their handling |
+| `privacy_audit` | append-only log of privacy actions |
+| `data_retention_policies` | per data category: period (null = not decided), action, automated, enabled |
+| `security_incidents` | incident register |
+
+Functions (service role only): `privacy_anonymize_player(jsonb)`, `privacy_retention(jsonb)`. The migration also narrows the `players` column grant to `email`, `preferredTheme`, `photoUrl`, makes `current_player_id()` ignore blocked and non-approved player accounts, removes anonymous EXECUTE on SECURITY DEFINER functions and drops the `images_read` listing policy.
