@@ -231,16 +231,18 @@
     var s = S.state, me = S.me(), id = uid();
     var d = S.dashboard(UI.route.query.tid || '');
     var t = d.tournament;
-    var head = '<div class="row dash-head">' + UI.avatar(d.player || me, 'big') + '<div class="grow"><h1>' + (me ? 'Hello, ' + esc(me.firstName) + '.' : 'Dashboard') + '</h1><p class="muted">Your dashboard on ' + esc(E.BRAND) + '</p></div><a class="btn ghost small" href="#/history">History</a>' + UI.createMatchButton() + '</div>';
-    var ach = UI.sectionHead('Your achievements') + achievementTiles(d.achievements) + (me && UI.matchDashboardSection ? UI.matchDashboardSection(me.id) : '');
+    var chips = (me && E.LEVEL_LABEL[me.level] ? ['Level ' + E.LEVEL_LABEL[me.level]] : []).concat(d.rankings.filter(function (r) { return r.myRank; }).map(function (r) { return '#' + r.myRank + ' in ' + r.groupName; }));
+    var head = UI.dashHero({ player: d.player, me: me, career: d.stats, chips: chips, actions: UI.createMatchButton() });
+    // 26dd: the numbers panel, then this tournament and the created matches side by side, then the trophies (js/dash.js)
+    var ach = UI.dashNumbers(d.stats, id) + UI.dashTrophies(d.achievements) +
+      (me && UI.matchDashboardSection ? UI.matchDashboardSection(me.id, d.tournamentStats ? UI.dashScope('This tournament', t.name, d.tournamentStats, 'Your results in ' + t.name + ' show here.') : '') : '');
     var inv = enterResultCard(s, id) + (UI.partnerRequestCards ? UI.partnerRequestCards() : '') + involvementCards(s, d, id, t) + organizerGroupCards(s, id);
     var active = activeTournamentsSection(s, id);
+    var quick = UI.dashShortcuts();      // 26dd: shortcuts; the Marketplace tile (UI.marketHomeTile, JVT residents) is one of them
     var myEvents = UI.myEventsSection ? UI.myEventsSection() : '';      // v26bx: published events the player is enrolled in
-    myEvents += UI.marketHomeTile ? UI.marketHomeTile() : '';      // v26ce: the Marketplace tile (JVT residents)
     if (!t) {
-      return '<div class="stack">' + head + inv + myEvents + active + ach +
-        (active ? '' : UI.empty('No active tournament', 'There is no active tournament right now. New tournaments appear here as soon as an organizer publishes them.', '<a class="btn" href="#/tournaments">Browse tournaments</a>')) +
-        UI.sectionHead('Career statistics') + tiles(d.stats) + '</div>';
+      return '<div class="stack dash">' + head + quick + inv + myEvents + active +
+        (active ? '' : UI.empty('No active tournament', 'There is no active tournament right now. New tournaments appear here as soon as an organizer publishes them.', '<a class="btn" href="#/tournaments">Browse tournaments</a>')) + ach + '</div>';
     }
     var upcoming = d.nextMatches.filter(function (m) { return m.status !== 'LIVE'; });
     var picker = d.tournaments.length > 1 ?
@@ -249,11 +251,9 @@
     var full = E.tournamentById(s, t.id);
     var team = E.teamOf(s, t.id, id);
     var brackets = UI.brackets(s, t.id, team && team.id);
-    return '<div class="stack">' + head + (d.matchWindow === 'open' ? nextUpCard(d) : '') + inv + picker +
+    return '<div class="stack dash">' + head + (d.matchWindow === 'open' ? nextUpCard(d) : '') + quick + inv + picker +
       (d.matchWindow === 'open' ? matchSections(s, d, id, upcoming, team, brackets) : windowNotice(d, t)) +
-      myEvents + active + ach +
-      UI.sectionHead('This tournament') + (d.tournamentStats ? tiles(d.tournamentStats) : '') +
-      UI.sectionHead('Career statistics') + tiles(d.stats) + '</div>';
+      myEvents + active + ach + '</div>';
   };
   /** v26t: "7 matches: 3 played, 4 to play" so the player sees every match of the group (an 8-player Americano group = 7). */
   function matchCountLine(d) {
@@ -267,13 +267,13 @@
     return (d.live.length ? UI.sectionHead('Live now') + '<div class="stack-s">' + d.live.map(function (m) { return dashMatch(m); }).join('') + '</div>' : '') +
       matchCountLine(d) +
       UI.sectionHead('Upcoming Matches', d.matchCounts ? UI.pill(String(d.matchCounts.upcoming)) : '') +
-      (upcoming.length ? '<div class="stack-s">' + upcoming.map(function (m) { return dashMatch(m); }).join('') + '</div>' :
+      (upcoming.length ? '<div class="dm-grid">' + upcoming.map(function (m) { return dashMatch(m); }).join('') + '</div>' :
         UI.banner(d.nextMatches.length ? 'Your next match is live now.' : 'No scheduled matches yet. Matches appear here as soon as the organizer publishes them.')) +
-      (d.results.length ? UI.sectionHead('Your results', UI.pill(String(d.results.length))) + '<div class="card flat">' + d.results.map(function (m) { return UI.matchRow(s, E.matchById(s, m.id), { myId: id }); }).join('') + '</div>' : '') +
-      UI.sectionHead('Group ranking') +
+      '<div class="dash-two">' + (d.results.length ? '<div class="stack">' + UI.sectionHead('Your results', UI.pill(String(d.results.length))) + '<div class="card flat">' + d.results.map(function (m) { return UI.matchRow(s, E.matchById(s, m.id), { myId: id }); }).join('') + '</div></div>' : '') +
+      '<div class="stack">' + UI.sectionHead('Group ranking') +
       (d.rankings.length ? d.rankings.map(function (r) {
         return '<div class="card flat"><div class="row between wrap pad"><h3>' + esc(r.groupName) + '</h3>' + (r.myRank ? UI.pill('You are #' + r.myRank, 'gold') : '') + '</div>' + UI.rankingRows(r.rows) + '</div>';
-      }).join('') : UI.banner('Your group ranking shows here once the organizer has placed you in a group.')) +
+      }).join('') : UI.banner('Your group ranking shows here once the organizer has placed you in a group.')) + '</div></div>' +
       (brackets ? UI.sectionHead('Draw and bracket') + brackets : '');
   }
   function windowNotice(d, t) {

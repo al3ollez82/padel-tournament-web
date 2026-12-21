@@ -1077,6 +1077,22 @@ Database: `supabase/50_social_publish_render_audit.sql` (new columns only). Depl
 `supabase functions deploy smm --no-verify-jwt`. No Facebook Page publishing exists (Instagram only).
 
 
+## Update 26dd: a colourful player dashboard
+
+The player's Home page (`#/home`) has a new look. Looks only: no rule, number or right changed.
+- **Court banner:** a blue padel court with the player's picture, level, group position, matches, wins and win rate.
+- **Shortcuts:** Tournaments, Rankings and My games as coloured tiles; the Marketplace tile (JVT residents) shares the row.
+- **Your padel numbers:** a win-rate ring, a wins / ties / losses bar, the last 10 results as padel balls with the current run,
+  sets and games won against lost either side of a net, and where the matches were played. It replaces the Career statistics grid.
+- **Your achievements:** a trophy, a plate and the road to the final. They light up when won.
+- **This tournament** and **Match statistics** are small cards side by side. Match statistics counts only matches set up outside
+  tournaments and leagues; when there are none it says so instead of showing seven zeros.
+- **Less empty space:** matches two to a row, results next to the group ranking, tournament cards fill the row, and the grey
+  hole in the seven-figure statistics grid is gone everywhere.
+- Works in light, dark and the decorative themes, on phones and computers.
+
+New files: `js/dash.js`, `css/dash.css`. Database: nothing. Deploy: upload the site.
+
 ## Update 26dc — Private player profiles
 
 Other players no longer see a player's mobile number, email, profile picture or statistics, and cannot open a WhatsApp chat with them, until that player switches each one on. This replaces the single "Show my phone number" switch of 26da (which was on by default).
