@@ -265,6 +265,16 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
     return ok({ username });
   }
 
+  /** 26db: upcoming tournaments for the sign-in page. No sign-in needed; tournament facts only (E.publicUpcoming), kept for a minute per instance. */
+  let upcomingCache = null;
+  async function publicUpcoming() {
+    if (upcomingCache && Date.now() - upcomingCache.at < 60000) return ok({ tournaments: upcomingCache.list, cached: true });
+    const state = await readState(['tournaments', 'teams']);
+    const list = E.publicUpcoming(state, 6);
+    upcomingCache = { at: Date.now(), list };
+    return ok({ tournaments: list });
+  }
+
   async function snapshot(req) {
     const [who, state] = await Promise.all([whoIs(req.token), readState()]);      // v26j: sign-in check and data read together
     if (!who) return fail('Please sign in again.', { auth: true });
@@ -715,6 +725,7 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
       var byTid = /^requests\/by-tournament\/(.+)$/.exec(String(req.action || ''));      // /api/requests/by-tournament/:id
       if (byTid) { req = Object.assign({}, req, { action: 'requests/by-tournament', tid: decodeURIComponent(byTid[1]) }); }
       switch (req.action) {
+        case 'public/upcoming': return await publicUpcoming();      // 26db: no sign-in
         case 'ping': return ok({ seeded: (must(await db.from('tournaments').select('id').limit(1))).length > 0, brand: E.BRAND });
         case 'login': return await login(req);
         case 'refresh': return await refresh(req);

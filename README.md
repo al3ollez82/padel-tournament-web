@@ -1085,9 +1085,11 @@ From a review of the live site padel-lovers.com. Visual and wording only: no rul
 - **Create account**: the username and password hints are grey instead of red ("At least 3 characters, no spaces", "At least 6 characters"), the "All fields are required" line is grey instead of green, the phone box shows an example (+971 50 123 4567), and the side choice reads "Both sides".
 - **Link previews**: Open Graph and X tags plus a 1200×630 picture (`icons/og-image.jpg`), so a link shared on WhatsApp, Instagram or Facebook shows a title, text and picture. New `robots.txt` and `sitemap.xml`. The browser connects to Supabase early (`preconnect`).
 - **Splash**: 2.5 seconds instead of 5, in the app's midnight, blue and lime colours (was black and gold).
+- **Legal pages**: their canonical and Open Graph addresses and the "Website" line now point to padel-lovers.com (was jvtpadel.com; Ali's answer). The e-mail support@jvtpadel.com is unchanged. In the Meta app, use `https://padel-lovers.com/privacy-policy` and `https://padel-lovers.com/data-deletion`.
+- **Upcoming tournaments** (Ali's choice): the sign-in page lists up to six tournaments that are open for entries (name, date, category, type, level, place, spots left). No player, team, phone or picture is sent. Route `public/upcoming` (no sign-in, one-minute cache), rule `E.publicUpcoming`. Test, draft, event and closed tournaments are never listed.
 - **Sign-in welcome**: four lines under the heading say what the community offers (tournaments and leagues, live scores, rankings and stats, events and marketplace). On desktop they fill the dark half of the page.
 
-Deploy: upload the site to Netlify. No SQL, no function deploy.
+Deploy: `supabase functions deploy api` (new public route), then upload the site to Netlify. No SQL.
 
 ## Update 26da — Data protection, privacy and security
 

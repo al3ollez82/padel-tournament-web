@@ -7678,6 +7678,23 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
     });
     return out;
   }
+  /**
+   * 26db: upcoming tournaments for visitors who are not signed in. Only published, active, open tournaments (no test, draft or event
+   * tournaments, nothing closed), soonest first, at most `max`. Facts about the tournament only: never a player, team, phone or picture.
+   */
+  function publicUpcoming(s, max) {
+    var today = todayIso();
+    return s.tournaments.filter(function (t) {
+      return t && t.isActive && !t.isTestTournament && !t.isDraft && !t.eventId && !isClosed(t) && t.stage === 'REGISTRATION' && (!t.date || t.date >= today);      // not started yet, and not left behind in the past
+    }).sort(function (a, b) { return String(a.date || '9999').localeCompare(String(b.date || '9999')) || String(a.name).localeCompare(String(b.name)); })
+      .slice(0, max || 6).map(function (t) {
+        var entries = isAmericano(t) ? enrolledPlayerIds(s, t.id).length : completeTeamsOf(s, t.id).length;
+        var cap = Number(t.capacity) || 0;
+        return { id: t.id, name: t.name, date: t.date || '', location: t.location || '', categoryLabel: categoryLabel(t), typeLabel: TYPE_LABEL[t.type] || '',
+          levelLabel: LEVEL_LABEL[t.level] || '', fees: Number(t.fees) || 0, capacity: cap, entries: entries, spotsLeft: Math.max(0, cap - entries),
+          open: isOpenForEnrollment(t), waitingList: !!t.waitingList, unit: isAmericano(t) ? 'players' : 'teams' };
+      });
+  }
   /** 'closed' once the final result is in (the tournament finishes by itself when the last final is played, or the organizer closes it); otherwise 'active'. */
   function tournamentStatus(t) { return isClosed(t) ? 'closed' : 'active'; }
   /**
@@ -8158,7 +8175,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
     standings: standings, standingPoints: standingPoints, standingDiff: standingDiff, americanoRanking: americanoRanking,
     isGroupStageComplete: isGroupStageComplete, bracketSizeFor: bracketSizeFor,
     qualificationPlan: qualificationPlan, qualifiedTeamIds: qualifiedTeamIds, isQualified: isQualified,
-    championTeamId: championTeamId, americanoWinners: americanoWinners, statsFor: statsFor, tournamentsFor: tournamentsFor, mediaOf: mediaOf, setLeagueImage: setLeagueImage, leagueDirectory: leagueDirectory, tournamentStatus: tournamentStatus, tournamentsByStatus: tournamentsByStatus, tournamentPhase: tournamentPhase, leaguePhase: leaguePhase, inHistory: inHistory, activeTournaments: activeTournaments, activeLeagues: activeLeagues, closedHistory: closedHistory, historyDetail: historyDetail, PHASE_LABEL: PHASE_LABEL, myGames: myGames, myGameMatches: myGameMatches, galleryFolder: galleryFolder, tournamentStats: tournamentStats, leagueStats: leagueStats,
+    championTeamId: championTeamId, americanoWinners: americanoWinners, statsFor: statsFor, tournamentsFor: tournamentsFor, mediaOf: mediaOf, setLeagueImage: setLeagueImage, leagueDirectory: leagueDirectory, tournamentStatus: tournamentStatus, publicUpcoming: publicUpcoming, tournamentsByStatus: tournamentsByStatus, tournamentPhase: tournamentPhase, leaguePhase: leaguePhase, inHistory: inHistory, activeTournaments: activeTournaments, activeLeagues: activeLeagues, closedHistory: closedHistory, historyDetail: historyDetail, PHASE_LABEL: PHASE_LABEL, myGames: myGames, myGameMatches: myGameMatches, galleryFolder: galleryFolder, tournamentStats: tournamentStats, leagueStats: leagueStats,
     describeMatch: describeMatch, liveMatches: liveMatches, liveGroupTabs: liveGroupTabs, defaultLiveGroup: defaultLiveGroup, liveByGroup: liveByGroup, KO_TAB: KO_TAB, isLiveNow: isLiveNow, groupedByGroup: groupedByGroup, setGroupSchedule: setGroupSchedule, previewGroupSchedule: previewGroupSchedule, groupPlan: groupPlan, groupCourts: groupCourts, expireGroupOrganizers: expireGroupOrganizers, groupOrganizerActive: groupOrganizerActive, groupOrganizerExpired: groupOrganizerExpired, groupScoreError: groupScoreError, groupFinished: groupFinished, isoPlusMinutes: isoPlusMinutes, GROUP_ORG_EXPIRED_MSG: GROUP_ORG_EXPIRED_MSG, GROUP_ORG_GRACE_MIN: GROUP_ORG_GRACE_MIN, MIN_ROUND_MIN: MIN_ROUND_MIN, setGroupOrganizer: setGroupOrganizer, applyGroupSchedule: applyGroupSchedule, groupMatchTime: groupMatchTime, courtConflicts: courtConflicts, canScoreGroup: canScoreGroup, groupOrganizerGroups: groupOrganizerGroups, DEFAULT_ROUND_MIN: DEFAULT_ROUND_MIN, GROUP_ORG_MSG: GROUP_ORG_MSG, playerDashboard: playerDashboard,
     alertsFor: alertsFor, liveAlerts: liveAlerts, ALERT_TTL_MS: ALERT_TTL_MS, adminAlerts: adminAlerts, unreadCountFor: unreadCountFor, unreadAdminCount: unreadAdminCount,
     // actions

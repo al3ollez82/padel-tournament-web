@@ -16,7 +16,7 @@ test('both pages are complete static HTML with a title, description and canonica
     assert.ok(/^<!doctype html>/i.test(h));
     assert.ok(h.includes('<title>' + t + ' · JVT Padel</title>'));
     assert.ok(/<meta name="description" content="[^"]{60,}">/.test(h));
-    assert.ok(h.includes('<link rel="canonical" href="https://jvtpadel.com' + p + '">'));
+    assert.ok(h.includes('<link rel="canonical" href="https://padel-lovers.com' + p + '">'));
     assert.ok(h.includes('<meta name="viewport" content="width=device-width, initial-scale=1'));
     assert.ok(h.includes('<h1>' + t + '</h1>'));
     // content is in the HTML itself: no app scripts, no hash routing, no sign-in
@@ -34,7 +34,7 @@ test('privacy policy has every section of the given text', () => {
     'Information We Collect', 'Account Information', 'Tournament & League Data', 'Instagram Integration Data', 'Publishing permissions granted by the user', 'We do not collect passwords for Instagram accounts.',
     'How We Use Information', 'Publishing content to connected Instagram Business Accounts', 'Instagram Permissions', 'Publishing actions are always initiated by the account owner.',
     'Data Protection', 'Third Party Services', 'Supabase', 'Instagram Graph API', 'Meta Platforms', 'Data Retention', 'User Rights', 'Disconnect Instagram accounts',
-    'Contact Information', 'support@jvtpadel.com', 'https://jvtpadel.com'].forEach((x) => assert.ok(t.includes(x), x));
+    'Contact Information', 'support@jvtpadel.com', 'https://padel-lovers.com'].forEach((x) => assert.ok(t.includes(x), x));
 });
 
 test('data deletion page has every section of the given text', () => {

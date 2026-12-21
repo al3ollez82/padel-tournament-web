@@ -164,6 +164,12 @@
       return { ok: false, error: store.mode === 'supabase' ? 'Cannot reach the server. Check your connection.' : 'Cannot reach the Google Sheet. Check your connection and the web app link.' };
     });
   }
+  /** 26db: upcoming tournaments for visitors who are not signed in (tournament facts only). Demo mode works it out in the browser. */
+  store.publicUpcoming = function () {
+    if (store.mode === 'demo') return Promise.resolve({ ok: true, tournaments: E.publicUpcoming(store.state, 6) });
+    if (store.mode !== 'supabase') return Promise.resolve({ ok: true, tournaments: [] });
+    return api({ action: 'public/upcoming' });
+  };
   store.ping = function (url) {
     if (store.mode === 'supabase') return api({ action: 'ping' });
     var u = String(url || store.sheetsUrl || '').trim();
