@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "description": "Test tools for azure/ only. Nothing here is part of the site or the server.",
+  "dependencies": {
+    "@supabase/postgrest-js": "1.16.1",
+    "deno": "2.9.9",
+    "jose": "6.3.1",
+    "pg": "^8.16.0"
+  }
+}

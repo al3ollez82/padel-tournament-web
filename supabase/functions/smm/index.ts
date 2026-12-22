@@ -7,8 +7,9 @@ import Anthropic from 'npm:@anthropic-ai/sdk';
 import { makeSmmApi } from './core.js';
 import { makeInstagram } from './instagram.js';
 import engine from '../api/engine.generated.js';
+import { database, serve, sessionUser, supabaseOptions } from '../_shared/hosting.ts';
 
-const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
+const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, supabaseOptions({ auth: { persistSession: false, autoRefreshToken: false } }));
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -144,7 +145,7 @@ const instagram = makeInstagram({
 });
 
 const api = makeSmmApi({
-  db: admin,
+  db: database(admin),      // 26de: Supabase, or Azure PostgreSQL when DB_REST_URL is set
   engine,
   storage,
   ai,
@@ -158,11 +159,11 @@ const api = makeSmmApi({
   cronSecret: Deno.env.get('SMM_CRON_SECRET') || '',
   appUrl: Deno.env.get('APP_URL') || '',
   auth: {
-    async userFromToken(jwt: string) { const { data } = await admin.auth.getUser(jwt); return data?.user?.id ?? null; },
+    userFromToken: sessionUser(admin),
   },
 });
 
-Deno.serve(async (req) => {
+serve('smm', async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method === 'GET') {      // v26bm: Meta sends the admin back here after Instagram sign-in
     const q = new URL(req.url).searchParams;

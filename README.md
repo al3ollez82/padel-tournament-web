@@ -1093,6 +1093,19 @@ The player's Home page (`#/home`) has a new look. Looks only: no rule, number or
 
 New files: `js/dash.js`, `css/dash.css`. Database: nothing. Deploy: upload the site.
 
+## Update 26de: ready for the move to Azure
+
+Prepares moving the database and the server functions to Azure (UAE North). Sign-in, pictures and timed jobs stay in Supabase.
+**Nothing moves by installing this version**: without the new settings the app works exactly as before.
+- **Same server code in both places:** `api` and `smm` run in Supabase or in Azure, decided by one setting.
+- **Tools** in `azure/`: sets everything up, copies the data, compares every row on both sides, and can go back.
+- **Rehearsal mode:** try the Azure copy without sending messages or changing anybody's login.
+- **Maintenance message and forwarding** (`MAINTENANCE`, `FORWARD_TO`) for move day, so old phones keep working.
+- `js/config.js` has a new line `apiUrl`, empty for now.
+
+Guide: `docs/AZURE_MIGRATION.md`. Database: nothing. Deploy: `supabase functions deploy api`,
+`supabase functions deploy smm --no-verify-jwt`, then upload the site.
+
 ## Update 26dc — Private player profiles
 
 Other players no longer see a player's mobile number, email, profile picture or statistics, and cannot open a WhatsApp chat with them, until that player switches each one on. This replaces the single "Show my phone number" switch of 26da (which was on by default).

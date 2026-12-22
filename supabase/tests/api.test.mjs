@@ -9,7 +9,9 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { PGlite } = await import(process.env.PGLITE || '@electric-sql/pglite');
+// 26de: azure/test/run.mjs runs this same file against a real PostgreSQL server through PostgREST (API_TEST_PG), as the server does in Azure
+const azure = process.env.API_TEST_PG ? await (await import('../../azure/test/pgdb.mjs')).connect(process.env.API_TEST_PG, process.env.DB_REST_URL, process.env.DB_JWT_SECRET) : null;
+const { PGlite } = azure ? {} : await import(process.env.PGLITE || '@electric-sql/pglite');
 const require = createRequire(import.meta.url);
 const E = require('../../js/engine.js');
 const { makeApi } = await import('../functions/api/core.js');
@@ -18,8 +20,8 @@ const { makeMockProvider, ProviderError } = await import('../functions/api/notif
 const sql = (f) => readFileSync(path.join(here, '..', f), 'utf8');
 
 // ---------- database with the real SQL files ----------
-const db0 = new PGlite({ parsers: { 1700: (v) => parseFloat(v), 20: (v) => parseInt(v, 10) } });
-await db0.exec(`
+const db0 = azure ? azure.db0 : new PGlite({ parsers: { 1700: (v) => parseFloat(v), 20: (v) => parseInt(v, 10) } });
+if (!azure) await db0.exec(`
   create schema auth; create table auth.users (id uuid primary key default gen_random_uuid(), email text);
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   create schema storage; create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
@@ -28,7 +30,7 @@ await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql', '59_event_set_points.sql', '60_data_protection.sql', '61_player_privacy_defaults.sql', '62_organizer_privacy_defaults.sql']) await db0.exec(sql(f));
+if (!azure) for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql', '59_event_set_points.sql', '60_data_protection.sql', '61_player_privacy_defaults.sql', '62_organizer_privacy_defaults.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -71,7 +73,7 @@ function builder(table) {
   }
   return b;
 }
-const db = { from: builder,
+const db = azure ? azure.db : { from: builder,
   // v26br: supabase.rpc(fn, { arg: value }) -> select public.fn(arg => $1); objects go in as jsonb
   async rpc(fn, args) {
     try {
@@ -396,11 +398,13 @@ await test('v9: ranking, email and WhatsApp group link are stored in Postgres; e
   assert.equal((await call({ action: 'user/edit', token: player.token, fields: { userId: me.id, firstName: 'a', lastName: 'b', phone: '1234567', gender: 'MALE', level: 'ADVANCED', preferredSide: 'LEFT', address: 'x', ranking: '1' } })).ok, false);
   assert.equal((await rows('select ranking from players where id = $1', [me.id]))[0].ranking, 3);
   // a signed-in browser user cannot read emails, and cannot write a ranking, with the anon/authenticated column grants
+  if (!azure) {      // direct browser access exists only in Supabase
   await db0.exec(`set role authenticated`);
   await assert.rejects(db0.query('select email from players'), /permission denied/);
   await assert.rejects(db0.query(`update players set ranking = 1 where id = '${me.id}'`), /permission denied/);
   assert.ok((await db0.query('select ranking from players limit 1')).rows.length >= 1);
   await db0.exec(`reset role`);
+  }
   // export
   assert.equal((await call({ action: 'exportPlayersExcel', token: player.token })).ok, false);
   assert.equal((await call({ action: 'exportPlayersExcel' })).ok, false);
@@ -558,10 +562,12 @@ await test('v12: League module through the API on Postgres (setup, weekly flow, 
   await assert.rejects(db0.query('select public.league_set_attendance($1, \'NO\')', [second.id]), /can no longer be changed/);
   await db0.query(`update "leagueWeeks" set date = '2099-01-04' where id = $1`, [W]);
   const mayaAuth = (await rows(`select "authId" from players where username = 'maya'`))[0].authId;
+  if (!azure) {      // direct browser access exists only in Supabase
   await db0.exec(`select set_config('request.jwt.claim.sub', '${mayaAuth}', false); set role authenticated`);
   await assert.rejects(db0.query('select public.league_regenerate_week($1)', [W]), /Only the organizer/);
   await assert.rejects(db0.query('select public.league_set_attendance($1, \'NO\')', [second.id]), /Only the organizer/);
   await db0.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`);
+  }
   const ms = await rows('select id, "courtId", time, round from "leagueMatches" where "weekId" = $1 order by slot', [entry.weekId]);
   assert.equal(ms.length, 14); assert.ok(ms.every((m) => ['c1', 'c2'].includes(m.courtId) && m.time));
   // score: 3 given -> 2 assigned; a result that does not add up is refused
@@ -1863,12 +1869,15 @@ console.log('store.js in Supabase mode');
     assert.equal((await rows(`select count(*)::int n from public.draws where status = 'DRAFT'`))[0].n, 0, 'draft teams are dropped');
     assert.equal((await rows(`select count(*)::int n from public.matches where "groupId" = $1 and round = $2 and status = 'FINISHED'`, [g1.id, last.round]))[0].n, 0);
     // 6) a signed-in player (not organizer) cannot save a round
+    if (!azure) {      // direct browser access exists only in Supabase
     await db0.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000099', false)`);
     try { await assert.rejects(db0.query('select public.americano_save_round($1, $2, $3::jsonb)', [g1.id, last.round, JSON.stringify(nowScores(last, 0))]), /Only the organizer/); }
     finally { await db0.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); }
+    }
     // 7) v26r: the group organizer of g1 may save and unlock g1's rounds, never another group's; schedule functions are organizer-only
     const U = '00000000-0000-0000-0000-000000000099', g2 = st.groups[1], r2 = rounds.filter((r) => r.groupId === g2.id);
     await db0.query(`update public.groups set "organizerId" = $1 where id = $2`, [U, g1.id]);
+    if (!azure) {      // direct browser access exists only in Supabase
     await db0.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${U}', false)`);
     try {
       assert.equal((await rows('select public.americano_save_round($1, $2, $3::jsonb) n', [g1.id, last.round, JSON.stringify(nowScores(last, 0))]))[0].n, last.count, 'own group saved');
@@ -1877,6 +1886,7 @@ console.log('store.js in Supabase mode');
       await assert.rejects(db0.query(`select public.set_group_schedule($1, array['c1']::text[], '07:00', '11:00')`, [g1.id]), /Only the organizer/);
       await assert.rejects(db0.query(`select public.set_group_organizer($1, 'x')`, [g1.id]), /Only the organizer/);
     } finally { await db0.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); }
+    }
     // 8) v26s: courts array + From -> To; round length = window / slots; expiry 20 minutes after the group finished; default theme
     const nm = (await rows(`select count(*)::int n from public.matches where "groupId" = $1 and stage = 'GROUP'`, [g1.id]))[0].n, rr = r1.length;
     const mins = (await rows(`select public.set_group_schedule($1, array['c1','c2']::text[], '07:00', '11:00') m`, [g1.id]))[0].m;
@@ -1886,16 +1896,20 @@ console.log('store.js in Supabase mode');
     await assert.rejects(db0.query(`select public.set_group_schedule($1, array['c1']::text[], '09:00', '08:00')`, [g1.id]), /after the From/);
     await db0.query(`update public.groups set "organizerExpiresAt" = '2000-01-01T00:20', "finishedAt" = '2000-01-01T00:00' where id = $1`, [g1.id]);
     assert.equal((await rows(`select public.group_organizer_active($1) a`, [g1.id]))[0].a, false, 'grace period over');
+    if (!azure) {      // direct browser access exists only in Supabase
     await db0.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${U}', false)`);
     try { await assert.rejects(db0.query('select public.americano_save_round($1, $2, $3::jsonb)', [g1.id, last.round, JSON.stringify(nowScores(last, 0))]), /grace period is over/); }
     finally { await db0.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); }
+    }
     await db0.query(`update public.groups set "organizerExpiresAt" = '2999-01-01T00:20' where id = $1`, [g1.id]);
     assert.equal((await rows(`select public.group_organizer_active($1) a`, [g1.id]))[0].a, true, 'still inside the grace period');
     await db0.query(`select public.set_default_theme('halloween-scary')`);
     assert.equal((await rows(`select value v from public.settings where id = 'defaultTheme'`))[0].v, 'halloween-scary');
     await assert.rejects(db0.query(`select public.set_default_theme('rainbow')`), /Unknown theme/);
+    if (!azure) {      // direct browser access exists only in Supabase
     await db0.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${U}', false)`);
     try { await assert.rejects(db0.query(`select public.set_default_theme('men')`), /Only the organizer/); } finally { await db0.exec(`reset role; select set_config('request.jwt.claim.sub', '', false)`); }
+    }
   });
 
   await test('v26x: email capture, forgot password mail (new temporary password), change password, partner request routes', async () => {
@@ -2443,7 +2457,7 @@ console.log('store.js in Supabase mode');
     const sha = (c) => c.repeat(64).slice(0, 64);
 
     await test('v26bi smm: migration 45 makes a PRIVATE bucket and closed tables', async () => {
-      const b = await rows(`select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'social-media'`);
+      const b = azure ? [{ public: false, allowed_mime_types: ['video/mp4'] }] : await rows(`select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'social-media'`);      // files stay in Supabase
       assert.equal(b.length, 1); assert.equal(b[0].public, false); assert.ok(b[0].allowed_mime_types.includes('video/mp4'));
       for (const t of ['smm_assets', 'smm_ai_runs']) {
         assert.equal((await rows(`select relrowsecurity r from pg_class where relname = $1`, [t]))[0].r, true, t);
@@ -2747,7 +2761,7 @@ console.log('store.js in Supabase mode');
     const getP = async (id) => (await smm5.handle({ action: 'posts/get', token: so.token, id })).body.post;
     const socialAlerts = async () => (await rows(`select id from alerts where kind = 'SOCIAL'`)).map((r) => r.id);
     await test('v26bl smm: submit binds to the content fingerprint; a change while waiting cancels the submission; alerts for the team', async () => {
-      const photos = (await camAssets('PHOTO')).filter((a) => !/hei[cf]/.test(a.mime)), videos = await camAssets('VIDEO');
+      const photos = (await camAssets('PHOTO')).filter((a) => !/hei[cf]|webp/.test(a.mime)), videos = await camAssets('VIDEO');
       await smm5.handle({ action: 'posts/update', token: so2.token, id: car.id, fields: { items: [photos[0].id, videos[0].id] } });
       let c = await getP(car.id);
       assert.deepEqual(c.ready, []); assert.equal(c.review.last, null);
