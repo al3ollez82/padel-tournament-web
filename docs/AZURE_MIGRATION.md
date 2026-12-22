@@ -68,7 +68,7 @@ Step 4 already moves everybody. Step 6 can wait a day. Keep `FORWARD_TO` for goo
 - **Before step 3 of move day:** remove `MAINTENANCE`. Nothing has changed.
 - **After it:** set `MAINTENANCE` = `1` in Supabase and remove `FORWARD_TO`, publish the website with `apiUrl` empty, wait until nobody
   enters anything, run `python3 azure/setup.py back` (type `BACK`; it puts the Azure data back into Supabase and compares), then remove `MAINTENANCE`.
-- Keep the old tables in Supabase for two to three weeks as the way back, then delete them. They still hold people who delete their account
+- Keep the old tables in Supabase for 14 days as the way back, then delete them. They still hold people who delete their account
   after the move, and the privacy policy promises removal within 30 days. Ask for the clean-up SQL when you are ready; deleting cannot be undone.
 
 ## Afterwards

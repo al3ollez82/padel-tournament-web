@@ -48,7 +48,7 @@ assert.equal(run(['start']).status, 0); const file = path.join(home, 'settings.e
 assert.equal(fs.statSync(file).mode & 0o077, 0, 'only you can read the settings');
 let r = run(['check']); assert.equal(r.status, 1); assert.match(r.text, /SUPABASE_DB_URL is empty/);
 r = run(['create']); assert.equal(r.status, 1); assert.equal(r.calls.length, 0, 'nothing is made with incomplete settings');
-const values = { ALERT_EMAIL: 'owner@example.com', SUPABASE_SERVICE_ROLE_KEY: 'sb-service-xyz', SUPABASE_DB_URL: 'postgresql://postgres.ref:[YOUR-PASSWORD]@pooler.example.com:5432/postgres', SUPABASE_DB_PASSWORD: 'p@ss/w:rd', RESEND_API_KEY: 'resend-xyz', ULTRAMSG_TOKEN: 'ultra-xyz', SMM_TOKEN_KEY: 'smm-xyz', ANTHROPIC_API_KEY: 'ai-xyz' };
+const values = { ALERT_EMAIL: 'owner@example.com', MONTHLY_LIMIT: '80', SUPABASE_SERVICE_ROLE_KEY: 'sb-service-xyz', SUPABASE_DB_URL: 'postgresql://postgres.ref:[YOUR-PASSWORD]@pooler.example.com:5432/postgres', SUPABASE_DB_PASSWORD: 'p@ss/w:rd', RESEND_API_KEY: 'resend-xyz', ULTRAMSG_TOKEN: 'ultra-xyz', SMM_TOKEN_KEY: 'smm-xyz', ANTHROPIC_API_KEY: 'ai-xyz' };
 let text = fs.readFileSync(file, 'utf8'); for (const [k, v] of Object.entries(values)) text = text.replace(new RegExp(`^${k}=.*$`, 'm'), () => `${k}=${v}`); fs.writeFileSync(file, text);
 assert.match(run(['copy']).text, /create" first/);
 r = run(['check']); assert.equal(r.status, 0, r.text); assert.ok(!r.calls.some((c) => c.a.includes('create') || c.a.includes('put')), 'check makes nothing');
