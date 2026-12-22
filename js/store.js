@@ -33,6 +33,7 @@
     sheetsUrl: '',
     supabaseUrl: '',
     supabaseKey: '',
+    apiUrl: '',             // v26de: where the server functions run (empty in js/config.js = in Supabase)
     status: 'idle',         // idle | loading | ready | error
     lastError: '',
     lastSync: null,
@@ -87,6 +88,7 @@
     store.sheetsUrl = (lsGet(K.url) || cfg.sheetsUrl || '').trim();
     store.supabaseUrl = String(cfg.supabaseUrl || '').trim().replace(/\/+$/, '');
     store.supabaseKey = String(cfg.supabaseAnonKey || '').trim();
+    store.apiUrl = String(cfg.apiUrl || '').trim().replace(/\/+$/, '') || store.supabaseUrl;      // v26de: the server's address when it does not run in Supabase
     var savedMode = lsGet(K.mode);
     // When Supabase is configured in js/config.js the site always uses it (demo mode is for sites without a backend).
     store.mode = (store.supabaseUrl && store.supabaseKey) ? 'supabase'
@@ -129,7 +131,7 @@
   // --------------------------------------------------------------- api
   function rawApi(body, fn) {
     if (store.mode === 'supabase') {
-      return fetch(store.supabaseUrl + '/functions/v1/' + (fn || 'api'), {      // v26bg: fn 'smm' = the Social Media Manager function
+      return fetch((store.apiUrl || store.supabaseUrl) + '/functions/v1/' + (fn || 'api'), {      // v26bg: fn 'smm' = the Social Media Manager function
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // plain text keeps this a "simple" request: no CORS pre-flight
         body: JSON.stringify(body)

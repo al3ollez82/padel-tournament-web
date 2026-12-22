@@ -1,5 +1,7 @@
 # Azure SQL for JVT Padel Community
 
+> **Superseded (26de).** The app moves to Azure Database for **PostgreSQL**: see `azure/` and `docs/AZURE_MIGRATION.md`. Do not use this folder.
+
 | File | What it is |
 | --- | --- |
 | `01_schema.sql` | Creates every table, index, view and procedure in Azure SQL. Safe to run twice. |

@@ -10,13 +10,15 @@ import { makeApi } from './core.js';
 import engine from './engine.generated.js';
 import { makeNotificationService } from './notifications/service.js';
 import { providerFromEnv } from './notifications/providers.js';
+import { afterReply, database, serve, sessionUser, supabaseOptions } from '../_shared/hosting.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!;
 const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const opts = { auth: { persistSession: false, autoRefreshToken: false } };
+const opts = supabaseOptions({ auth: { persistSession: false, autoRefreshToken: false } });
 const admin = createClient(URL_, SERVICE, opts);
 const anon = () => createClient(URL_, ANON, opts);
+const db = database(admin);      // 26de: the Supabase database, or Azure PostgreSQL when DB_REST_URL is set (docs/AZURE_MIGRATION.md)
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -97,7 +99,7 @@ const eventsAi = evClient ? {
 // The credentials stay here on the server. An admin switches sending on in the app (More > WhatsApp). See docs/WHATSAPP.md.
 const ENV = Deno.env.toObject();
 const notify = makeNotificationService({
-  db: admin,
+  db,
   provider: providerFromEnv(ENV),
   brand: 'JVT Padel Community',
   appUrl: ENV.APP_URL || '',
@@ -106,23 +108,21 @@ const notify = makeNotificationService({
   log: (m: string) => console.log(m),
 });
 // Messages are sent after the reply has gone back to the browser (EdgeRuntime.waitUntil), so nobody waits for WhatsApp.
-// deno-lint-ignore no-explicit-any
-const edgeRuntime = (globalThis as any).EdgeRuntime;
-const defer = edgeRuntime && typeof edgeRuntime.waitUntil === 'function' ? (p: Promise<unknown>) => edgeRuntime.waitUntil(p) : null;
+const defer = afterReply();
 
 const api = makeApi({
   notify,
   defer,
   cronSecret: ENV.WHATSAPP_CRON_SECRET || '',
   notifyTz: ENV.WHATSAPP_TZ_OFFSET || '+04:00',
-  db: admin,
+  db,
   mailer,
   ai,
   eventsAi,
   engine,
   emailDomain: Deno.env.get('AUTH_EMAIL_DOMAIN') || 'players.jvtpadel.app',
   auth: {
-    async userFromToken(jwt: string) { const { data } = await admin.auth.getUser(jwt); return data?.user?.id ?? null; },
+    userFromToken: sessionUser(admin),
     async createUser(email: string, password: string) {
       const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
       if (error || !data.user) throw new Error(error?.message || 'Could not create the account.');
@@ -171,7 +171,7 @@ const api = makeApi({
   },
 });
 
-Deno.serve(async (req) => {
+serve('api', async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   let body: Record<string, unknown>;
   try { body = JSON.parse(await req.text() || '{}'); } catch { body = {}; }

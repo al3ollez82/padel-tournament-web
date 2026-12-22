@@ -1,7 +1,7 @@
 # CLAUDE.md: JVT Padel Community (read this first)
 
 Padel tournament + league web app (design D layout in black/gold with padel motifs by default; light and other themes selectable; PWA). Vanilla JS, no framework, no bundler, no top-level package.json.
-Current version: `APP_VERSION` in `js/engine.js` (26dd-1 at time of writing; next is 26de-1).
+Current version: `APP_VERSION` in `js/engine.js` (26de-1 at time of writing; next is 26df-1).
 
 ## Golden rules
 1. **Do not change existing behaviour without explicit approval.** Rankings, qualification, draws, scheduling, courts, recorders and tournament settings are production business rules (see `docs/BUSINESS_RULES.md`).
@@ -22,8 +22,9 @@ Current version: `APP_VERSION` in `js/engine.js` (26dd-1 at time of writing; nex
 - Private profiles (26dc): `privacy_preferences.show_phone/show_email/show_photo/show_stats/allow_whatsapp` (null = not chosen: private for players, visible for organizers/admins; `visibilityOf` in `privacy/rules.js`; SQL 61 + 62). In `core.js`, any read route that returns player objects to players must use `readStateFor(who)` (never save that state) or `publicState(state, who, prefs)`; client flags `canWhatsapp`, `statsHidden`, profile `hidden`. Switches: `UI.visibilityCard` (`js/privacy.js`) on Profile and Privacy.
 - Player dashboard look (26dd): `js/dash.js` (`UI.dashHero`, `dashShortcuts`, `dashNumbers`, `dashScope`, `dashTrophies`; display only, called by `V.home` in `js/player.js` and `UI.matchDashboardSection` in `js/match.js`) and `css/dash.css` (everything under `.dash`, colours are the `--d-*` tokens; Baseline themes get the blue court, other themes their own accent). Recent form = `PadelStats.recentForm` (`js/stats.js`), the same matches as `careerStatsFor`. The Marketplace tile sits in the shortcuts row.
 - Live-site polish (26db): link previews in `index.html` (Open Graph, `icons/og-image.jpg` 1200x630), `robots.txt`, `sitemap.xml` (live domain padel-lovers.com); splash 2.5 s in Baseline colours (`css/splash.css`, `js/splash.js`); sign-in welcome list (`welcome()` in `js/player.js`, `UI.navIcon` from `js/menu.js`); the sync badge is hidden when signed out and shows no backend name to players; legal pages' canonical domain is padel-lovers.com (support@jvtpadel.com e-mail kept); `public/upcoming` (no sign-in, `E.publicUpcoming`: REGISTRATION-stage, published, non-test tournaments, facts only, never players) feeds `upcoming()` on the sign-in page.
+- Azure move (26de, guide `docs/AZURE_MIGRATION.md`): prepared, **not live** until `apiUrl` in `js/config.js` or `FORWARD_TO` in Supabase is set. `supabase/functions/_shared/hosting.ts` (database, session check, maintenance, forwarding; Azure when `DB_REST_URL` is set) is used by both functions: never call `Deno.serve` or `createClient(...).from` around it. `azure/server/` Deno server + PostgREST sidecar, `azure/tools/db.sh` copy / compare / live / back, `azure/setup.py` Azure resources and jobs, test `azure/test/run.mjs` (Docker). New server settings also go into `azure/server/app.env.example`. SQL files must work without `auth.users` and `storage` on Azure (put such parts in a file of their own).
 - `supabase/functions/api/core.js` API (`makeApi`), `index.ts` Deno wiring (Resend mail, Anthropic AI, WhatsApp), `notifications/` WhatsApp NotificationService (providers, templates, event detection; see `docs/WHATSAPP.md`), `supabase/NN_*.sql` migrations.
-- `apps-script/Code.template.gs` legacy Google Sheets backend. `azure-sql/` is on hold.
+- `apps-script/Code.template.gs` legacy Google Sheets backend. `azure-sql/` (Azure SQL, T-SQL) is superseded by `azure/`.
 - `tests/*.test.js` engine/UI tests, `supabase/tests/` PGlite SQL + API tests, `services/test.mjs`.
 
 ## Build and test (run all before delivering)
@@ -33,7 +34,7 @@ node tools/build-pwa.js          # stamps service-worker.js
 node tools/build-appsscript.js   # Code.template.gs + engine -> apps-script/Code.gs
 node tools/build-edge.js         # engine.js -> supabase/functions/api/engine.generated.js
 for t in tests/*.test.js; do node $t | tail -1; done
-(cd supabase/tests && node run.mjs && node api.test.mjs)   # 263 and 154 expected
+(cd supabase/tests && node run.mjs && node api.test.mjs)   # 340 and 168 expected
 node services/test.mjs                                      # 20 expected
 node worker/smm-render/test.mjs                             # Reel worker (renders a sample Reel if FFmpeg is installed)
 ```

@@ -50,3 +50,19 @@ jobs:
 
       - name: Working tree unchanged by the tests
         run: git diff --exit-code
+
+  # 26de: the whole move to Azure, rehearsed with real PostgreSQL and PostgREST containers and made-up data
+  azure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: azure/test
+      - run: npm ci
+        working-directory: supabase/tests
+      - run: node run.mjs
+        working-directory: azure/test
