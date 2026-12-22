@@ -14,6 +14,19 @@ await import('../../supabase/functions/smm/index.ts');
 
 const db = database(createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } }));
 
+/** Supabase compresses every answer by itself; Deno does not. A full refresh is many times smaller this way. */
+async function packed(req: Request, res: Response): Promise<Response> {
+  const type = res.headers.get('content-type') || '', takes = /\bgzip\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))/i.test(req.headers.get('accept-encoding') || '');
+  if (!res.body || !/json|text|html/.test(type) || res.headers.has('content-encoding')) return res;
+  const headers = new Headers(res.headers);
+  headers.append('Vary', 'Accept-Encoding');
+  const body = await res.arrayBuffer();
+  if (!takes || body.byteLength < 1000) return new Response(body, { status: res.status, headers });
+  headers.delete('content-length');
+  headers.set('Content-Encoding', 'gzip');
+  return new Response(await new Response(new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(), { status: res.status, headers });
+}
+
 Deno.serve({ port: Number(Deno.env.get('PORT') || 8000), hostname: '0.0.0.0' }, async (req) => {
   const path = new URL(req.url).pathname.replace(/\/+$/, '');
   if (path === '/health') {
@@ -22,5 +35,5 @@ Deno.serve({ port: Number(Deno.env.get('PORT') || 8000), hostname: '0.0.0.0' }, 
   }
   const m = /^\/functions\/v1\/(api|smm)$/.exec(path);
   const fn = m && functionNamed(m[1]);
-  return fn ? await fn(req) : new Response('Not found', { status: 404 });
+  return fn ? await packed(req, await fn(req)) : new Response('Not found', { status: 404 });
 });

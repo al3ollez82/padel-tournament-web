@@ -1106,6 +1106,12 @@ Prepares moving the database and the server functions to Azure (UAE North). Sign
 Guide: `docs/AZURE_MIGRATION.md`. Database: nothing. Deploy: `supabase functions deploy api`,
 `supabase functions deploy smm --no-verify-jwt`, then upload the site.
 
+## Update 26df: smaller answers from the Azure server
+
+The Azure server now compresses its answers, as Supabase does. Found while trying it: without this a full refresh was sent at full
+size (346 KB instead of 29 KB with the test data). Only the server in Azure changes: run `python3 azure/setup.py rehearse` again
+(after the move: `deploy`). Nothing to deploy to Supabase, and no need to upload the site for this.
+
 ## Update 26dc — Private player profiles
 
 Other players no longer see a player's mobile number, email, profile picture or statistics, and cannot open a WhatsApp chat with them, until that player switches each one on. This replaces the single "Show my phone number" switch of 26da (which was on by default).
