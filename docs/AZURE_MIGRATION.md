@@ -25,7 +25,7 @@ Then publish 26de as usual (Netlify upload, `supabase functions deploy api`, `su
 Upload the app's zip with the upload button, then:
 
 ```
-unzip -q padel-tournament-web-26de-1.zip && cd padel-tournament-web
+unzip -q padel-tournament-web-26df-1.zip && cd padel-tournament-web
 python3 azure/setup.py start
 code ~/jvt-azure/settings.env
 python3 azure/setup.py check

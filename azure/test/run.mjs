@@ -5,6 +5,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
+import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -110,6 +111,9 @@ assert.equal((await call({ action: 'login', username: 'zz.admin', password: 'wro
 const li = await call({ action: 'login', username: 'zz.admin', password: 'secret1' }); assert.equal(li.ok, true, li.error);
 const snap = await call({ action: 'snapshot', token: li.token }); assert.equal(snap.ok, true, snap.error); assert.ok(snap.state.players.length > 10);
 step('the server runs: sign-in and a full refresh (' + snap.state.players.length + ' players)');
+{ const size = (enc) => new Promise((ok, no) => { const q = http.request({ host: '127.0.0.1', port: P.server, path: '/functions/v1/api', method: 'POST', headers: { 'accept-encoding': enc } }, (x) => { const b = []; x.on('data', (c) => b.push(c)); x.on('end', () => ok({ enc: x.headers['content-encoding'], body: Buffer.concat(b) })); }); q.on('error', no); q.end(JSON.stringify({ action: 'snapshot', token: li.token })); });
+  const zip = await size('gzip, br'), plain = await size('identity'); assert.equal(zip.enc, 'gzip'); assert.equal(plain.enc, undefined); assert.equal(JSON.parse(gunzipSync(zip.body)).ok, true); assert.ok(zip.body.length * 3 < plain.body.length);
+  step(`answers are compressed: a full refresh is ${Math.round(zip.body.length / 1024)} KB instead of ${Math.round(plain.body.length / 1024)} KB`); }
 const mk = await call({ action: 'act', token: li.token, name: 'createTournament', args: { type: 'GROUP_STAGE', name: 'Azure Cup', level: 'OPEN', date: '2027-01-10', location: 'JVT', capacity: 8, fees: 0, isActive: true, category: 'MEN' } }); assert.equal(mk.ok, true, mk.error);
 assert.equal((await sql(APP, `select count(*)::int c from tournaments where name = 'Azure Cup'`))[0].c, 1); step('a new tournament is saved in the Azure database');
 assert.equal(asked, 0); assert.equal((await call({ action: 'snapshot', token: await token(adminId, '-1m') })).auth, true); assert.equal((await call({ action: 'snapshot', token: li.token.slice(0, -6) + 'AAAAAA' })).auth, true); assert.equal((await call({ action: 'snapshot', token: await token(crypto.randomUUID()) })).auth, true);
