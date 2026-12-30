@@ -159,7 +159,7 @@
         id: m.id, stage: 'W' + num(m.weekNo), stageLabel: 'Week ' + num(m.weekNo), round: 'GROUP', roundLabel: (dName[m.divisionId] || 'Division') + ' · Week ' + num(m.weekNo) + ' · Round ' + num(m.round),
         isFinal: false, groupId: m.divisionId || '', groupName: dName[m.divisionId] || '', date: m.date || '', time: m.time || '',
         order: [m.date || '9999', m.time || '99:99', ('000' + num(m.round)).slice(-3), ('0000' + num(m.slot)).slice(-4)].join('|'),
-        home: home, away: away, hs: num(m.homeScore), as: num(m.awayScore), gh: num(m.homeScore), ga: num(m.awayScore), sets: null, tb: null, unitScore: 'games'
+        home: home, away: away, hs: num(m.homeScore), as: num(m.awayScore), gh: num(m.homeScore), ga: num(m.awayScore), sets: null, tb: null, unitScore: E.isPointsMatch(s, m) ? 'points' : 'games'
       });
     });
     var res = E.leagueResult(s, l), finalRank = null, champion = null, runnerUp = null, closed = l.status === 'closed';
@@ -230,7 +230,7 @@
 
   /* ------------------------------------------------------------------ the numbers */
   function emptyEnt(e) {
-    return { id: e.id, name: e.name, seed: e.seed, groupId: e.groupId, played: 0, wins: 0, losses: 0, ties: 0, gf: 0, ga: 0, seq: [], margins: [], opps: [], beat: [], closeWins: 0, closePlayed: 0, matches: [] };
+    return { id: e.id, name: e.name, seed: e.seed, groupId: e.groupId, played: 0, wins: 0, losses: 0, ties: 0, gf: 0, ga: 0, seq: [], margins: [], sp: 0, opps: [], beat: [], closeWins: 0, closePlayed: 0, matches: [] };
   }
   function sideOf(m, id) { return m.home.indexOf(id) >= 0 ? 'home' : m.away.indexOf(id) >= 0 ? 'away' : ''; }
   function involves(m, ids) { for (var i = 0; i < ids.length; i++) if (sideOf(m, ids[i])) return true; return false; }
@@ -242,7 +242,9 @@
     return x.length && x.every(function (v) { return v != null; }) ? sum(x) : null;
   }
 
-  function entityStats(ev, ms) {
+  /** 26dh: sized(m) = the match counts for score-size numbers. In a view that mixes games and points only the games matches do; wins and streaks count every match. */
+  function entityStats(ev, ms, sized) {
+    sized = sized || function () { return true; };
     var by = {};
     function get(id) { if (!by[id]) by[id] = emptyEnt(ev.entities[id] || { id: id, name: 'Player', seed: null, groupId: '' }); return by[id]; }
     ms.forEach(function (m) {
@@ -251,20 +253,20 @@
         var gf = side === 'home' ? m.gh : m.ga, ga = side === 'home' ? m.ga : m.gh, ws = winnerSide(m), r = !ws ? 'T' : ws === side ? 'W' : 'L';
         mine.forEach(function (id) {
           var e = get(id);
-          e.played++; e.gf += gf; e.ga += ga; e.seq.push(r); e.margins.push(gf - ga); e.opps.push(opp); e.matches.push(m);
+          e.played++; e.seq.push(r); if (sized(m)) { e.sp++; e.gf += gf; e.ga += ga; e.margins.push(gf - ga); } e.opps.push(opp); e.matches.push(m);
           if (r === 'W') { e.wins++; e.beat.push(opp); } else if (r === 'L') e.losses++; else e.ties++;
-          if (margin(m) <= 2) { e.closePlayed++; if (r === 'W') e.closeWins++; }
+          if (sized(m) && margin(m) <= 2) { e.closePlayed++; if (r === 'W') e.closeWins++; }
         });
       });
     });
     var list = Object.keys(by).map(function (k) { return by[k]; });
     list.forEach(function (e) {
       e.diff = e.gf - e.ga; e.winPct = e.played ? (e.wins + e.ties * 0.5) / e.played : 0;
-      e.avgMargin = e.played ? e.diff / e.played : 0; e.avgFor = e.played ? e.gf / e.played : 0; e.avgAgainst = e.played ? e.ga / e.played : 0;
+      e.avgMargin = e.sp ? e.diff / e.sp : 0; e.avgFor = e.sp ? e.gf / e.sp : 0; e.avgAgainst = e.sp ? e.ga / e.sp : 0;
       e.share = e.gf + e.ga ? e.gf / (e.gf + e.ga) : 0;
       e.longestWin = run(e.seq, function (r) { return r === 'W'; }); e.longestUnbeaten = run(e.seq, function (r) { return r !== 'L'; });
       var cur = 0; for (var i = e.seq.length - 1; i >= 0 && e.seq[i] === 'W'; i--) cur++; e.currentWin = cur;
-      var mean = e.avgMargin; e.spread = e.played ? Math.sqrt(sum(e.margins.map(function (x) { return (x - mean) * (x - mean); })) / e.played) : 0;
+      var mean = e.avgMargin; e.spread = e.sp ? Math.sqrt(sum(e.margins.map(function (x) { return (x - mean) * (x - mean); })) / e.sp) : 0;
     });
     var strength = {};      // an opponent's strength is its share of points (win 1, tie 0.5) in this view
     list.forEach(function (e) { strength[e.id] = e.winPct; });
@@ -312,7 +314,9 @@
       return m.stage === stageF;
     });
     var focusMs = entF ? ms.filter(function (m) { return sideOf(m, entF); }) : ms;
-    var list = entityStats(ev, ms), byId = {};
+    var units = uniq(ms.map(function (m) { return m.unitScore; })), mixed = units.length > 1, isLgPoints = ev.kind === 'league' && units[0] === 'points' && !mixed;
+    function sized(m) { return !mixed || m.unitScore === 'games'; }
+    var list = entityStats(ev, ms, sized), byId = {};
     list.forEach(function (e) { byId[e.id] = e; });
     var U = ev.unitLabel, Us = ev.unitPlural, scope = groupF || stageF || entF;
     function nm(e) { return e.name; }
@@ -343,6 +347,7 @@
     var played1 = function (e) { return e.played >= 1; }, played2 = function (e) { return e.played >= 2; }, played3 = function (e) { return e.played >= 3; };
     var minMs = Math.max(2, Math.ceil(median(list.map(function (e) { return e.played; })) / 2));
     var regular = function (e) { return e.played >= minMs; };
+    var sreg = function (e) { return regular(e) && (!mixed || e.sp >= minMs); }, sized1 = function (e) { return e.sp >= 1; };
     function emptyRec(key, title, icon, why) { return { key: key, title: title, icon: icon, empty: why }; }
     function matchRec(key, title, icon, m, value, note) {
       if (!m) return emptyRec(key, title, icon, ms.length ? WHY.few : WHY.none);
@@ -371,10 +376,10 @@
     perf.push(rec('mostWins', 'Most Match Wins', 'trophy', L(function (e) { return e.wins; }, 1, played1), function (v) { return plural(v, 'win'); }, { gold: true }));
     perf.push(rec('fewestLosses', 'Fewest Match Losses', 'shield', L(function (e) { return e.losses; }, -1, regular), function (v, e) { return plural(v, 'loss', 'losses') + ' in ' + e.played; }));
     perf.push(rec('winPct', 'Highest Winning Percentage', 'chart', L(function (e) { return pct(e.winPct); }, 1, regular), function (v) { return v + '%'; }));
-    perf.push(rec('bestDiff', 'Best Game Difference', 'bolt', L(function (e) { return e.diff; }, 1, played1), function (v) { return (v > 0 ? '+' : '') + v; }));
-    perf.push(rec('avgMargin', 'Best Average Margin per Match', 'target', L(function (e) { return round1(e.avgMargin); }, 1, regular), function (v) { return (v > 0 ? '+' : '') + v + ' per match'; }));
-    perf.push(rec('mostGames', 'Most Games Won', 'ball', L(function (e) { return e.gf; }, 1, played1), function (v) { return plural(v, 'game'); }));
-    perf.push(rec('fewestConceded', 'Fewest Games Conceded', 'shield', L(function (e) { return e.ga; }, -1, regular), function (v, e) { return v + ' in ' + plural(e.played, 'match', 'matches'); }));
+    perf.push(rec('bestDiff', 'Best Game Difference', 'bolt', L(function (e) { return e.diff; }, 1, sized1), function (v) { return (v > 0 ? '+' : '') + v; }));
+    perf.push(rec('avgMargin', 'Best Average Margin per Match', 'target', L(function (e) { return round1(e.avgMargin); }, 1, sreg), function (v) { return (v > 0 ? '+' : '') + v + ' per match'; }));
+    perf.push(rec('mostGames', 'Most Games Won', 'ball', L(function (e) { return e.gf; }, 1, sized1), function (v) { return plural(v, 'game'); }));
+    perf.push(rec('fewestConceded', 'Fewest Games Conceded', 'shield', L(function (e) { return e.ga; }, -1, sreg), function (v, e) { return v + ' in ' + plural(e.sp, 'match', 'matches'); }));
     var unbeaten = list.filter(function (e) { return e.played >= 2 && e.losses === 0; });
     perf.push(unbeaten.length ? { key: 'undefeated', title: 'Undefeated ' + U, icon: 'star', holder: listNames(unbeaten.slice(0, 3).map(nm)) + (unbeaten.length > 3 ? ' +' + (unbeaten.length - 3) : ''), holders: unbeaten.map(function (e) { return { id: e.id, name: e.name }; }), detail: unbeaten.map(function (e) { return detailOf(e, 'undefeated', e.wins + '-0' + (e.ties ? '-' + e.ties : '')); }), value: unbeaten.length === 1 ? unbeaten[0].wins + '-0' + (unbeaten[0].ties ? '-' + unbeaten[0].ties : '') : unbeaten.length + ' unbeaten', note: 'No match lost', gold: true }
       : emptyRec('undefeated', 'Undefeated ' + U, 'star', ms.length ? 'Every ' + U.toLowerCase() + ' has lost at least one match.' : WHY.none));
@@ -390,18 +395,18 @@
 
     // ---- 🎯 match records
     var decided = focusMs.filter(function (m) { return winnerSide(m); });
-    var mrec = [];
-    var hi = pickMatch(focusMs, function (m) { return Math.max(m.gh, m.ga) * 1000 + total(m); }, 1);
+    var mrec = [], sizedFocus = focusMs.filter(sized), sizedDec = decided.filter(sized);
+    var hi = pickMatch(sizedFocus, function (m) { return Math.max(m.gh, m.ga) * 1000 + total(m); }, 1);
     mrec.push(matchRec('highestScoring', 'Highest Scoring Match', 'fire', hi, hi ? Math.max(hi.gh, hi.ga) + ' ' + (hi.unitScore === 'points' ? 'points' : 'games') + ' by one side' : '', hi ? 'Highest score reached by one side · ' + describe(hi).where : ''));
-    var close = pickMatch(decided, function (m) { return -(margin(m) * 1000 - total(m)); }, 1);
+    var close = pickMatch(sizedDec, function (m) { return -(margin(m) * 1000 - total(m)); }, 1);
     mrec.push(matchRec('closest', 'Closest Match', 'target', close, close ? 'Won by ' + margin(close) : ''));
-    var big = pickMatch(decided, function (m) { return margin(m) * 1000 + total(m); }, 1);
+    var big = pickMatch(sizedDec, function (m) { return margin(m) * 1000 + total(m); }, 1);
     mrec.push(matchRec('biggestWin', 'Biggest Victory Margin', 'bolt', big, big ? '+' + margin(big) + ' ' + (big.unitScore === 'points' ? 'points' : 'games') : ''));
-    var comp = pickMatch(decided.filter(function (m) { return total(m) > 0; }), function (m) { return -(margin(m) / total(m)) * 1000 + total(m) / 1000; }, 1);
+    var comp = pickMatch(sizedDec.filter(function (m) { return total(m) > 0; }), function (m) { return -(margin(m) / total(m)) * 1000 + total(m) / 1000; }, 1);
     mrec.push(matchRec('mostCompetitive', 'Most Competitive Match', 'scale', comp, comp ? pct(Math.min(comp.gh, comp.ga) / Math.max(comp.gh, comp.ga) || 0) + '% balance' : '', comp ? 'Smallest margin for the number of games played · ' + describe(comp).where : ''));
     mrec.push(emptyRec('longest', 'Longest Match Duration', 'clock', WHY.duration));
     mrec.push(emptyRec('fastest', 'Fastest Match Duration', 'clock', WHY.duration));
-    var most = pickMatch(focusMs, function (m) { return total(m) * 10 + (m.sets ? m.sets.length : 0); }, 1);
+    var most = pickMatch(sizedFocus, function (m) { return total(m) * 10 + (m.sets ? m.sets.length : 0); }, 1);
     mrec.push(matchRec('mostGames', 'Match With Most Total Games', 'ball', most, most ? total(most) + ' ' + (most.unitScore === 'points' ? 'points' : 'games') : ''));
 
     // ---- ⏱️ milestones (match order = the schedule: date, time, round)
@@ -470,7 +475,7 @@
     var imp = list.filter(function (e) { return mid[e.id] && mid[e.id] - finalPerf[e.id] > 0; });
     aw.push(imp.length ? rec('mostImproved', 'Most Improved ' + U, 'rocket', lead(imp, function (e) { return mid[e.id] - finalPerf[e.id]; }, 1), function (v, e) { return 'Up ' + v + ' places (#' + mid[e.id] + ' → #' + finalPerf[e.id] + ')'; }, { desc: 'Biggest climb from halfway to the end' })
       : emptyRec('mostImproved', 'Most Improved ' + U, 'rocket', ms.length >= 4 ? 'Nobody has climbed the table since halfway.' : WHY.few));
-    aw.push(rec('consistency', 'Consistency Award', 'scale', L(function (e) { return round1(e.spread); }, -1, played3), function (v) { return '±' + v + ' games'; }, { desc: 'Smallest score variation across matches' }));
+    aw.push(rec('consistency', 'Consistency Award', 'scale', L(function (e) { return round1(e.spread); }, -1, function (e) { return e.sp >= 3; }), function (v) { return '±' + v + ' games'; }, { desc: 'Smallest score variation across matches' }));
 
     // ---- 🚀 advanced insights
     var adv = [];
@@ -494,19 +499,19 @@
     var expList = list.filter(function (e) { return expW[e.id] != null; });
     adv.push(!hasSeeds ? emptyRec('over', 'Most Overperforming ' + U, 'rocket', seedsWhy) : rec('over', 'Most Overperforming ' + U, 'rocket', expList.length ? lead(expList, function (e) { return expW[e.id]; }, 1, function (e) { return expW[e.id] > 0; }) : null, function (v) { return '+' + v + ' wins over the ranking'; }));
     adv.push(!hasSeeds ? emptyRec('under', 'Most Underperforming ' + U, 'down', seedsWhy) : rec('under', 'Most Underperforming ' + U, 'down', expList.length ? lead(expList, function (e) { return expW[e.id]; }, -1, function (e) { return expW[e.id] < 0; }) : null, function (v) { return v + ' wins under the ranking'; }));
-    adv.push(rec('efficient', 'Most Efficient ' + U, 'bolt', L(function (e) { return pct(e.share); }, 1, regular), function (v) { return v + '% of all games won'; }));
-    var gamesPerSide = sum(list.map(function (e) { return e.gf; })), sidesPlayed = sum(list.map(function (e) { return e.played; }));
+    adv.push(rec('efficient', 'Most Efficient ' + U, 'bolt', L(function (e) { return pct(e.share); }, 1, sreg), function (v) { return v + '% of all games won'; }));
+    var gamesPerSide = sum(list.map(function (e) { return e.gf; })), sidesPlayed = sum(list.map(function (e) { return e.sp; }));
     adv.push({ key: 'avgGamesWon', title: 'Average Games Won per Match', icon: 'ball', value: sidesPlayed ? String(round1(gamesPerSide / sidesPlayed)) : '–', holder: '', note: 'Per ' + U.toLowerCase() + ' per match', stat: true, empty: sidesPlayed ? undefined : WHY.none });
-    adv.push({ key: 'avgDiff', title: 'Average Game Difference per Match', icon: 'scale', value: decided.length ? String(round1(sum(decided.map(margin)) / decided.length)) : '–', holder: '', note: 'Between winner and loser', stat: true, empty: decided.length ? undefined : WHY.none });
+    adv.push({ key: 'avgDiff', title: 'Average Game Difference per Match', icon: 'scale', value: sizedDec.length ? String(round1(sum(sizedDec.map(margin)) / sizedDec.length)) : '–', holder: '', note: 'Between winner and loser', stat: true, empty: sizedDec.length ? undefined : WHY.none });
 
     // ---- 📈 event analytics
     var groupsStats = ev.groups.map(function (g) {
-      var gm = ms.filter(function (m) { return m.groupId === g.id; }), gd = gm.filter(function (m) { return winnerSide(m); });
+      var gm = ms.filter(function (m) { return m.groupId === g.id; }), gs = gm.filter(sized), gd = gs.filter(function (m) { return winnerSide(m); });
       var mem = list.filter(function (e) { return e.groupId === g.id; }), seeds = mem.map(function (e) { return e.seed; }).filter(function (x) { return x != null; });
       var koWins = sum(list.filter(function (e) { return e.groupId === g.id; }).map(function (e) { return e.matches.filter(function (m) { return m.stage !== 'GROUP' && m.stage.charAt(0) !== 'W' && winnerSide(m) === sideOf(m, e.id); }).length; }));
-      return { id: g.id, name: g.name, matches: gm.length, avgMargin: gd.length ? sum(gd.map(margin)) / gd.length : null, avgTotal: gm.length ? sum(gm.map(total)) / gm.length : null, avgSeed: seeds.length >= 2 ? sum(seeds) / seeds.length : null, koWins: koWins };
+      return { id: g.id, name: g.name, matches: gm.length, avgMargin: gd.length ? sum(gd.map(margin)) / gd.length : null, avgTotal: gs.length ? sum(gs.map(total)) / gs.length : null, avgSeed: seeds.length >= 2 ? sum(seeds) / seeds.length : null, koWins: koWins };
     }).filter(function (g) { return g.matches > 0; });
-    var played = ms.length, games = sum(ms.map(total)), wonByWinners = sum(decided.map(function (m) { return Math.max(m.gh, m.ga); }));
+    var played = ms.length, games = sum(ms.filter(sized).map(total)), nSized = ms.filter(sized).length, wonByWinners = sum(sizedDec.map(function (m) { return Math.max(m.gh, m.ga); }));
     var nEnt = scope ? list.length : Object.keys(ev.entities).length;
     var tiles = [
       { key: 'teams', label: 'Total ' + Us, value: nEnt, icon: 'users' },
@@ -514,8 +519,8 @@
       { key: 'games', label: 'Total games played', value: games, icon: 'ball' },
       { key: 'gamesWon', label: 'Games won by match winners', value: wonByWinners, icon: 'trophy' },
       { key: 'avgDuration', label: 'Average match duration', value: '–', icon: 'clock', empty: WHY.duration },
-      { key: 'avgGames', label: 'Average games per match', value: played ? round1(games / played) : '–', icon: 'chart' },
-      { key: 'avgMargin', label: 'Average margin of victory', value: decided.length ? round1(sum(decided.map(margin)) / decided.length) : '–', icon: 'target' }
+      { key: 'avgGames', label: 'Average games per match', value: nSized ? round1(games / nSized) : '–', icon: 'chart' },
+      { key: 'avgMargin', label: 'Average margin of victory', value: sizedDec.length ? round1(sum(sizedDec.map(margin)) / sizedDec.length) : '–', icon: 'target' }
     ];
     var gl = ev.groupLabel;
     function groupRec(key, title, icon, arr, val, dir, fmt, why) {
@@ -535,7 +540,7 @@
     // ---- charts
     var chartDiff = list.filter(played1).sort(function (a, b) { return (b.diff - a.diff) || cmpStr(a.name, b.name); }).slice(0, 8).map(function (e) { return { id: e.id, name: e.name, value: e.diff }; });
     var buckets = [0, 0, 0, 0, 0];
-    decided.forEach(function (m) { buckets[Math.min(margin(m), 5) - 1]++; });
+    sizedDec.forEach(function (m) { buckets[Math.min(margin(m), 5) - 1]++; });
     var chartMargins = ['1', '2', '3', '4', '5+'].map(function (k, i) { return { name: k, value: buckets[i] }; });
     var chartGroups = groupsStats.map(function (g) { return { name: g.name, value: g.avgTotal == null ? 0 : round1(g.avgTotal) }; });
 
@@ -547,12 +552,12 @@
     hof.push(legend ? { key: 'legend', title: 'Event Legend', icon: 'crown', holder: legend.name, holders: legend.ids.map(function (id) { return { id: id, name: (ev.entities[id] || {}).name || legend.name }; }), value: legendE ? legendE.wins + '-' + legendE.losses + (legendE.ties ? '-' + legendE.ties : '') : '', note: champE && !scope ? ev.championLabel || 'Champion' : 'Top of the table', gold: true } : emptyRec('legend', 'Event Legend', 'crown', WHY.none));
     var tot = lead(list, function (e) { return Math.round(e.winPct * 1000) * 1000 + e.diff; }, 1, regular);
     hof.push(tot ? { key: 'teamOfEvent', title: U + ' of the ' + (ev.kind === 'league' ? 'League' : ev.kind === 'event' ? 'Event' : 'Tournament'), icon: 'star', holder: tot.holders[0].name, holders: [{ id: tot.holders[0].id, name: tot.holders[0].name }], value: pct(tot.holders[0].winPct) + '% wins, ' + (tot.holders[0].diff > 0 ? '+' : '') + tot.holders[0].diff, note: 'Best record over the whole event', gold: true } : emptyRec('teamOfEvent', U + ' of the Event', 'star', WHY.few));
-    hof.push(rec('dominant', 'Most Dominant ' + U, 'bolt', L(function (e) { return round1(e.avgMargin); }, 1, regular), function (v) { return (v > 0 ? '+' : '') + v + ' games per match'; }));
+    hof.push(rec('dominant', 'Most Dominant ' + U, 'bolt', L(function (e) { return round1(e.avgMargin); }, 1, sreg), function (v) { return (v > 0 ? '+' : '') + v + ' games per match'; }));
     var surprise = hasSeeds && expList.length ? lead(expList, function (e) { return expW[e.id]; }, 1, function (e) { return expW[e.id] > 0; }) : null;
     if (!surprise && imp.length) surprise = lead(imp, function (e) { return mid[e.id] - finalPerf[e.id]; }, 1);
     hof.push(surprise ? { key: 'surprise', title: 'Surprise Package', icon: 'gift', holder: surprise.holders[0].name, holders: [{ id: surprise.holders[0].id, name: surprise.holders[0].name }], value: hasSeeds && expW[surprise.holders[0].id] != null ? '+' + surprise.best + ' wins over the ranking' : 'Up ' + surprise.best + ' places', note: 'Did better than expected' } : emptyRec('surprise', 'Surprise Package', 'gift', hasSeeds ? 'Nobody has beaten the expectations yet.' : WHY.few));
-    hof.push(rec('offense', 'Best Offensive ' + U, 'fire', L(function (e) { return round1(e.avgFor); }, 1, regular), function (v) { return v + ' games won per match'; }));
-    hof.push(rec('defense', 'Best Defensive ' + U, 'shield', L(function (e) { return round1(e.avgAgainst); }, -1, regular), function (v) { return v + ' games conceded per match'; }));
+    hof.push(rec('offense', 'Best Offensive ' + U, 'fire', L(function (e) { return round1(e.avgFor); }, 1, sreg), function (v) { return v + ' games won per match'; }));
+    hof.push(rec('defense', 'Best Defensive ' + U, 'shield', L(function (e) { return round1(e.avgAgainst); }, -1, sreg), function (v) { return v + ' games conceded per match'; }));
     hof.push(rec('clutch', 'Clutch Performance Award', 'target', L(function (e) { return e.closeWins; }, 1, function (e) { return e.closeWins >= 1; }), function (v, e) { return plural(v, 'win') + ' by 2 games or fewer (of ' + e.closePlayed + ')'; }));
     var recordSections = [perf, streaks, aw, adv, hof];
     var counts = {};
@@ -561,11 +566,11 @@
     hof.push(rb.length ? rec('recordBreaker', 'Record Breaker Award', 'medal', lead(rb, function (e) { return counts[e.id]; }, 1), function (v) { return plural(v, 'record'); }, { gold: true }) : emptyRec('recordBreaker', 'Record Breaker Award', 'medal', WHY.none));
 
     // ---- 🎉 fun facts
-    var facts = funFacts(ev, { list: list, ms: ms, decided: decided, perf: perf, streaks: streaks, aw: aw, groupRecs: groupRecs, hi: hi, close: close, lucky: lucky, upsets: upsets, byId: byId, games: games, played: played, U: U, entF: entF });
+    var facts = funFacts(ev, { list: list, ms: ms, decided: sizedDec, perf: perf, streaks: streaks, aw: aw, groupRecs: groupRecs, hi: hi, close: close, lucky: lucky, upsets: upsets, byId: byId, games: games, played: nSized, U: U, entF: entF });
 
     var podiums = [
       { key: 'wins', title: 'Most wins', icon: 'trophy', rows: (lead(list, function (e) { return e.wins; }, 1, played1) || { podium: [] }).podium.map(function (e) { return { id: e.id, name: e.name, value: plural(e.wins, 'win') }; }) },
-      { key: 'diff', title: 'Game difference', icon: 'bolt', rows: (lead(list, function (e) { return e.diff; }, 1, played1) || { podium: [] }).podium.map(function (e) { return { id: e.id, name: e.name, value: (e.diff > 0 ? '+' : '') + e.diff }; }) },
+      { key: 'diff', title: 'Game difference', icon: 'bolt', rows: (lead(list, function (e) { return e.diff; }, 1, sized1) || { podium: [] }).podium.map(function (e) { return { id: e.id, name: e.name, value: (e.diff > 0 ? '+' : '') + e.diff }; }) },
       { key: 'winPct', title: 'Win percentage', icon: 'chart', rows: (lead(list, function (e) { return pct(e.winPct); }, 1, regular) || { podium: [] }).podium.map(function (e) { return { id: e.id, name: e.name, value: pct(e.winPct) + '%' }; }) }
     ];
     var spotlight = null;
@@ -574,7 +579,9 @@
       recordSections.concat([mrec, mil, groupRecs]).forEach(function (sec) { sec.forEach(function (r) { if (!r.empty && r.holders && r.holders.some(function (h) { return h.id === entF; })) held.push(r.title); }); });
       spotlight = { id: entF, name: me.name, played: me.played, wins: me.wins, losses: me.losses, ties: me.ties, gf: me.gf, ga: me.ga, diff: me.gf - me.ga, winPct: me.played ? pct(me.winPct) : 0, longestWin: me.longestWin || 0, seed: me.seed, rank: finalPerf[entF] || null, of: list.length, held: uniq(held), form: (me.seq || []).slice(-5) };
     }
+    if (isLgPoints) [perf, streaks, mrec, aw, adv, groupRecs, hof, tiles, facts].concat(podiums.map(function (p) { return [p]; })).forEach(function (sec) { sec.forEach(toPoints); });
     return {
+      unitNote: mixed ? 'These divisions do not all count the same way. Wins, losses and streaks use every match; the numbers about games use only the matches played in games. Choose one division to see its points.' : '',
       event: { kind: ev.kind, id: ev.id, name: ev.name, unit: ev.unit, unitLabel: U, unitPlural: Us, groupLabel: gl },
       filter: { group: groupF, stage: stageF, entity: entF },
       options: {
@@ -586,6 +593,13 @@
       analytics: tiles, charts: { diff: chartDiff, margins: chartMargins, groups: chartGroups }, podiums: podiums, facts: facts, spotlight: spotlight,
       fallbacks: fallbackList([perf, streaks, mrec, mil, aw, adv, groupRecs, hof, tiles])
     };
+  }
+  /** 26dh: a league view in which every match counts points says points, not games. */
+  function toPoints(r) {
+    ['title', 'label', 'value', 'note', 'desc', 'text'].forEach(function (k) {
+      if (typeof r[k] === 'string') r[k] = r[k].replace(/\b(g|G)ame(s?)\b/g, function (x, g, pl) { return (g === 'G' ? 'P' : 'p') + 'oint' + pl; });
+    });
+    (r.podium || r.rows || []).concat(r.detail || []).forEach(function (x) { if (typeof x.value === 'string') x.value = x.value.replace(/\bgame(s?)\b/g, 'point$1'); });
   }
   function median(a) { if (!a.length) return 0; var b = a.slice().sort(function (x, y) { return x - y; }); return b[Math.floor((b.length - 1) / 2)]; }
   function expectedName(ev, e) { return e ? e.name : ''; }
@@ -638,7 +652,7 @@
     undefeated.slice(0, 2).forEach(function (e) { add('star', e.name + ' went through all ' + e.played + ' matches without a defeat.', [e.id], true); });
     var oneLoss = list.filter(function (e) { return e.played >= 4 && e.losses === 1; }).sort(function (a, b) { return b.wins - a.wins; })[0];
     if (oneLoss) add('shield', oneLoss.name + ' lost only 1 match during the entire ' + ev.kind + '.', [oneLoss.id]);
-    var share = list.filter(function (e) { return e.played >= 2 && e.gf + e.ga > 0; }).sort(function (a, b) { return b.share - a.share; })[0];
+    var share = list.filter(function (e) { return e.sp >= 2 && e.gf + e.ga > 0; }).sort(function (a, b) { return b.share - a.share; })[0];
     if (share && share.share >= 0.55) add('chart', share.name + ' won ' + pct(share.share) + '% of all the games they played.', [share.id]);
     var cg = holderOf(x.groupRecs, 'competitiveGroup');
     if (cg) add('scale', cg.holder + ' produced the most competitive matches (' + cg.value + ' games).');
@@ -656,7 +670,7 @@
     if (gk) add('bolt', x.byId[gk].name + ' defeated ' + x.upsets[gk] + ' higher-ranked opponents.', [gk], true);
     var iron = holderOf(x.aw, 'iron');
     if (iron && iron.holders.length === 1) add('racket', iron.holder + ' played the most matches: ' + iron.value + '.', [iron.holders[0].id]);
-    var bw = list.filter(function (e) { return e.played >= 1; }).sort(function (a, b) { return b.gf - a.gf; })[0];
+    var bw = list.filter(function (e) { return e.sp >= 1; }).sort(function (a, b) { return b.gf - a.gf; })[0];
     if (bw) add('ball', bw.name + ' won ' + plural(bw.gf, 'game') + ', more than anyone else.', [bw.id]);
     if (x.played) add('court', x.games + ' games were played across ' + plural(x.played, 'finished match', 'finished matches') + '.');
     if (x.entF) return F.filter(function (f) { return f.ids.indexOf(x.entF) >= 0; }).concat(entityFacts(ev, x.byId[x.entF]));

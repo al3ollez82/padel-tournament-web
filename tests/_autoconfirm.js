@@ -10,7 +10,12 @@ module.exports = function (E) {
   const ra = E.runAction;
   E.runAction = function (s, ctx, name, args) {
     if (args && args.matchId && !/^(reassign|swap|regenerate)/.test(name)) confirmFor(s, args.matchId);
-    return ra.apply(this, arguments);
+    // 26dh: opening a league day that moves players needs the key of the reviewed plan; older tests predate that review
+    if (/^(openLeagueWeek|rebuildLeagueDay)$/.test(name) && args && !args.planKey && !args.noAutoReview) {
+      const w = args.weekId && (s.leagueWeeks || []).find(x => x.id === args.weekId), pv = E.leagueCyclePreview(s, w ? w.leagueId : args.leagueId, w ? w.weekNo : args.weekNo);
+      if (pv) args = Object.assign({}, args, { planKey: pv.key });
+    }
+    return ra.call(this, s, ctx, name, args);
   };
   return E;
 };

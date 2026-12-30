@@ -30,7 +30,7 @@ if (!azure) await db0.exec(`
   create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
   grant usage on schema public, auth, storage to anon, authenticated, service_role;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-if (!azure) for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql', '59_event_set_points.sql', '60_data_protection.sql', '61_player_privacy_defaults.sql', '62_organizer_privacy_defaults.sql']) await db0.exec(sql(f));
+if (!azure) for (const f of ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql', '59_event_set_points.sql', '60_data_protection.sql', '61_player_privacy_defaults.sql', '62_organizer_privacy_defaults.sql', '63_league_divisions_guests.sql']) await db0.exec(sql(f));
 
 // ---------- a tiny PostgREST look-alike on top of PGlite ----------
 const q = (id) => '"' + id + '"';
@@ -59,7 +59,8 @@ function builder(table) {
         if (st.range) text += ` limit ${st.range[1] - st.range[0] + 1} offset ${st.range[0]}`; else if (st.limit) text += ` limit ${st.limit}`;
       } else if (st.op === 'insert' || st.op === 'upsert') {
         const keys = [...new Set(st.rows.flatMap((r) => Object.keys(r)))];
-        const vals = st.rows.map((r) => '(' + keys.map((k) => (r[k] === undefined ? 'default' : p(r[k]))).join(',') + ')').join(',');
+        // like PostgREST: every row of one call gets every column of the call, and what a row leaves out is null (not the column's default)
+        const vals = st.rows.map((r) => '(' + keys.map((k) => p(r[k] === undefined ? null : r[k])).join(',') + ')').join(',');
         text = `insert into public.${q(table)} (${keys.map(q).join(',')}) values ${vals}`;
         if (st.op === 'upsert') text += ` on conflict (${q(st.conflict)}) do update set ` + keys.filter((k) => k !== st.conflict).map((k) => `${q(k)} = excluded.${q(k)}`).join(',');
       } else if (st.op === 'update') {
@@ -3727,5 +3728,42 @@ console.log('store.js in Supabase mode');
       await rows(`update notification_settings set value = '{"enabled":false}' where id = 'whatsapp'`);
     });
   }
+  // ---- 26dh: the whole way through the server and the real tables
+  await test('26dh league: divisions, own scoring, guest, review before moving, audit history; stored in the database, kept from players', async () => {
+    const o = (action, extra) => call(Object.assign({ action, token: adminTok }, extra));
+    const good = async (action, extra) => { const r = await o(action, extra); assert(r.ok, action + ': ' + r.error); return r; };
+    assert.match((await o('league/create', { args: { name: 'DH Cup', divisions: 13, startDate: '2030-01-07', weekday: 1, weeks: 4, totalGames: 5, startTime: '08:00', endTime: '12:00', courtIds: ['c1', 'c2'] } })).error, /1 to 12/);
+    await good('league/create', { args: { name: 'DH Cup', divisions: 2, divisionConfigs: [{ scoringSystem: 'GAMES', scoringTarget: 4 }, { scoringSystem: 'POINTS', scoringTarget: 16 }], startDate: '2030-01-07', weekday: 1, weeks: 4, totalGames: 5, startTime: '08:00', endTime: '12:00', courtIds: ['c1', 'c2'] } });
+    const L = (await rows(`select * from leagues where name = 'DH Cup'`))[0], D = await rows(`select * from "leagueDivisions" where "leagueId" = $1 order by number`, [L.id]);
+    assert.deepStrictEqual(D.map((d) => [d.name, d.scoringSystem, d.scoringTarget]), [['Division 1', 'GAMES', 4], ['Division 2', 'POINTS', 16]]);
+    for (let i = 1; i <= 12; i++) await db0.query(`insert into players (id, username, "firstName", "lastName", gender, role) values ($1, $1, $2, 'DH', 'FEMALE', 'player')`, ['dh' + i, 'Dh' + String(i).padStart(2, '0')]);
+    for (let i = 1; i <= 12; i++) await good('league/member/add', { args: { leagueId: L.id, divisionId: D[i <= 6 ? 0 : 1].id, playerId: 'dh' + i } });
+    const add = await good('league/guest/add', { args: { divisionId: D[1].id, playerId: 'dh1' } });
+    assert.strictEqual(add.result.homeDivision, 'Division 1'); assert(add.state.leagueAudit.length);
+    await good('league/week/open', { args: { leagueId: L.id, weekNo: 1 } });
+    for (const w of await rows(`select * from "leagueWeeks" where "leagueId" = $1 and "weekNo" = 1`, [L.id])) {
+      for (const e of await rows(`select id from "leagueEntries" where "weekId" = $1`, [w.id])) await good('league/attendance', { args: { entryId: e.id, confirmed: 'YES' } });
+      await good('league/generate', { args: { weekId: w.id } });
+      for (const m of await rows(`select id from "leagueMatches" where "weekId" = $1`, [w.id])) await good('league/score', { args: { matchId: m.id, home: 3 } });
+    }
+    const g = await rows(`select kind, "awardPoints", "weekPosition" from "leagueRankings" where "playerId" = 'dh1' and "divisionId" = $1`, [D[1].id]); assert.deepStrictEqual(g, [{ kind: 'GUEST', awardPoints: 0, weekPosition: 7 }]);
+    assert.strictEqual((await rows(`select count(*)::int n from players where username = 'dh1'`))[0].n, 1);
+    const members = async () => JSON.stringify(await rows(`select "playerId", "divisionId", kind from "leagueMembers" where "leagueId" = $1 order by 1`, [L.id])), before = await members();
+    assert.match((await o('league/week/open', { args: { leagueId: L.id, weekNo: 2 } })).error, /Review the promotion/);
+    const pv = await good('league/preview', { leagueId: L.id, weekNo: 2 }); assert(pv.preview.key && pv.preview.guests.length === 1); assert.strictEqual(await members(), before);
+    await good('league/week/open', { args: { leagueId: L.id, weekNo: 2, planKey: pv.preview.key } }); assert.notStrictEqual(await members(), before);
+    await good('league/division/add', { args: { leagueId: L.id } }); assert.strictEqual((await rows(`select count(*)::int n from "leagueDivisions" where "leagueId" = $1`, [L.id]))[0].n, 3);
+    const d3 = (await rows(`select id from "leagueDivisions" where "leagueId" = $1 and number = 3`, [L.id]))[0].id; await good('league/division/remove', { args: { id: d3 } });
+    const log = (await rows(`select action, "byId" from "leagueAudit" where "leagueId" = $1`, [L.id])); for (const a of ['LEAGUE_CREATED', 'GUEST_ADDED', 'GUEST_EXPIRED', 'PROMOTED', 'DIVISION_ADDED', 'DIVISION_REMOVED']) assert(log.some((x) => x.action === a && x.byId), a);
+    // a player: no log, no names of who assigned the guest, no organizer actions
+    const reg = await call({ action: 'register', fields: { username: 'dhplayer', password: 'secret123', confirmPassword: 'secret123', firstName: 'Dee', lastName: 'Aitch', gender: 'FEMALE', level: 'C', preferredSide: 'LEFT', phone: '+971501112299', address: 'JVT', email: 'dh@example.com' } });
+    assert(reg.ok, reg.error);
+    const lg = await call({ action: 'login', username: 'dhplayer', password: 'secret123' }); assert(lg.ok, lg.error);
+    const snap = await call({ action: 'snapshot', token: lg.token }); assert.deepStrictEqual([snap.state.leagueAudit.length, snap.state.leagueGuests.length], [0, 0]);
+    for (const [action, args] of [['league/guest/add', { divisionId: D[1].id, playerId: 'dh2' }], ['league/division/add', { leagueId: L.id }], ['league/division/remove', { id: D[1].id }], ['league/division/update', { id: D[1].id, scoringTarget: 4 }]]) assert.match((await call({ action, token: lg.token, args })).error, /Only organizers/);
+    assert.match((await call({ action: 'league/preview', token: lg.token, leagueId: L.id, weekNo: 2 })).error, /Only organizers/);
+    // results are history
+    assert.match((await o('league/delete', { leagueId: L.id })).error, /exact name/); assert.strictEqual((await rows(`select count(*)::int n from leagues where id = $1`, [L.id]))[0].n, 1);
+  });
   console.log(`\n${passed} tests passed in total`);
 }

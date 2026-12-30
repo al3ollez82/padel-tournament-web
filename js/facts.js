@@ -228,6 +228,7 @@
       UI.empty('No results yet', f.group || f.stage || f.entity ? 'Nothing finished matches these filters yet. Clear a filter to see more.' : 'Records, streaks, awards and fun facts appear here after the first finished match.') + '</div>';
     var html = head;
     if (report.spotlight) html += spotlight(report.spotlight, ev, me);
+    if (report.unitNote) html += UI.banner(report.unitNote);
     html += tiles;
     html += '<section class="fx-hof"><div class="fx-hof-head">' + ico('crown', 26) + '<div><span class="fx-kicker">Premium</span><h3>Hall of Fame</h3></div></div><div class="fx-grid">' + sec.hallOfFame.map(function (r) { return card(r, ev, me); }).join('') + '</div></section>';
     var pods = report.podiums.filter(function (p) { return p.rows.length >= 2; });

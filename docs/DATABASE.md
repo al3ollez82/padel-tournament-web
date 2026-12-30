@@ -19,6 +19,7 @@ Source of truth: `supabase/01_schema.sql` plus incremental migrations `02`..`38`
 | `media` | Tournament media |
 | `"approvalLog"` | Audit log of registration approvals (v26av) |
 | `leagues`, `"leagueDivisions"`, `"leagueMembers"`, `"leagueWeeks"`, `"leagueEntries"`, `"leagueMatches"`, `"leagueRankings"` | League module |
+| `"leagueGuests"`, `"leagueAudit"` (26dh, migration 63) | Guest players of one league day (unique per day and player); append-only admin history of leagues |
 | `settings`, `themes`, `group_rankings` | Key/value settings, themes, stored group rankings (Americano) |
 | `events`, `event_players`, `event_squads`, `event_match_meta`, `event_imports`, `event_staff`, `event_access`, `event_updates`, `event_audit` | Events module (v26br, migration 51, service role only). An event with matches points to one tournament (`events.tournament_id`; `tournaments.eventId` back). `tournaments.isDraft` hides an unpublished event's tournament from players (read policies use `tournament_is_draft`). `events_commit(jsonb)` writes a whole event in one transaction (idempotent per commit key / import); `events_delete`; `event_audit` is append-only |
 | `notification_queue`, `notification_audit`, `notification_prefs`, `notification_settings` | WhatsApp queue + history, append-only audit, per-player opt-out, admin switches (v26bf, migration 42, service role only; see WHATSAPP.md) |
@@ -48,7 +49,7 @@ Americano: `americano_group_ranking`, `americano_overall_ranking`, `americano_sa
 01 schema, 02 upgrade, 03 functions, 04 RLS, 05 indexes, 06 storage/realtime, 07 league admin, 08/09 ladies fixes, ... 37 test players + approval, 38 seed test players. One-off/seed scripts (32, 33, 36, 38) are not in the test file lists. Each new column requires the 4-place update (see CLAUDE.md).
 
 ## Schema versioning
-Apps Script `SCHEMA_VERSION = '30'`. Supabase has no version table: migrations are applied manually in order (see Technical Debt).
+Apps Script `SCHEMA_VERSION = '32'`. Supabase has no version table: migrations are applied manually in order (see Technical Debt).
 
 ## Data protection tables (26da, `supabase/60_data_protection.sql`)
 

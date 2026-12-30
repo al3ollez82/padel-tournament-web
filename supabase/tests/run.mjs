@@ -31,7 +31,7 @@ const MOCK = `
   grant select on storage.buckets to anon, authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 `;
-const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql', '59_event_set_points.sql', '60_data_protection.sql', '61_player_privacy_defaults.sql', '62_organizer_privacy_defaults.sql'];
+const FILES = ['01_schema.sql', '03_functions.sql', '04_rls.sql', '05_indexes.sql', '06_storage_realtime.sql', '07_league_admin.sql', '11_americano_rounds.sql', '12_league_round_save.sql', '13_group_schedule.sql', '14_group_courts_theme.sql', '15_top2_draw.sql', '16_group_reset_load_rank.sql', '17_plate_select_partner.sql', '18_ranking_enrollment.sql', '19_email_partner.sql', '20_partner_views.sql', '21_waiting_requests_theme.sql', '22_autoenroll_uae_v2.sql', '23_history_visibility.sql', '24_cancelled_events.sql', '25_block_players.sql', '26_league_close_knockout.sql', '27_bracket_map.sql', '28_knockout_recorders.sql', '29_ranking_points_margin_games.sql', '30_knockout_formats.sql', '31_special_format.sql', '34_ranking_points_margin_avg.sql', '35_rank_overrides.sql', '37_test_players_approval.sql', '39_americano_ranking_matches_engine.sql', '40_theme_black_gold.sql', '41_theme_default_dark_light.sql', '42_whatsapp_notifications.sql', '43_social_media.sql', '44_social_campaigns.sql', '45_social_media_assets.sql', '46_social_posts_reels.sql', '47_social_stories.sql', '48_social_approvals.sql', '49_social_instagram.sql', '50_social_publish_render_audit.sql', '51_events.sql', '52_events_apply.sql', '53_event_groups.sql', '55_marketplace.sql', '56_theme_baseline.sql', '58_event_knockouts.sql', '59_event_set_points.sql', '60_data_protection.sql', '61_player_privacy_defaults.sql', '62_organizer_privacy_defaults.sql', '63_league_divisions_guests.sql'];
 
 const U = { admin: '00000000-0000-0000-0000-0000000000a1', org: '00000000-0000-0000-0000-0000000000a2',
             p3: '00000000-0000-0000-0000-000000000003', p4: '00000000-0000-0000-0000-000000000004', p5: '00000000-0000-0000-0000-000000000005' };
@@ -236,7 +236,7 @@ async function checks(db) {
     // ---- v12: League module tables
     {
       const t = await q(db, `select table_name from information_schema.tables where table_schema = 'public' and table_name like 'league%' order by 1`);
-      ok(t.map((r) => r.table_name).join() === 'leagueDivisions,leagueEntries,leagueMatches,leagueMembers,leagueRankings,leagueWeeks,leagues', 'all league tables exist');
+      ok(t.map((r) => r.table_name).join() === 'leagueAudit,leagueDivisions,leagueEntries,leagueGuests,leagueMatches,leagueMembers,leagueRankings,leagueWeeks,leagues', 'all league tables exist');
       await db.exec(`update leagues set gender = 'FEMALE', "startDate" = '2026-10-05', weeks = 9, "totalGames" = 5, weekday = 1, "startTime" = '18:00', "endTime" = '22:30', "courtIds" = '{c1,c2}' where id = 'lg';
         insert into "leagueDivisions" (id, "leagueId", name, number, "startTime", "endTime") values ('ld1', 'lg', 'Div 1', 1, '21:00', '22:30');
         insert into "leagueWeeks" (id, "leagueId", "divisionId", "weekNo", date, status, "totalGames") values ('lw1', 'lg', 'ld1', 1, '2026-10-05', 'OPEN', 5);
@@ -655,6 +655,51 @@ console.log('== 26cd marketplace');
   }
   await throws(as(db, 'p3', (d) => d.query(`select public.market_search('{}'::jsonb)`)), /permission denied/, 'players cannot call market_search directly');
   await throws(as(db, 'anon', (d) => d.query(`select public.market_write('{}'::jsonb)`)), /permission denied/, 'anon cannot call market_write');
+}
+
+// ---- 26dh: league divisions, guests and the audit history (63)
+console.log('== 26dh league divisions and guests');
+{
+  const db = new PGlite();
+  await db.exec(MOCK);
+  for (const f of FILES.filter((x) => !/^63_/.test(x))) await db.exec(sql(f)); await legacyDefaults(db);
+  await seed(db);
+  const r = (s, p) => q(db, s, p);
+  // a league with results from before 26dh
+  await r(`insert into leagues (id, name, "totalGames", weeks) values ('L1', 'League A', 5, 9)`);
+  for (let i = 1; i <= 3; i++) { await r(`insert into "leagueDivisions" (id, "leagueId", name, number) values ($1, 'L1', $2, $3)`, ['D' + i, 'Div ' + i, i]); await r(`insert into "leagueWeeks" (id, "leagueId", "divisionId", "weekNo", status, "totalGames") values ($1, 'L1', $2, 1, 'FINISHED', 5)`, ['W' + i, 'D' + i]); }
+  await r(`insert into "leagueMembers" (id, "leagueId", "divisionId", "playerId", kind) values ('m1', 'L1', 'D1', 'p3', 'MEMBER')`);
+  await r(`insert into "leagueRankings" (id, "leagueId", "divisionId", "weekId", "weekNo", "playerId", kind, "awardPoints") values ('r1', 'L1', 'D1', 'W1', 1, 'p3', 'MEMBER', 48)`);
+  await r(`insert into "leagueMatches" (id, "leagueId", "divisionId", "weekId", "weekNo", "homeScore", "awayScore", status) values ('x1', 'L1', 'D1', 'W1', 1, 3, 2, 'FINISHED')`);
+  const shot = async () => JSON.stringify([await r('select id, name, "totalGames", weeks from leagues'), await r('select id, name, number, promote, demote, size from "leagueDivisions" order by id'), await r('select id, status, "totalGames" from "leagueWeeks" order by id'),
+    await r('select * from "leagueMembers"'), await r('select * from "leagueRankings"'), await r('select * from "leagueMatches"'), await r('select * from tournaments order by id'), await r('select * from players order by id')]);
+  const before = await shot();
+  await db.exec(sql('63_league_divisions_guests.sql')); await db.exec(sql('63_league_divisions_guests.sql'));
+  ok(before === await shot(), 'the migration changes no league, division, day, result, ranking, tournament or player; safe to run twice');
+  ok(Object.values((await r(`select "scoringSystem", "scoringTarget" from "leagueDivisions" where id = 'D1'`))[0]).join() === 'GAMES,0', 'old divisions keep following the league');
+  await throws(r(`update "leagueDivisions" set "scoringSystem" = 'POINTS' where id = 'D1'`), /scoring_chk/, 'points need a target');
+  await throws(r(`update "leagueDivisions" set "scoringSystem" = 'SETS' where id = 'D1'`), /scoring_chk/, 'only games or points');
+  await r(`update "leagueDivisions" set "scoringSystem" = 'POINTS', "scoringTarget" = 21 where id = 'D1'`);
+  await r(`select public.league_rebuild_ranking_internal('W3')`); ok(true, 'the SQL-editor ranking still works on a day without guests');
+  for (let i = 4; i <= 12; i++) await r(`insert into "leagueDivisions" (id, "leagueId", name, number) values ($1, 'L1', $2, $3)`, ['D' + i, 'Div ' + i, i]);
+  await throws(r(`insert into "leagueDivisions" (id, "leagueId", name, number) values ('D13', 'L1', 'Div 13', 13)`), /at most 12/, 'the database refuses a 13th division');
+  await throws(r(`select public.league_rebuild_ranking_internal('W1')`), /Recalculate rankings/, 'the SQL-editor ranking refuses what it cannot calculate');
+  const G = `insert into "leagueGuests" (id, "leagueId", "divisionId", "weekId", "weekNo", "playerId", "homeLeagueId", "homeDivisionId") values `;
+  await r(G + `('g1', 'L1', 'D2', 'W2', 1, 'p3', 'L1', 'D1')`);
+  await throws(r(G + `('g2', 'L1', 'D2', 'W2', 1, 'p3', 'L1', 'D1')`), /league_guests_once/, 'a player is a guest once per league day');
+  await throws(r(G + `('g3', 'L1', 'D1', 'W1', 1, 'p3', 'L1', 'D1')`), /not_home/, 'nobody is a guest at home');
+  await throws(r(G + `('g4', 'L1', 'D3', 'W3', 1, 'nobody', 'L1', 'D1')`), /foreign key/, 'a guest is a registered player');
+  await r(`insert into "leagueAudit" (id, "leagueId", at, action) values ('a1', 'L1', '2026-12-30T10:00:00', 'GUEST_ADDED')`);
+  await throws(r(`update "leagueAudit" set detail = 'x'`), /append-only/, 'the history cannot be changed');
+  await throws(r(`delete from "leagueAudit"`), /append-only/, 'the history cannot be deleted');
+  await db.exec('set role service_role');
+  await r(`insert into "leagueAudit" (id, "leagueId", at, action) values ('a2', 'L1', '2026-12-30T10:00:01', 'X') on conflict (id) do update set action = excluded.action`).then(() => ok(true, 'the server can add a line'), (e) => ok(false, 'the server can add a line: ' + e.message));
+  await db.exec('reset role');
+  for (const t of ['"leagueGuests"', '"leagueAudit"']) {
+    ok((await as(db, 'p3', (d) => d.query(`select * from ${t}`))).rows.length === 0, 'a player reads nothing from ' + t);
+    ok((await as(db, 'org', (d) => d.query(`select * from ${t}`))).rows.length > 0, 'an organizer reads ' + t);
+    await throws(as(db, 'org', (d) => d.query(`insert into ${t} (id) values ('z')`)), /permission denied/, 'no direct writes to ' + t);
+  }
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

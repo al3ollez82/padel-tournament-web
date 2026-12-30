@@ -56,3 +56,10 @@ Organizer can assign one recorder per knockout draw (`MAIN`, `PLATE`, `POOL1`, `
 
 ## Leagues (summary)
 Divisions of 8, weekly league days, attendance, replacements, waiting list, Americano matches per day, points per position (`league_award_points`), promotion/relegation movement, rankings per week/league/division.
+
+26dh:
+- A league has 1 to 12 divisions. Each may have its own scoring: GAMES or POINTS and a target of 1 to 99; the two scores of a match add up to the target. Without one it follows the league's Total games. A day keeps the format it opened with.
+- Points ladder: up to 3 divisions as before (League A 48/40/32 for 1st place). With more, 8 per division, the lowest division ends at 1 or higher; days already played keep their ladder.
+- Guests: one league day, in a free place. No ranking points, never promoted or relegated, home division unchanged; their matches count for the other players. Relegations of permanent players = max(0, relegation places - guests of the day).
+- Promotion and relegation are applied only when an organizer confirms the review; a review that is out of date is refused.
+- A division with players, results or history cannot be removed. A league with results: only an admin deletes it, by typing its name.

@@ -42,6 +42,9 @@
     var cols = [], i;
     for (i = 1; i <= g.weeks; i++) cols.push(i);
     var totalLabel = g.scope === 'SUB' ? 'Total Sub Points' : 'Total Overall Points';
+    var guestRows = (g.guests || []).map(function (r) {
+      return '<tr class="lg-guest-row' + (myId && r.playerId === myId ? ' me' : '') + '"><td><b>' + r.rank + '</b></td><td>' + UI.orgMark(r.playerId) + esc(r.name) + guestTag(r.home) + '</td><td class="muted lg-guest-cell" colspan="' + (cols.length + 1) + '">Week ' + g.guestWeekNo + (r.played ? ': ' + r.wins + 'W ' + r.losses + 'L ' + r.ties + 'T, ' + r.gamesFor + ' won / ' + r.gamesAgainst + ' lost' : ': no result yet') + ' · no ranking points</td></tr>';
+    }).join('');
     return '<p class="swipe-hint">Swipe sideways to see every week &rarr;</p><div class="card flat table-wrap" tabindex="0" role="region" aria-label="Ranking table, scrolls sideways"><table class="lg-table lg-grid"><thead><tr><th>#</th><th>Player Name</th>' + cols.map(function (n) { return '<th>Week ' + n + ' Points</th>'; }).join('') + '<th>' + totalLabel + '</th></tr></thead><tbody>' +
       g.rows.map(function (r) {
         var cells = cols.map(function (n) {
@@ -51,7 +54,7 @@
           return '<td class="' + (c.forced ? 'forced ' : '') + (c.provisional ? 'prov' : '') + '" title="' + esc(tip) + '">' + c.points + (c.position ? '<small>#' + c.position + '</small>' : '') + '</td>';
         }).join('');
         return '<tr' + (myId && r.playerId === myId ? ' class="me"' : '') + '><td><b>' + r.rank + '</b></td><td>' + UI.orgMark(r.playerId) + esc(r.name) + (opts.showDivision && r.divisionName ? '<br><small class="muted">' + esc(r.divisionName) + '</small>' : '') + '</td>' + cells + '<td><b>' + r.total + '</b></td></tr>';
-      }).join('') + '</tbody></table></div><p class="muted small">' + esc(pointsNote(g)) + (g.scope === 'SUB' ? ' Sub players earn the points of the position they finish in; they never appear in the main ranking.' : '') + '</p>';
+      }).join('') + guestRows + '</tbody></table></div><p class="muted small">' + esc(pointsNote(g)) + (g.scope === 'SUB' ? ' Sub players earn the points of the position they finish in; they never appear in the main ranking.' : '') + (guestRows ? ' Guests are listed under the permanent players and earn no points here; their own division ranking does not change.' : '') + '</p>';
   }
   /** "Points by finishing position: Div 1 48 to 41, Div 2 40 to 33 ..." for the league of a grid. */
   function pointsNote(g) {
@@ -72,6 +75,47 @@
   function courtsText(s, ids) { return ids.map(function (id) { return E.courtName(s, id); }).join(' & ') || 'No court'; }
   function tile(label, value) { return '<div class="stat"><b>' + esc(value) + '</b><span>' + esc(label) + '</span></div>'; }
 
+  // ---- 26dh: guest marks and match formats
+  /** The GUEST label with the home division (home = '' when it is not known). */
+  function guestTag(home) { return ' <span class="pill lg-guest">GUEST</span>' + (home ? '<br><small class="muted">Home Division: ' + esc(home) + '</small>' : ''); }
+  function guestHome(g) { return g ? E.guestHomeName(S.state, g) : ''; }
+  function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+  /** One line for a league: the shared format, or every division's own. */
+  function formatText(s, l) {
+    var ds = E.divisionsOfLeague(s, l.id).map(function (d) { return { d: d, f: E.divisionFormat(s, d).label }; });
+    if (!ds.length || ds.every(function (x) { return x.f === ds[0].f; })) return ds.length ? ds[0].f : 'Race to ' + l.totalGames + ' games';
+    return ds.length > 3 ? 'Own scoring per division' : ds.map(function (x) { return x.d.name + ': ' + x.f; }).join(' · ');
+  }
+  /** Scoring fields of one division. suffix = '' or '_2' (the create form has a set per division). */
+  function scoringFields(suffix, system, target) {
+    return '<label class="field"><span>Scoring system</span><select class="input" name="scoringSystem' + suffix + '" data-change="lg-scoring" data-suffix="' + suffix + '">' + UI.options([['LEAGUE', 'Same as the league (Total games)'], ['GAMES', 'Games'], ['POINTS', 'Points']], system) + '</select></label>' +
+      '<label class="field"><span>Target per match</span><input class="input" type="number" min="1" max="99" step="1" inputmode="numeric" name="scoringTarget' + suffix + '" value="' + esc(target || '') + '" placeholder="e.g. 4, 6, 16, 21"' + (system === 'LEAGUE' ? ' disabled' : ' required') + '></label>';
+  }
+  C['lg-scoring'] = function (el) {
+    var t = el.form && el.form.querySelector('[name="scoringTarget' + (el.dataset.suffix || '') + '"]'); if (!t) return;
+    t.disabled = el.value === 'LEAGUE'; t.required = !t.disabled; if (t.disabled) t.value = '';
+  };
+  function guestLimitFields(l) {
+    return '<label class="field"><span>Guests per division, at most (0 = no limit)</span><input class="input" type="number" min="0" max="12" step="1" name="maxGuestsPerDivision" value="' + (l ? l.maxGuestsPerDivision || 0 : 0) + '"></label>' +
+      '<label class="field"><span>Guest places per player on one league day, at most (0 = no limit)</span><input class="input" type="number" min="0" max="12" step="1" name="maxGuestAppearances" value="' + (l ? l.maxGuestAppearances || 0 : 0) + '"></label>';
+  }
+  /** The settings of divisions 1 to n in the create form; what was typed before stays when the number changes. */
+  function newDivisionRows(n, old) {
+    var html = '';
+    for (var i = 1; i <= n; i++) {
+      var o = old[i] || {}, sys = o.scoringSystem || 'LEAGUE';
+      html += '<fieldset class="field full lg-divcfg"><legend>Division ' + i + '</legend><div class="form-grid"><label class="field"><span>Name</span><input class="input" name="divName_' + i + '" maxlength="40" required value="' + esc(o.divName || 'Division ' + i) + '"></label>' +
+        '<label class="field"><span>Places</span><select class="input" name="divSize_' + i + '">' + UI.options([8, 7, 6, 5, 4].map(function (x) { return [x, x + ' players']; }), o.divSize || 8) + '</select></label>' + scoringFields('_' + i, sys, o.scoringTarget) + '</div></fieldset>';
+    }
+    return html;
+  }
+  UI.inputs['lg-divcount'] = function (el) {
+    var n = Number(el.value), box = el.form.querySelector('[data-role="lg-divrows"]'), old = {};
+    if (!box || !Number.isInteger(n) || n < E.LEAGUE_MIN_DIVISIONS || n > E.LEAGUE_MAX_DIVISIONS) return;
+    Array.prototype.forEach.call(box.querySelectorAll('[name]'), function (x) { var k = x.name.split('_'); (old[k[1]] = old[k[1]] || {})[k[0]] = x.value; });
+    box.innerHTML = newDivisionRows(n, old);
+  };
+
   // ------------------------------------------------ searchable dropdown (details + search box + list of buttons)
   /** groups: [{ title, items: [{ id, name, disabled, reason }] }]. Each item is a button that runs data-act=act with data-value=id. */
   function combo(label, groups, act, attrs, cls) {
@@ -90,6 +134,10 @@
   document.addEventListener('click', function (ev) {
     var open = document.querySelectorAll('details.combo[open]');
     for (var i = 0; i < open.length; i++) if (!open[i].contains(ev.target)) open[i].open = false;
+    // a picked player redraws the page: the open list disappears without a toggle event, so clear the dimmed background here
+    var item = ev.target.closest && ev.target.closest('.combo-item'), own = item && item.closest('details.combo');
+    if (own) own.open = false;
+    if (!document.querySelector('details.combo[open]')) document.body.classList.remove('combo-open');
   });
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') document.querySelectorAll('details.combo[open]').forEach(function (d) { d.open = false; }); });
   document.addEventListener('toggle', function (ev) {
@@ -125,21 +173,22 @@
   function rankingTable(s, rows, myId, marks) {
     marks = marks || {};
     if (!rows.length) return UI.banner('The ranking appears when the matches of this league day are generated.');
-    return '<div class="card flat table-wrap"><table class="lg-table"><thead><tr><th>#</th><th>Player</th><th title="Matches played">P</th><th>W</th><th>L</th><th>T</th><th title="Games won">GW</th><th title="Games lost">GL</th><th title="Match points this day (win 3, tie 1)">Day</th><th title="League points for the finishing position">Pts</th><th title="League points so far">Total</th></tr></thead><tbody>' +
+    return '<div class="card flat table-wrap"><table class="lg-table"><thead><tr><th>#</th><th>Player</th><th title="Matches played">P</th><th>W</th><th>L</th><th>T</th><th title="Games (or points) won in the matches">GW</th><th title="Games (or points) lost in the matches">GL</th><th title="Match points this day (win 3, tie 1)">Day</th><th title="League points for the finishing position">Pts</th><th title="League points so far">Total</th></tr></thead><tbody>' +
       rows.map(function (r) {
         var me = r.isMe || (myId && (r.playerId === myId || (!r.out && r.playedBy === myId)));
         var nm = r.name || E.fullName(E.playerById(s, r.playerId));
         var rep = r.playedByName || (r.playedBy && r.playedBy !== r.playerId ? E.fullName(E.playerById(s, r.playedBy)) : '');
         var note = r.out ? '<br><small class="muted">' + (rep ? 'replaced by ' + UI.orgMark(r.playedBy) + esc(rep) : 'absent') + ' · last place</small>' : '';
-        var mk = marks[r.playerId];
-        return '<tr class="' + (me ? 'me ' : '') + (r.out ? 'out ' : '') + (mk === 'UP' ? 'mv-row-up' : mk ? 'mv-row-down' : '') + '"><td><b>' + r.weekPosition + '</b></td><td>' + UI.orgMark(r.playerId) + esc(nm) + mvMark(mk) + note + '</td>' +
+        var mk = marks[r.playerId], guest = r.guest || r.kind === 'GUEST';
+        var home = guest ? (r.home != null ? r.home : guestHome(E.guestOf(s, r.weekId, r.playerId))) : '';
+        return '<tr class="' + (me ? 'me ' : '') + (r.out ? 'out ' : '') + (guest ? 'lg-guest-row ' : '') + (mk === 'UP' ? 'mv-row-up' : mk ? 'mv-row-down' : '') + '"><td><b>' + r.weekPosition + '</b></td><td>' + UI.orgMark(r.playerId) + esc(nm) + (guest ? guestTag(home) : '') + mvMark(mk) + note + '</td>' +
           (r.out ? '<td colspan="7" class="muted">–</td>' : '<td>' + r.played + '</td><td>' + r.wins + '</td><td>' + r.losses + '</td><td>' + r.ties + '</td><td>' + r.gamesFor + '</td><td>' + r.gamesAgainst + '</td><td>' + r.points + '</td>') +
-          '<td>' + (r.awardPoints != null ? r.awardPoints : '–') + '</td><td><b>' + (r.totalAward != null ? r.totalAward : '–') + '</b></td></tr>';
+          (guest ? '<td colspan="2" class="muted">no points</td></tr>' : '<td>' + (r.awardPoints != null ? r.awardPoints : '–') + '</td><td><b>' + (r.totalAward != null ? r.totalAward : '–') + '</b></td></tr>');
       }).join('') + '</tbody></table></div>' + mvLegend(marks);
   }
   /** Organizer: who replaced on this day and what they earned (sub players score in the Sub Ranking, league players get nothing for it). */
   function replacementsTable(s, w) {
-    var rows = s.leagueRankings.filter(function (r) { return r.weekId === w.id && (r.kind === 'SUB' || r.kind === 'GUEST'); }).sort(function (a, b) { return a.dayPosition - b.dayPosition; });
+    var rows = s.leagueRankings.filter(function (r) { return r.weekId === w.id && (r.kind === 'SUB' || r.kind === 'GUEST') && !(r.kind === 'GUEST' && E.guestOf(s, w.id, r.playerId)); }).sort(function (a, b) { return a.dayPosition - b.dayPosition; });
     if (!rows.length) return '';
     return UI.sectionHead('Replacements this day') + '<div class="card flat table-wrap"><table class="lg-table"><thead><tr><th title="Raw finishing position of the day, with every player who played">Finish</th><th>Player</th><th>For</th><th>P</th><th>W</th><th>L</th><th>T</th><th>Points</th></tr></thead><tbody>' + rows.map(function (r) {
       return '<tr><td>' + (r.dayPosition || '–') + '</td><td>' + UI.pnId(r.playerId) + '<br><small class="muted">' + (r.kind === 'SUB' ? 'Sub player' : 'League player') + '</small></td><td>' + UI.pnId(r.forId) + '</td><td>' + r.played + '</td><td>' + r.wins + '</td><td>' + r.losses + '</td><td>' + r.ties + '</td>' +
@@ -213,23 +262,25 @@
       '<label class="field"><span>Who can play</span><select class="input" name="gender">' + UI.options([['MIXED', 'Mixed players allowed'], ['FEMALE', 'Female players only']], 'MIXED') + '</select></label>' +
       '<label class="field"><span>League start date</span><input class="input" type="date" name="startDate" required value="' + esc(nextMonday()) + '"></label>' +
       '<label class="field"><span>Duration (weeks)</span><input class="input" type="number" name="weeks" min="1" max="52" required value="9"></label>' +
-      '<label class="field"><span>Total games (race)</span><input class="input" type="number" name="totalGames" min="1" max="99" required value="5"></label>' +
+      '<label class="field"><span>Total games (race), for divisions without a scoring system of their own</span><input class="input" type="number" name="totalGames" min="1" max="99" required value="5"></label>' +
       '<label class="field"><span>League day</span><select class="input" name="weekday">' + UI.options([1, 2, 3, 4, 5, 6, 0].map(function (n) { return [n, E.weekdayLabel(n)]; }), 1) + '</select></label>' +
       '<label class="field"><span>From</span><input class="input" type="time" name="startTime" required value="18:00"></label>' +
       '<label class="field"><span>To</span><input class="input" type="time" name="endTime" required value="22:30"></label>' +
       '<fieldset class="field full"><legend>Courts</legend><div class="row wrap">' + courts.map(function (c) { return '<label class="choice"><input type="checkbox" name="court" value="' + esc(c.id) + '"><span>' + esc(c.name) + '</span></label>'; }).join('') + '</div></fieldset></div>' +
-      '<p class="muted small">Custom leagues get three divisions (Div 1 to Div 3) of eight players.</p><button class="btn" type="submit">Create league</button></form></details>';
+      '<h3>Division Configuration</h3><div class="form-grid"><label class="field"><span>Number of divisions (' + E.LEAGUE_MIN_DIVISIONS + ' to ' + E.LEAGUE_MAX_DIVISIONS + ')</span><input class="input" type="number" name="divisions" min="' + E.LEAGUE_MIN_DIVISIONS + '" max="' + E.LEAGUE_MAX_DIVISIONS + '" step="1" inputmode="numeric" required value="' + E.LEAGUE_MIN_DIVISIONS + '" data-input="lg-divcount"></label>' + guestLimitFields(null) + '</div>' +
+      '<div class="stack-s" data-role="lg-divrows">' + newDivisionRows(E.LEAGUE_MIN_DIVISIONS, {}) + '</div>' +
+      '<p class="muted small">Division 1 is the highest level. The league time is shared between the divisions; times, courts and promotion numbers can be changed later in Settings. The target is the total of both scores of a match: with 21 points a match ends 12 – 9, for example.</p><button class="btn" type="submit">Create league</button></form></details>';
     var cards = s.leagues.length ? '<div class="grid">' + s.leagues.map(function (l) {
       var divs = E.divisionsOfLeague(s, l.id), players = divs.reduce(function (n, d) { return n + E.membersOfDivision(s, d.id).length; }, 0);
-      var weeks = s.leagueWeeks.filter(function (w) { return w.leagueId === l.id && w.divisionId === divs[0].id; });
+      var weeks = s.leagueWeeks.filter(function (w) { return w.leagueId === l.id && divs[0] && w.divisionId === divs[0].id; });
       var fin = weeks.filter(function (w) { return w.status === 'FINISHED'; }).length;
       return '<a class="card tcard" href="#/league/' + esc(l.id) + '"><div class="row between"><span class="row">' + UI.circleImg(l.imageUrl, l.name, 'md') + '<h3>' + esc(l.name) + '</h3></span>' + UI.pill(l.status === 'closed' ? 'Finished' : 'Active', l.status === 'closed' ? '' : 'gold') + '</div>' +
         '<div class="meta"><span>' + genderPill(l) + '</span></div>' +
         UI.kv('League day', esc(E.weekdayLabel(l.weekday) + 's, ' + T(l.startTime) + ' – ' + T(l.endTime))) + UI.kv('Courts', esc(courtsText(s, l.courtIds))) + UI.kv('Divisions', esc(divs.map(function (d) { return d.name; }).join(', '))) +
-        UI.kv('Players', players + ' of ' + divs.length * E.LEAGUE_DIV_SIZE) + UI.kv('Race to', l.totalGames + ' games') + UI.kv('Weeks played', fin + ' of ' + l.weeks) + '</a>';
+        UI.kv('Players', players + ' of ' + divs.reduce(function (n, d) { return n + (d.size || E.LEAGUE_DIV_SIZE); }, 0)) + UI.kv('Match format', esc(formatText(s, l))) + UI.kv('Weeks played', fin + ' of ' + l.weeks) + '</a>';
     }).join('') + '</div>' : UI.empty('No league yet', 'Create the three leagues to get started.');
     var mine = E.leagueCardsFor(s, uid()).length ? '<div><a class="btn ghost" href="#/league?me=1">My player view (leagues I play in)</a></div>' : '';
-    return '<div class="stack"><div><h1>League</h1><p class="muted">League A, League B and the Ladies Beginners League. Weekly Americano, three divisions of eight players each.</p></div>' + mine + setup + cards + custom + '</div>';
+    return '<div class="stack"><div><h1>League</h1><p class="muted">League A, League B and the Ladies Beginners League. Weekly Americano; a league has 1 to 12 divisions.</p></div>' + mine + setup + cards + custom + '</div>';
   }
   F['league-setup'] = function (form, d) {
     return S.act('setupLeagues', { startDate: d.startDate, weeks: d.weeks, totalGames: d.totalGames }).then(function (r) { done(r, 'Leagues created.'); });
@@ -237,7 +288,10 @@
   F['league-new'] = function (form, d) {
     var courts = Array.prototype.map.call(form.querySelectorAll('input[name=court]:checked'), function (x) { return x.value; });
     var pic = UI.pickedImage(d, 'imageUrl');
-    return S.act('createLeague', { imageUrl: pic || '', name: d.name, gender: d.gender, startDate: d.startDate, weeks: d.weeks, totalGames: d.totalGames, weekday: d.weekday, startTime: d.startTime, endTime: d.endTime, courtIds: courts })
+    var n = Number(d.divisions), cfg = [];
+    if (!Number.isInteger(n) || n < E.LEAGUE_MIN_DIVISIONS || n > E.LEAGUE_MAX_DIVISIONS) { UI.toast('A league has ' + E.LEAGUE_MIN_DIVISIONS + ' to ' + E.LEAGUE_MAX_DIVISIONS + ' divisions.', true); return; }
+    for (var i = 1; i <= n; i++) cfg.push({ name: d['divName_' + i], size: d['divSize_' + i], scoringSystem: d['scoringSystem_' + i], scoringTarget: d['scoringTarget_' + i] });
+    return S.act('createLeague', { divisions: n, divisionConfigs: cfg, maxGuestsPerDivision: d.maxGuestsPerDivision, maxGuestAppearances: d.maxGuestAppearances, imageUrl: pic || '', name: d.name, gender: d.gender, startDate: d.startDate, weeks: d.weeks, totalGames: d.totalGames, weekday: d.weekday, startTime: d.startTime, endTime: d.endTime, courtIds: courts })
       .then(function (r) { if (done(r, 'League created.')) UI.go('#/league/' + r.result.leagueId); });
   };
 
@@ -252,10 +306,10 @@
     var s = S.state, l = E.leagueById(s, UI.route.parts[1]);
     if (!l) return UI.back('#/league', 'League') + UI.empty('League not found', 'It may have been deleted.');
     var tab = q().tab === 'matches' ? 'weekly' : q().tab || 'weekly';
-    var tabs = [['weekly', 'Matches &amp; Groups'], ['divisions', 'Divisions'], ['rankings', 'Rankings'], ['stats', 'Statistics / Facts'], ['settings', 'Settings']];
+    var tabs = [['weekly', 'Matches &amp; Groups'], ['overview', 'Overview'], ['divisions', 'Divisions'], ['rankings', 'Rankings'], ['stats', 'Statistics / Facts'], ['settings', 'Settings'], ['log', 'Admin log']];
     var base = '#/league/' + l.id;
-    var body = tab === 'divisions' ? divisionsTab(s, l) : tab === 'rankings' ? rankingsTab(s, l) : tab === 'stats' ? UI.factsForLeague(s, l.id, []) : tab === 'settings' ? settingsTab(s, l) : weeklyTab(s, l);
-    return '<div class="stack">' + UI.back('#/league', 'League') + '<div class="row lg-title">' + UI.circleImg(l.imageUrl, l.name, 'lg') + '<div><h1>' + esc(l.name) + '</h1><div class="meta"><span>' + genderPill(l) + '</span><span>' + esc(E.weekdayLabel(l.weekday) + 's ' + T(l.startTime) + ' – ' + T(l.endTime)) + '</span><span>' + esc(courtsText(s, l.courtIds)) + '</span><span>Race to ' + l.totalGames + '</span><span>' + l.weeks + ' weeks from ' + esc(E.longDay(l.startDate)) + '</span></div></div></div>' +
+    var body = tab === 'overview' ? overviewTab(s, l) : tab === 'log' ? logTab(s, l) : tab === 'divisions' ? divisionsTab(s, l) : tab === 'rankings' ? rankingsTab(s, l) : tab === 'stats' ? UI.factsForLeague(s, l.id, []) : tab === 'settings' ? settingsTab(s, l) : weeklyTab(s, l);
+    return '<div class="stack">' + UI.back('#/league', 'League') + '<div class="row lg-title">' + UI.circleImg(l.imageUrl, l.name, 'lg') + '<div><h1>' + esc(l.name) + '</h1><div class="meta"><span>' + genderPill(l) + '</span><span>' + esc(E.weekdayLabel(l.weekday) + 's ' + T(l.startTime) + ' – ' + T(l.endTime)) + '</span><span>' + esc(courtsText(s, l.courtIds)) + '</span><span>' + esc(formatText(s, l)) + '</span><span>' + l.weeks + ' weeks from ' + esc(E.longDay(l.startDate)) + '</span></div></div></div>' +
       '<div class="seg" role="tablist">' + tabs.map(function (t) { return '<a role="tab" href="' + base + '?tab=' + t[0] + '" aria-selected="' + (t[0] === tab) + '">' + t[1] + '</a>'; }).join('') + '</div>' + body + '</div>';
   }
 
@@ -292,7 +346,7 @@
     var divs = E.divisionsOfLeague(s, l.id);
     var weeks = divs.map(function (d) { return E.weeksOf(s, d.id).filter(function (w) { return w.weekNo === weekNo; })[0]; }).filter(Boolean);
     var anyClosed = weeks.some(function (w) { return w.status === 'SCHEDULED'; });
-    var open = anyClosed ? '<div class="card row wrap between"><div><b>Load the division lists</b><p class="muted small">Opens this league day for every division: each shows its players, ready for Confirm and Replacement.' + (weekNo > 1 && (Number(l.movedWeek) || 0) < weekNo ? ' The promotion and demotion of week ' + (weekNo - 1) + ' are applied first, automatically: divisions, waiting list and start places are updated.' : '') + '</p></div><div class="row wrap"><button class="btn" data-act="lg-open-week" data-league="' + esc(l.id) + '" data-week="' + weekNo + '">Open Week ' + weekNo + '</button>' + (weekNo > 1 && (Number(l.movedWeek) || 0) < weekNo ? '<button class="btn ghost small" data-act="lg-open-week" data-skip="1" data-league="' + esc(l.id) + '" data-week="' + weekNo + '" title="Open this day without moving anybody between divisions">Open without promotion / demotion</button>' : '') + '</div></div>' : '';
+    var open = anyClosed ? '<div class="card row wrap between"><div><b>Load the division lists</b><p class="muted small">Opens this league day for every division: each shows its players, ready for Confirm and Replacement.' + (weekNo > 1 && (Number(l.movedWeek) || 0) < weekNo ? ' The promotion and demotion of week ' + (weekNo - 1) + ' are shown to you first; they are applied when you confirm.' : '') + '</p></div><div class="row wrap"><button class="btn" data-act="lg-open-week" data-league="' + esc(l.id) + '" data-week="' + weekNo + '">Open Week ' + weekNo + '</button>' + (weekNo > 1 && (Number(l.movedWeek) || 0) < weekNo ? '<button class="btn ghost small" data-act="lg-open-week" data-skip="1" data-league="' + esc(l.id) + '" data-week="' + weekNo + '" title="Open this day without moving anybody between divisions">Open without promotion / demotion</button>' : '') + '</div></div>' : '';
     // a day that is open (no matches yet) can have its lists rebuilt; this also applies the promotion / demotion if it was missed
     var rebuild = '';
     if (weekNo > 1 && weeks.length && weeks.some(function (x) { return x.status === 'OPEN'; }) && !weeks.some(function (x) { return x.status === 'GENERATED' || x.status === 'FINISHED'; })) {
@@ -305,7 +359,7 @@
     sec = sec || 'confirm';
     var head = '<div class="row between wrap"><div><h2>' + esc(d.name) + '</h2><p class="muted small">' + esc(E.longDay(w.date)) + ' · ' + esc(T(d.startTime) + ' – ' + T(d.endTime)) + ' · ' + esc(courtsText(s, E.leagueCourts(s, l, d, w))) + '</p></div>' + weekPill(w) + '</div>';
     if (w.status === 'SCHEDULED') return (sec === 'confirm' ? weekConfirmOverview(s, l, w.weekNo, d.id) : '') + '<section class="card stack-s">' + head + '<p class="muted small">Not opened yet. ' + E.membersOfDivision(s, d.id).length + ' players in this division.</p></section>';
-    var entries = E.entriesOfWeek(s, w.id).slice().sort(function (a, b) { return (a.lastPosition || 99) - (b.lastPosition || 99) || (E.fullName(E.playerById(s, a.playerId)) < E.fullName(E.playerById(s, b.playerId)) ? -1 : 1); });
+    var entries = E.entriesOfWeek(s, w.id).slice().sort(function (a, b) { return (E.isGuestEntry(s, a) - E.isGuestEntry(s, b)) || (a.lastPosition || 99) - (b.lastPosition || 99) || (E.fullName(E.playerById(s, a.playerId)) < E.fullName(E.playerById(s, b.playerId)) ? -1 : 1); });
     // v26m: after the matches are generated the organizer can still change confirmations and replacements until the division starts
     var lock = w.status === 'GENERATED' ? E.leagueWeekLock(s, w) : '';
     var editable = w.status === 'OPEN' || (w.status === 'GENERATED' && !lock), rd = E.weekReadiness(s, w.id);
@@ -321,7 +375,7 @@
       } else repCell = rep ? UI.pnId(e.replacementId) : '<span class="muted">–</span>';
       if (rep) repCell += '<span class="muted small lg-for"> · replacing ' + UI.pnId(e.playerId) + '</span>';
       if (e.changedAt && w.status !== 'OPEN') repCell += '<span class="muted small lg-changed"> · edited ' + esc(String(e.changedAt).replace('T', ' ').slice(0, 16)) + (e.changedBy ? ' by ' + UI.pnId(e.changedBy) : '') + '</span>';
-      return '<article class="lg-pcard"><header class="lg-pcard-h"><span class="rank-pill">' + (e.lastPosition ? '#' + e.lastPosition : 'new') + '</span><b>' + UI.pnId(e.playerId) + '</b></header><div class="lg-pcard-body"><div class="lg-field"><span class="lg-lbl">Confirm</span><div class="lg-confirm">' + confirm + '</div></div><div class="lg-field"><span class="lg-lbl">Replacement</span><div class="lg-rep">' + repCell + '</div></div></div></article>';
+      return '<article class="lg-pcard"><header class="lg-pcard-h"><span class="rank-pill">' + (E.isGuestEntry(s, e) ? 'guest' : e.lastPosition ? '#' + e.lastPosition : 'new') + '</span><b>' + UI.pnId(e.playerId) + (E.isGuestEntry(s, e) ? guestTag(guestHome(E.guestOf(s, w.id, e.playerId))) : '') + '</b></header><div class="lg-pcard-body"><div class="lg-field"><span class="lg-lbl">Confirm</span><div class="lg-confirm">' + confirm + '</div></div><div class="lg-field"><span class="lg-lbl">Replacement</span><div class="lg-rep">' + repCell + '</div></div></div></article>';
     }
     var only = q().only === 'pending';
     var pendingList = entries.filter(function (e) { return e.confirmed !== 'YES' && e.confirmed !== 'NO'; });
@@ -359,14 +413,14 @@
     var courts = s.courts.filter(function (c) { return c.isActive; }), cur = E.leagueCourts(s, l, d, w);
     var courtForm = '<details><summary class="small"><b>Change courts for this day</b></summary><form class="row wrap mt" data-form="lg-week-courts"><input type="hidden" name="weekId" value="' + esc(w.id) + '">' +
       courts.map(function (c) { return '<label class="choice"><input type="checkbox" name="court" value="' + esc(c.id) + '"' + (cur.indexOf(c.id) >= 0 ? ' checked' : '') + '><span>' + esc(c.name) + '</span></label>'; }).join('') + '<button class="btn small" type="submit">Save courts</button></form></details>';
-    var ms = E.leagueMatchesOfWeek(s, w.id), TG = E.weekTotalGames(s, w);
-    var matches = ms.length ? UI.sectionHead('Matches · race to ' + TG + ' games') + '<p class="muted small">Enter one score and the other fills in (race to ' + TG + ': 3 here means ' + (TG - 3 < 0 ? 0 : TG - 3) + ' there). Fill in every match of the round, then press Save Round.</p>' + roundsHtml(w.id, ms, function (m) { return E.isPlayed(m); }, function (m, n, saved) { return orgMatch(s, l, d, w, m, TG, courts, n, false, saved); }, orgRoundWrap(s, w, TG, true)) : '';
+    var ms = E.leagueMatchesOfWeek(s, w.id), TG = E.weekTotalGames(s, w), fmt = E.weekFormat(s, w);
+    var matches = ms.length ? UI.sectionHead('Matches · ' + fmt.label, UI.pill(d.name + ' · ' + cap(fmt.unit), 'gold')) + '<p class="muted small">Enter one score and the other fills in (' + TG + ' ' + fmt.unit + ' in total: 3 here means ' + (TG - 3 < 0 ? 0 : TG - 3) + ' there). Fill in every match of the round, then press Save Round.</p>' + roundsHtml(w.id, ms, function (m) { return E.isPlayed(m); }, function (m, n, saved) { return orgMatch(s, l, d, w, m, TG, courts, n, false, saved); }, orgRoundWrap(s, w, TG, true)) : '';
     var rk = E.divisionRanking(s, d.id, w.weekNo);
     var note = editable ? '<p class="muted small">Any league player, sub player or player of another league can replace. A player who plays in his own division gets no points for the replacement match. Sub players earn points in the Sub Ranking. A replaced player takes the last place of the day; with two out, the one whose replacement finished lower is last.</p>' : '';
     if (sec === 'matches') {
       var none = ms.length ? '' : '<p class="muted small">' + (w.status === 'OPEN' ? 'No matches yet. Set Yes or No for every player in Player Confirmations, then generate the Americano matches.' : 'No matches yet.') + '</p>';
       return '<section class="card stack-s">' + head + none + gen + courtForm + '</section>' + matches +
-        (rk.length ? UI.sectionHead(d.name + ' ranking · Week ' + w.weekNo) + rankingTable(s, rk, null, E.movementMarks(s, d.id, w.weekNo)) + movementSummary(s, l, d, w) + replacementsTable(s, w) : '');
+        (rk.length ? UI.sectionHead(d.name + ' ranking · Week ' + w.weekNo) + rankingTable(s, rk.concat(E.guestRanking(s, w.id)), null, E.movementMarks(s, d.id, w.weekNo)) + movementSummary(s, l, d, w) + replacementsTable(s, w) : '');
     }
     // v26be: Player Confirmations: this week of every division at a glance, the players still to answer, then the cards
     var overview = weekConfirmOverview(s, l, w.weekNo, d.id);
@@ -390,13 +444,14 @@
     if (w.status !== 'FINISHED') return '';
     var applied = (Number(l.movedWeek) || 0) > w.weekNo, plan = E.leagueMovementPlan(s, l, w.weekNo, { applied: applied });
     var divs = E.divisionsOfLeague(s, l.id), j = divs.map(function (x) { return x.id; }).indexOf(d.id), x = plan.divisions[j];
-    if (!x || (!x.up.length && !x.down.length && !x.out.length)) return '';
+    if (!x || (!x.up.length && !x.down.length && !x.out.length && !(x.guests.length && x.slots))) return '';
     var names = function (ids) { return ids.map(function (id) { return UI.pnId(id); }).join(', '); };
     var lines = [];
     if (x.up.length) lines.push('<li><span class="mv up">\u2191</span> <b>Promoted to ' + esc(divs[j - 1].name) + '</b> (' + x.up.length + '): ' + names(x.up) + '</li>');
     if (x.down.length) lines.push('<li><span class="mv down">\u2193</span> <b>Demoted to ' + esc(divs[j + 1].name) + '</b> (' + x.down.length + '): ' + names(x.down) + '</li>');
     if (x.out.length) lines.push('<li><span class="mv down">\u2193</span> <b>Demoted to the waiting list</b> (' + x.out.length + '): ' + names(x.out) + '</li>');
-    var when = applied ? 'Applied when league day ' + (w.weekNo + 1) + ' was opened.' : plan.ready ? 'Applied automatically when you open league day ' + (w.weekNo + 1) + '.' : 'Applied when you open league day ' + (w.weekNo + 1) + ', once every division has finished' + (plan.missing.length ? ' (waiting for ' + esc(plan.missing.join(', ')) + ')' : '') + '.';
+    if (x.guests.length && x.slots) lines.push('<li>Relegation places: ' + x.slots + ' · taken by guests: ' + Math.min(x.guests.length, x.slots) + ' · <b>permanent relegations: ' + (x.down.length + x.out.length) + '</b></li>');
+    var when = applied ? 'Applied when league day ' + (w.weekNo + 1) + ' was opened.' : plan.ready ? 'Applied when you open league day ' + (w.weekNo + 1) + ' and confirm the review.' : 'Applied when you open league day ' + (w.weekNo + 1) + ', once every division has finished' + (plan.missing.length ? ' (waiting for ' + esc(plan.missing.join(', ')) + ')' : '') + '.';
     return '<div class="card stack-s mv-summary"><h3>Promotion and demotion</h3><ul class="mv-list">' + lines.join('') + '</ul><p class="muted small">' + when + '</p></div>';
   }
   /** One match inside a league round: court, then Team 1 -> score -> line -> score -> Team 2. No button of its own: the round has one Save. */
@@ -407,7 +462,7 @@
     if (locked) {
       return '<div class="card lg-match locked" data-total="' + TG + '">' + head + '<div class="dm-score"><span>' + esc(nm(m.homePlayerIds)) + '</span><b>' + esc(m.homeScore + ' \u2013 ' + m.awayScore) + '</b><span>' + esc(nm(m.awayPlayerIds)) + '</span></div></div>';
     }
-    var inp = function (side, v) { return '<input class="input score" type="number" min="0" max="' + TG + '" step="1" inputmode="numeric" name="' + (side === 'home' ? 'h_' : 'a_') + esc(m.id) + '" data-input="lg-score" data-side="' + side + '" value="' + (v == null ? '' : v) + '" aria-label="' + esc(nm(side === 'home' ? m.homePlayerIds : m.awayPlayerIds)) + ' games">'; };
+    var inp = function (side, v) { return '<input class="input score" type="number" min="0" max="' + TG + '" step="1" inputmode="numeric" name="' + (side === 'home' ? 'h_' : 'a_') + esc(m.id) + '" data-input="lg-score" data-side="' + side + '" value="' + (v == null ? '' : v) + '" aria-label="' + esc(nm(side === 'home' ? m.homePlayerIds : m.awayPlayerIds)) + ' ' + E.weekFormat(s, w).unit + '">'; };
     return '<div class="card lg-match" data-total="' + TG + '">' + head + UI.scoreStack(nm(m.homePlayerIds), inp('home', m.homeScore), inp('away', m.awayScore), nm(m.awayPlayerIds)) + '</div>';
   }
   /** The round wrapper: one form, one Save button (enabled when every match has a valid score). A saved round is locked; the organizer can unlock it. */
@@ -466,21 +521,24 @@
   var busy = false;      // a double tap must not send the same request twice
   A['lg-rebuild-day'] = function (el) {
     if (busy) return;
+    var rl = E.leagueById(S.state, el.dataset.league), rw = Number(el.dataset.week);
+    if (rl && (Number(rl.movementWeek) || 0) !== rw && reviewModal(rl.id, rw, true)) return;
     if (!window.confirm('Rebuild the lists of this league day? Yes / No answers and replacements of this day are cleared.')) return;
     busy = true; el.disabled = true;
     S.act('rebuildLeagueDay', { leagueId: el.dataset.league, weekNo: Number(el.dataset.week) }).then(function (r) {
-      busy = false; var mv = r.ok && r.result && r.result.movement;
-      done(r, mv ? 'Day rebuilt. ' + mv.up + ' promoted, ' + mv.down + ' demoted, ' + mv.out + ' to the waiting list.' : 'Day rebuilt.'); if (!r.ok) el.disabled = false;
+      busy = false; openedToast(r, 'Day rebuilt.'); if (!r.ok) el.disabled = false;
     }, function () { busy = false; el.disabled = false; });
   };
   A['lg-open-week'] = function (el) {
     if (busy) return;
     var skip = el.dataset.skip === '1';
     if (skip && !window.confirm('Open this league day without promotion and demotion? Nobody changes division.')) return;
+    var ol = E.leagueById(S.state, el.dataset.league), on = Number(el.dataset.week);
+    if (!skip && ol && on > 1 && (Number(ol.movedWeek) || 0) < on && reviewModal(ol.id, on, false)) return;
     busy = true; el.disabled = true;
     S.act('openLeagueWeek', { leagueId: el.dataset.league, weekNo: Number(el.dataset.week), skipMovement: skip }).then(function (r) {
-      busy = false; var mv = r.ok && r.result && r.result.movement; if (!r.ok) el.disabled = false;
-      done(r, mv ? 'League day opened. ' + mv.up + ' promoted, ' + mv.down + ' demoted, ' + mv.out + ' to the waiting list.' : 'League day opened.');
+      busy = false; if (!r.ok) el.disabled = false;
+      openedToast(r, 'League day opened.');
     });
   };
   // v26n: data-correct="1" = an organizer correction after the day (all matches handed over, rankings recalculated)
@@ -538,6 +596,59 @@
     return S.act('setLeagueWeekCourts', { weekId: d.weekId, courtIds: ids }).then(function (r) { done(r, 'Courts updated.'); });
   };
 
+  // ---- 26dh: Overview: one card per division, always worked out from the current lists
+  function overviewTab(s, l) {
+    var ov = E.leagueOverview(s, l.id), names = {}; ov.divisions.forEach(function (d) { names[d.divisionId] = d.name; });
+    var review = ov.reviewWeek ? '<div class="card row wrap between"><div><b>Week ' + ov.weekNo + ' is complete</b><p class="muted small">Review who is promoted, who is relegated and which places are free before week ' + ov.reviewWeek + ' opens. Nothing changes until you confirm.</p></div><button class="btn" data-act="lg-review" data-league="' + esc(l.id) + '" data-week="' + ov.reviewWeek + '">Review promotion and relegation</button></div>' : '';
+    return '<div class="stack">' + review + '<p class="muted small">' + (ov.opened ? 'League day ' + ov.weekNo : 'Before the first league day') + ' · ' + ov.waiting + ' on the waiting list</p><div class="grid lg-ov">' + ov.divisions.map(function (d) {
+      return '<section class="card stack-s"><div class="row between wrap"><h3>' + esc(d.name) + '</h3><span class="pill gold">' + esc(d.format.label) + '</span></div><div class="row wrap">' + d.flags.map(function (f) { return UI.pill(f.label, f.cls); }).join('') + '</div><div>' +
+        UI.kv('Scoring system', d.format.system === 'POINTS' ? 'Points' : 'Games') + UI.kv('Target per match', d.format.target + ' ' + d.format.unit) + UI.kv('Permanent players', d.permanent) + UI.kv('Guest players', d.guests + (d.planned ? ' <span class="muted small">(+' + d.planned + ' planned for week ' + d.plannedWeek + ')</span>' : '')) +
+        UI.kv('Total players', d.total + ' of ' + d.size) + UI.kv('Available positions', d.available) + UI.kv('Waiting list', d.waiting) + UI.kv('Promoted / relegated per week', d.promote + ' / ' + d.demote) +
+        UI.kv('Permanent relegations this week', '<b>' + d.relegations + '</b>' + (d.guests && d.demote ? ' <span class="muted small">(' + d.demote + ' places, guests take ' + Math.min(d.demote, d.demote - d.relegations) + ')</span>' : '')) + '</div>' +
+        '<div class="row wrap"><a class="btn ghost small" href="#/league/' + esc(l.id) + '?tab=divisions&div=' + esc(d.divisionId) + '">' + (d.available ? 'Fill places' : 'Players') + '</a><a class="btn ghost small" href="#/league/' + esc(l.id) + '?tab=weekly&div=' + esc(d.divisionId) + '">Matches</a></div></section>';
+    }).join('') + '</div></div>';
+  }
+  // ---- 26dh: Admin log (organizers only; players never receive it)
+  function logTab(s, l) {
+    var rows = E.leagueAuditOf(s, l.id, 100);
+    if (!rows.length) return UI.banner('Division changes, guests, transfers, promotions and relegations are recorded here from now on.');
+    return '<div class="stack"><p class="muted small">The latest ' + rows.length + ' administrative actions of this league, newest first. The history cannot be changed. Times are Dubai time.</p><div class="stack-s">' + rows.map(function (a) {
+      var d = E.divisionById(s, a.divisionId), p = a.playerId && E.playerById(s, a.playerId), who = a.byId && E.playerById(s, a.byId);
+      return '<div class="card flat lg-log"><div class="row between wrap"><b>' + esc(E.LEAGUE_AUDIT_LABEL[a.action] || a.action) + '</b><span class="muted small">' + esc(String(a.at).replace('T', ' ').slice(0, 16)) + '</span></div><p class="small">' +
+        [p ? UI.pnId(a.playerId) : a.playerId ? 'Former player' : '', d ? esc(d.name) : '', esc(a.detail)].filter(Boolean).join(' · ') + '</p><p class="muted small">By ' + (who ? UI.pnId(a.byId) : 'the system') + '</p></div>';
+    }).join('') + '</div></div>';
+  }
+  // ---- 26dh: the review before a league day opens. Nothing is applied until the organizer confirms; the key ties the confirmation to exactly this list.
+  function reviewHtml(s, pv, rebuild) {
+    var list = function (title, rows, txt, none) { return '<h3>' + title + ' (' + rows.length + ')</h3>' + (rows.length ? '<ul class="mv-list">' + rows.map(function (r) { return '<li>' + UI.pnId(r.id) + ' <span class="muted small">' + esc(txt(r)) + '</span></li>'; }).join('') + '</ul>' : '<p class="muted small">' + none + '</p>'); };
+    if (!pv.ready) return UI.banner('Week ' + pv.fromWeek + ' is not finished' + (pv.missing.length ? ' in ' + pv.missing.join(', ') : '') + '. The promotion and relegation can only be applied once every division has finished.', 'bad');
+    return list('\u2191 Promoted', pv.promoted, function (r) { return r.from + ' to ' + r.to; }, 'Nobody is promoted.') +
+      list('\u2193 Relegated', pv.relegated.concat(pv.toWaiting), function (r) { return r.from + ' to ' + (r.to || 'the waiting list'); }, 'Nobody is relegated.') +
+      list('Guests leaving', pv.guests, function (r) { return r.from + ', back to ' + (r.home || 'the home division') + ' only'; }, 'No guests this week.') +
+      '<h3>Divisions afterwards</h3><div class="table-wrap"><table class="lg-table"><thead><tr><th>Division</th><th>Relegation places</th><th>Guests</th><th>Permanent relegations</th><th>Players</th><th>Free places</th></tr></thead><tbody>' + pv.divisions.map(function (d) {
+        return '<tr><td><b>' + esc(d.name) + '</b></td><td>' + d.slots + '</td><td>' + d.guests + '</td><td>' + d.relegated + '</td><td>' + d.players + '</td><td' + (d.free ? ' class="lg-miss"' : '') + '>' + d.free + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<h3>Waiting list (' + pv.waiting.length + ')</h3><p class="muted small">' + (pv.waiting.length ? pv.waiting.map(function (w) { return esc(w.name); }).join(', ') : 'Nobody is waiting.') + '</p>' +
+      (pv.vacancies.length ? '<p class="muted small">Free places are not filled automatically. Afterwards you choose for each one: a player from the waiting list, a guest, or leave it free.</p>' : '');
+  }
+  function reviewModal(lid, weekNo, rebuild) {
+    var s = S.state, pv = E.leagueCyclePreview(s, lid, weekNo); if (!pv) return false;
+    lgModal('<h2>Review before week ' + weekNo + '</h2><p class="muted small">From the ranking of week ' + pv.fromWeek + '. Nothing changes until you confirm.' + (rebuild ? ' All Yes / No answers, replacements and lists of week ' + weekNo + ' are created again.' : '') + '</p><div class="stack-s lg-review">' + reviewHtml(s, pv, rebuild) + '</div>' +
+      '<div class="row wrap mt">' + (pv.ready ? '<button class="btn" data-act="lg-review-yes" data-league="' + esc(lid) + '" data-week="' + weekNo + '" data-key="' + esc(pv.key) + '" data-rebuild="' + (rebuild ? '1' : '') + '">Confirm and ' + (rebuild ? 'rebuild' : 'open') + ' week ' + weekNo + '</button>' : '') + '<button class="btn ghost" data-act="lg-modal-close" data-autofocus>' + (pv.ready ? 'Not now' : 'OK') + '</button></div><p class="small lg-miss" id="lg-review-err" role="alert"></p>', 'Review promotion and relegation');
+    return true;
+  }
+  A['lg-review'] = function (el) { reviewModal(el.dataset.league, Number(el.dataset.week), false); };
+  A['lg-review-yes'] = function (el) {
+    if (busy) return; busy = true; el.disabled = true;
+    S.act(el.dataset.rebuild ? 'rebuildLeagueDay' : 'openLeagueWeek', { leagueId: el.dataset.league, weekNo: Number(el.dataset.week), planKey: el.dataset.key }).then(function (r) {
+      busy = false; if (!r.ok) { el.disabled = false; var b = document.getElementById('lg-review-err'); if (b) b.textContent = r.error; UI.toast(r.error, true); return; }
+      lgModalClose(); openedToast(r, el.dataset.rebuild ? 'Day rebuilt.' : 'League day opened.');
+    }, function () { busy = false; el.disabled = false; });
+  };
+  function openedToast(r, msg) {
+    var res = r.ok && r.result || {}, mv = res.movement, gone = (res.guestsRemoved || []).length;
+    done(r, msg + (mv ? ' ' + mv.up + ' promoted, ' + mv.down + ' demoted, ' + mv.out + ' to the waiting list.' : '') + (gone ? ' ' + gone + ' planned guest' + (gone === 1 ? ' was' : 's were') + ' removed (see the Admin log).' : ''));
+  }
+
   // ---- divisions tab (one tab per division, plus the Sub Players tab)
   function divisionsTab(s, l) {
     var divs = E.divisionsByStartTime(s, l.id), inLeague = {};      // v26bd: earliest start time first
@@ -570,12 +681,36 @@
         (ms.length ? '<div class="lg-list">' + ms.map(function (m) {
           return '<article class="lg-pcard"><header class="lg-pcard-h"><b>' + UI.profileLink(E.playerById(s, m.playerId)) + '</b></header><div class="lg-pcard-body"><div class="lg-field"><span class="lg-lbl">Move to division</span><select class="input lg-select" data-change="lg-move" data-member="' + esc(m.id) + '" aria-label="Move ' + esc(nameOf(m.playerId)) + '">' +
             UI.options(divs.map(function (x) { return [x.id, x.name]; }), d.id) + '</select></div><div class="lg-field"><span class="lg-lbl">Action</span><div class="lg-actions"><button class="btn ghost" data-act="lg-remove-member" data-wait="1" data-member="' + esc(m.id) + '">To waiting list</button><button class="btn danger" data-act="lg-remove-member" data-member="' + esc(m.id) + '">Remove</button><button class="btn danger" data-act="lg-delete-player" data-league="' + esc(l.id) + '" data-player="' + esc(m.playerId) + '" title="Delete the player and all of his data in this league">Delete all data</button></div></div></div></article>';
-        }).join('') + '</div>' : '<p class="muted small">No players yet.</p>') +
-        (full ? '' : '<div class="banner lg-vacant">' + (d.size - ms.length) + (d.size - ms.length === 1 ? ' place is' : ' places are') + ' vacant in ' + esc(d.name) + '. Choose any player: from the waiting list, from another division, a sub player or any registered player.</div>') +
-        (full ? '' : combo('+ Add player to ' + esc(d.name), [{ title: 'Players in other divisions (moved here)', items: otherItems(d) }, { title: 'Waiting list (next in line first)', items: waitItems }, { title: 'Registered players', items: freeItems }, { title: 'Sub players (become main players)', items: subItems }], 'lg-add-member', 'data-league="' + esc(l.id) + '" data-division="' + esc(d.id) + '"', 'primary')) + '</section>';
+        }).join('') + '</div>' : '<p class="muted small">No players yet.</p>') + '</section>' + guestSection(s, l, d) + '<section class="card stack-s"><h3>Add permanent player</h3>' + (full ? '<p class="muted small">Every place has a permanent player.</p>' : '') +
+        (full ? '' : '<div class="banner lg-vacant">' + (d.size - ms.length) + (d.size - ms.length === 1 ? ' place is' : ' places are') + ' vacant in ' + esc(d.name) + '. Choose any player: from the waiting list, from another division, a sub player or any registered player. A permanent player leaves the old division for good. You can also take a guest for one league day (above), or leave the place free.</div>') +
+        (full ? '' : combo('+ Add permanent player to ' + esc(d.name), [{ title: 'Players in other divisions (moved here)', items: otherItems(d) }, { title: 'Waiting list (next in line first)', items: waitItems }, { title: 'Registered players', items: freeItems }, { title: 'Sub players (become main players)', items: subItems }], 'lg-add-member', 'data-league="' + esc(l.id) + '" data-division="' + esc(d.id) + '"', 'primary')) + '</section>';
     }
     return '<div class="stack">' + tabs + html + '</div>';
   }
+  /** 26dh: the guests of the next league day without matches, and the picker with home division and availability. */
+  function guestSection(s, l, d) {
+    var w = E.guestWeek(s, d.id), last = E.weeksOf(s, d.id).filter(function (x) { return x.status === 'GENERATED'; }).pop(), perm = E.membersOfDivision(s, d.id).length;
+    function cards(wk, editable) {
+      return E.guestsOfWeek(s, wk.id).map(function (g) {
+        return '<article class="lg-pcard"><header class="lg-pcard-h"><b>' + UI.profileLink(E.playerById(s, g.playerId)) + ' <span class="pill lg-guest">GUEST</span></b></header><div class="lg-pcard-body"><div class="lg-field"><span class="lg-lbl">Home Division: <b>' + esc(guestHome(g)) + '</b></span><span class="lg-lbl">Guest In: <b>' + esc(d.name) + '</b>, week ' + wk.weekNo + ' only</span></div>' +
+          (editable ? '<div class="lg-field"><span class="lg-lbl">Action</span><div class="lg-actions"><button class="btn ghost" data-act="lg-guest-perm" data-division="' + esc(d.id) + '" data-player="' + esc(g.playerId) + '" data-home="' + esc(guestHome(g)) + '">Make permanent here</button><button class="btn danger" data-act="lg-guest-remove" data-guest="' + esc(g.id) + '">Remove guest</button></div></div>' : '') + '</div></article>';
+      }).join('');
+    }
+    var now = last ? cards(last, false) : '', head = '<section class="card stack-s"><div class="row between wrap"><h3>Guest players</h3>';
+    if (!w || l.status === 'closed') return now ? head + '</div><div class="lg-list">' + now + '</div></section>' : '';
+    var n = E.guestsOfWeek(s, w.id).length, free = Math.max(0, d.size - perm - n), opts = E.guestOptions(s, d.id, w.id);
+    var item = function (o) { return { id: o.id, name: (UI.ptId(o.id) || o.name) + ' · ' + o.home, disabled: !o.available, reason: (o.available ? 'permanent player there, available' : o.reason) + (o.guestIn.length ? ', guest in ' + o.guestIn.join(', ') : '') }; };
+    return head + UI.pill('Week ' + w.weekNo + ' · ' + E.shortDay(w.date), 'gold') + '</div><p class="muted small">A guest keeps the home division and plays here for one league day. Guest matches count for everybody else, but the guest earns no ranking points here, is listed under the permanent players and is never promoted or relegated.</p>' +
+      (now ? '<p class="small"><b>Playing in week ' + last.weekNo + '</b></p><div class="lg-list">' + now + '</div>' : '') + (n ? '<div class="lg-list">' + cards(w, true) + '</div>' : '<p class="muted small">No guests for week ' + w.weekNo + '.</p>') +
+      (free ? combo('+ Add guest for week ' + w.weekNo + ' (' + free + ' free)', [{ title: 'Players of this league', items: opts.filter(function (o) { return o.sameLeague; }).map(item) }, { title: 'Players of other leagues', items: opts.filter(function (o) { return !o.sameLeague; }).map(item) }], 'lg-guest-add', 'data-division="' + esc(d.id) + '" data-week="' + esc(w.id) + '"', 'primary') : '<p class="muted small">No free place for a guest in week ' + w.weekNo + '.</p>') + '</section>';
+  }
+  A['lg-guest-add'] = function (el) { S.act('addLeagueGuest', { divisionId: el.dataset.division, weekId: el.dataset.week, playerId: el.dataset.value }).then(function (r) { done(r, r.ok ? 'Guest added for week ' + r.result.weekNo + '. Home division: ' + r.result.homeDivision + '.' : ''); }); };
+  A['lg-guest-remove'] = function (el) { if (!window.confirm('Remove this guest from the league day? The player stays in the home division.')) return; S.act('removeLeagueGuest', { guestId: el.dataset.guest }).then(function (r) { done(r, 'Guest removed.'); }); };
+  A['lg-guest-perm'] = function (el) {
+    var d = E.divisionById(S.state, el.dataset.division);
+    if (!window.confirm('Make ' + nameOf(el.dataset.player) + ' a permanent player of ' + d.name + '? The player leaves ' + el.dataset.home + ' if that is a division of this league, and is ranked in ' + d.name + ' from now on.')) return;
+    S.act('fillDivisionVacancy', { divisionId: d.id, playerId: el.dataset.player }).then(function (r) { done(r, 'Now a permanent player of ' + d.name + '.'); });
+  };
   A['lg-add-member'] = function (el) { S.act('fillDivisionVacancy', { divisionId: el.dataset.division, playerId: el.dataset.value }).then(function (r) { done(r, r.ok && r.result && r.result.moved ? 'Player moved. Their old place in ' + (r.result.fromDivisionName || 'the other division') + ' is now vacant.' : r.ok && r.result && r.result.promotedFromSub ? 'Player added. He is no longer a sub player.' : 'Player added.'); }); };
   A['lg-delete-player'] = function (el) {
     var p = E.playerById(S.state, el.dataset.player);
@@ -639,7 +774,7 @@
     var recalc = S.isOrganizer() ? '<div class="card flat row wrap between"><div><b>Recalculate rankings</b><p class="muted small">Recomputes the weekly and overall ranking of every league day with the current points table (' + esc(pointsText(l)) + ') and replacements. Safe to repeat; results are not changed.</p></div><button class="btn ghost" data-act="lg-recalc" data-league="' + esc(l.id) + '">Recalculate rankings</button></div>' : '';
     return '<div class="stack">' + switches + tabs + UI.sectionHead(d.name + ' ranking') + grid + recalc +
       UI.sectionHead('League day detail') + (ws.length ? navSelect('League day', 'week', cur, ws.map(function (w) { return [w.weekNo, 'Week ' + w.weekNo + ' · ' + E.shortDay(w.date)]; })) +
-      rankingTable(s, E.divisionRanking(s, d.id, cur), null, E.movementMarks(s, d.id, cur)) : UI.banner('No ranking yet. It is stored for every league day once the matches are generated.')) + '</div>';
+      rankingTable(s, E.divisionRanking(s, d.id, cur).concat(E.guestRanking(s, (ws.filter(function (w) { return w.weekNo === cur; })[0] || {}).id)), null, E.movementMarks(s, d.id, cur)) : UI.banner('No ranking yet. It is stored for every league day once the matches are generated.')) + '</div>';
   }
 
   // ---- settings tab
@@ -652,29 +787,31 @@
       UI.imagePicker('imageUrl', l.imageUrl || '', 'League picture', 'JPG or PNG. Shown on the league card, the league page, the Leagues tab and the player dashboard.', 'round') +
       '<label class="field"><span>League start date</span><input class="input" type="date" name="startDate" required value="' + esc(l.startDate) + '"' + (started ? ' readonly' : '') + '></label>' +
       '<label class="field"><span>Duration (weeks)</span><input class="input" type="number" min="1" max="52" name="weeks" required value="' + l.weeks + '"></label>' +
-      '<label class="field"><span>Total games (race), applies at once to every league day not finished yet</span><input class="input" type="number" min="1" max="99" name="totalGames" required value="' + l.totalGames + '"></label>' +
+      '<label class="field"><span>Total games (race), for divisions without a scoring system of their own; applies at once to every league day not finished yet</span><input class="input" type="number" min="1" max="99" name="totalGames" required value="' + l.totalGames + '"></label>' +
       '<label class="field"><span>League day</span><select class="input" name="weekday"' + (started ? ' disabled' : '') + '>' + UI.options([1, 2, 3, 4, 5, 6, 0].map(function (n) { return [n, E.weekdayLabel(n)]; }), l.weekday) + '</select></label>' +
       '<label class="field"><span>From</span><input class="input" type="time" name="startTime" required value="' + esc(l.startTime) + '"></label>' +
       '<label class="field"><span>To</span><input class="input" type="time" name="endTime" required value="' + esc(l.endTime) + '"></label>' +
-      UI.rankingTypePicker(E.rankingTypeOf(l)) +
+      guestLimitFields(l) + UI.rankingTypePicker(E.rankingTypeOf(l)) +
       '<fieldset class="field full"><legend>Courts</legend><div class="row wrap">' + courtBoxes(l.courtIds) + '</div></fieldset></div><button class="btn" type="submit">Save league</button></form>';
     var divForms = E.divisionsByStartTime(s, l.id).map(function (d) {
-      return '<form class="card stack-s" data-form="division-edit"><input type="hidden" name="id" value="' + esc(d.id) + '"><h3>' + esc(d.name) + '</h3><div class="row wrap"><label class="field"><span>From</span><input class="input" type="time" name="startTime" value="' + esc(d.startTime) + '"></label>' +
-        '<label class="field"><span>To</span><input class="input" type="time" name="endTime" value="' + esc(d.endTime) + '"></label></div><fieldset class="field"><legend>Courts (none = the league\'s courts)</legend><div class="row wrap">' + courtBoxes(d.courtIds) + '</div></fieldset><button class="btn ghost small" type="submit">Save ' + esc(d.name) + '</button></form>';
+      return '<form class="card stack-s" data-form="division-edit"><input type="hidden" name="id" value="' + esc(d.id) + '"><div class="row between wrap"><h3>' + esc(d.name) + '</h3>' + UI.pill(E.divisionFormat(s, d).label, 'gold') + '</div><div class="form-grid"><label class="field"><span>Name</span><input class="input" name="name" maxlength="40" required value="' + esc(d.name) + '"></label><label class="field"><span>Places</span><select class="input" name="size">' + UI.options([8, 7, 6, 5, 4].map(function (x) { return [x, x + ' players']; }), d.size) + '</select></label>' + scoringFields('', d.scoringTarget ? d.scoringSystem : 'LEAGUE', d.scoringTarget) + '</div><div class="row wrap"><label class="field"><span>From</span><input class="input" type="time" name="startTime" value="' + esc(d.startTime) + '"></label>' +
+        '<label class="field"><span>To</span><input class="input" type="time" name="endTime" value="' + esc(d.endTime) + '"></label></div><fieldset class="field"><legend>Courts (none = the league\'s courts)</legend><div class="row wrap">' + courtBoxes(d.courtIds) + '</div></fieldset><button class="btn ghost small" type="submit">Save ' + esc(d.name) + '</button>' + (function (why) { return '<button class="btn danger small" type="button" data-act="lg-div-remove" data-id="' + esc(d.id) + '"' + (why ? ' disabled' : '') + '>Remove division</button>' + (why ? '<p class="muted small">' + esc(why) + '</p>' : ''); })(l.status === 'closed' ? 'The league is closed.' : E.divisionRemovalBlock(s, d.id)) + '</form>';
     }).join('');
     var dvs = E.divisionsOfLeague(s, l.id);
-    var mvForm = '<form class="card stack" data-form="lg-movement"><input type="hidden" name="leagueId" value="' + esc(l.id) + '"><h3>Weekly promotion and demotion</h3><p class="muted small">Applied automatically when you open the next league day, from the weekly ranking. The players demoted from a division are the ones promoted from the division below, so the two numbers must match. Players demoted from ' + esc(dvs.length ? dvs[dvs.length - 1].name : 'the last division') + ' go to the bottom of the waiting list.</p><div class="mv-grid">' +
+    var mvForm = '<form class="card stack" data-form="lg-movement"><input type="hidden" name="leagueId" value="' + esc(l.id) + '"><h3>Weekly promotion and demotion</h3><p class="muted small">Applied when you open the next league day, from the weekly ranking, after you confirmed the review. A guest takes a relegation place: with 2 places and 1 guest, 1 permanent player goes down. The players demoted from a division are the ones promoted from the division below, so the two numbers must match. Players demoted from ' + esc(dvs.length ? dvs[dvs.length - 1].name : 'the last division') + ' go to the bottom of the waiting list.</p><div class="mv-grid">' +
       dvs.map(function (d, i) {
         return '<div class="lg-pcard"><b>' + esc(d.name) + '</b><div class="lg-pcard-body"><label class="field"><span>Promoted ↑ (per week)</span><input class="input" type="number" min="0" max="' + (d.size || 8) + '" inputmode="numeric" name="promote_' + esc(d.id) + '" value="' + (d.promote || 0) + '"' + (i === 0 ? ' readonly' : '') + '></label>' +
           '<label class="field"><span>' + (i === dvs.length - 1 ? 'Demoted ↓ (to the waiting list)' : 'Demoted ↓ (per week)') + '</span><input class="input" type="number" min="0" max="' + (d.size || 8) + '" inputmode="numeric" name="demote_' + esc(d.id) + '" value="' + (d.demote || 0) + '"></label></div></div>';
       }).join('') + '</div><button class="btn" type="submit">Save promotion and demotion</button></form>';
-    return '<div class="stack">' + form + mvForm + UI.sectionHead('Division times and courts') + '<p class="muted small">Lowest level plays first. Courts can also be changed for a single league day in the Matches &amp; Groups tab.</p>' + divForms +
+    var addDiv = l.status === 'closed' ? '' : dvs.length >= E.LEAGUE_MAX_DIVISIONS ? '<p class="muted small">The league has the maximum of ' + E.LEAGUE_MAX_DIVISIONS + ' divisions.</p>' :
+      '<details class="card"><summary><b>+ Add a division</b></summary><form class="stack-s mt" data-form="division-add"><input type="hidden" name="leagueId" value="' + esc(l.id) + '"><p class="muted small">The new division is the lowest one and starts on the first league day that is not open yet. Check the promotion numbers and the times afterwards. Past results and points do not change; with four or more divisions the points of later league days follow a longer ladder, 8 points per division.</p><div class="form-grid"><label class="field"><span>Name (empty = next number)</span><input class="input" name="name" maxlength="40"></label><label class="field"><span>Places</span><select class="input" name="size">' + UI.options([8, 7, 6, 5, 4].map(function (x) { return [x, x + ' players']; }), 8) + '</select></label>' + scoringFields('', 'LEAGUE', '') + '</div><button class="btn small" type="submit">Add division</button></form></details>';
+    return '<div class="stack">' + form + mvForm + UI.sectionHead('Division Configuration', UI.pill(dvs.length + ' of ' + E.LEAGUE_MAX_DIVISIONS)) + '<p class="muted small">A new scoring system applies to league days without results; days with results keep the format they were played with. Lowest level plays first. Courts can also be changed for a single league day in the Matches &amp; Groups tab.</p>' + divForms + addDiv +
       closeCard(l) +
       '<div class="card"><button class="btn danger" data-act="lg-delete" data-id="' + esc(l.id) + '">Delete this league</button><p class="muted small">Removes divisions, players, matches and rankings of this league.</p></div></div>';
   }
   F['league-edit'] = function (form, d) {
     var ids = Array.prototype.map.call(form.querySelectorAll('input[name=court]:checked'), function (x) { return x.value; });
-    var args = { id: d.id, rankingType: d.rankingType, name: d.name, weeks: d.weeks, totalGames: d.totalGames, startTime: d.startTime, endTime: d.endTime, courtIds: ids };
+    var args = { id: d.id, maxGuestsPerDivision: d.maxGuestsPerDivision, maxGuestAppearances: d.maxGuestAppearances, rankingType: d.rankingType, name: d.name, weeks: d.weeks, totalGames: d.totalGames, startTime: d.startTime, endTime: d.endTime, courtIds: ids };
     var pic = UI.pickedImage(d, 'imageUrl'); if (pic !== undefined) args.imageUrl = pic;
     if (d.startDate) args.startDate = d.startDate;
     if (d.weekday !== undefined) args.weekday = d.weekday;
@@ -686,7 +823,16 @@
   };
   F['division-edit'] = function (form, d) {
     var ids = Array.prototype.map.call(form.querySelectorAll('input[name=court]:checked'), function (x) { return x.value; });
-    return S.act('updateLeagueDivision', { id: d.id, startTime: d.startTime, endTime: d.endTime, courtIds: ids }).then(function (r) { done(r, 'Division saved.'); });
+    var cur = E.divisionById(S.state, d.id), was = cur.scoringTarget ? cur.scoringSystem + cur.scoringTarget : 'LEAGUE', now = d.scoringSystem === 'LEAGUE' ? 'LEAGUE' : d.scoringSystem + d.scoringTarget;
+    if (was !== now && !window.confirm('Change the scoring of ' + cur.name + '? League days that already have results keep the old format; every other day uses the new one.')) return;
+    return S.act('updateLeagueDivision', { id: d.id, name: d.name, size: d.size, scoringSystem: d.scoringSystem, scoringTarget: d.scoringTarget, startTime: d.startTime, endTime: d.endTime, courtIds: ids }).then(function (r) { done(r, 'Division saved.' + (r.ok && r.result && r.result.keptDays ? ' ' + r.result.keptDays + ' league day(s) with results keep the old format.' : '')); });
+  };
+  F['division-add'] = function (form, d) {
+    return S.act('addLeagueDivision', { leagueId: d.leagueId, name: d.name, size: d.size, scoringSystem: d.scoringSystem, scoringTarget: d.scoringTarget }).then(function (r) { done(r, r.ok ? r.result.division.name + ' added. It plays from week ' + r.result.fromWeek + '.' + (r.result.timesShared ? '' : ' It has the time of the division above: set its own times and courts.') : ''); });
+  };
+  A['lg-div-remove'] = function (el) {
+    var d = E.divisionById(S.state, el.dataset.id); if (!d || !window.confirm('Remove ' + d.name + '? It has no players and no results.')) return;
+    S.act('removeLeagueDivision', { id: d.id }).then(function (r) { done(r, 'Division removed.'); });
   };
   /** v26ag: organizer-only "Close League": seals the final ranking and awards the League Champion (crown + gold), silver and bronze. */
   function closeCard(l) {
@@ -710,7 +856,9 @@
   A['lg-delete'] = function (el) {
     var l = E.leagueById(S.state, el.dataset.id);
     if (!l || !window.confirm('Delete "' + l.name + '" with all divisions, players, matches and rankings? This cannot be undone.')) return;
-    S.act('deleteLeague', { id: l.id }).then(function (r) { if (done(r, 'League deleted.')) UI.go('#/league'); });
+    var typed = '';
+    if (S.state.leagueMatches.some(function (m) { return m.leagueId === l.id && E.isPlayed(m); })) { typed = window.prompt('This league has results. They are deleted from every player\'s history too. Only an admin can do this; type the league name to continue. (To keep the history, use Close League.)'); if (typed === null) return; }
+    S.act('deleteLeague', { id: l.id, confirmName: typed }).then(function (r) { if (done(r, 'League deleted.')) UI.go('#/league'); });
   };
 
   // =============================================================== PLAYER
@@ -742,30 +890,35 @@
     if (lgTab === 'stats') return '<div class="stack">' + head + (d.leagues.length > 1 ? '<div class="row wrap">' + navSelect('League', 'league', l.id, d.leagues.map(function (x) { return [x.id, x.name]; }), 'div,week') + '</div>' : '') + pageTabs + UI.factsForLeague(s, l.id, [id]) + '</div>';
     head += pageTabs;
     if (role === 'WAITING') head += UI.banner('You are on the waiting list of ' + l.name + ': place ' + info.waitingPosition + '. You are registered in the league. The organizer moves players up from the list when a place is free. You can still be picked as a replacement, and what you play counts in your statistics.');
+    if (role === 'GUEST') head += UI.banner('You are a guest player in ' + l.name + '. Your home division does not change. Guest matches earn no ranking points; they are listed below under Guest appearances.');
+    head += (d.guestDays || []).map(function (g) {
+      return '<div class="card stack-s"><h3>Guest day · ' + esc(g.divisionName) + ' <span class="pill lg-guest">GUEST</span></h3><p class="muted small">' + esc(E.longDay(g.date)) + ' · ' + esc(T(g.startTime) + ' – ' + T(g.endTime)) + ' · ' + esc(g.leagueName) + '. Home Division: ' + esc(g.home) + '. No ranking points for this day.' + (g.status === 'OPEN' ? ' Your answer: <b>' + (g.confirmed === 'YES' ? 'Yes' : g.confirmed === 'NO' ? 'No' : 'not answered yet') + '</b>.' : g.status === 'SCHEDULED' ? ' You can answer when the day is opened.' : ' The matches are ready.') + '</p>' +
+        (g.status === 'OPEN' && g.entryId ? '<div class="row"><button class="btn' + (g.confirmed === 'YES' ? '' : ' ghost') + '" data-act="lg-confirm" data-entry="' + esc(g.entryId) + '" data-value="YES">Yes, I play</button><button class="btn danger' + (g.confirmed === 'NO' ? '' : ' ghost') + '" data-act="lg-confirm" data-entry="' + esc(g.entryId) + '" data-value="NO">No, I cannot</button></div>' : '') + '</div>';
+    }).join('');
     if (role === 'SUB') head += UI.banner('You play as a replacement (sub) in ' + l.name + '. Your matches and the points you earn as a sub are below. Sub points go to the Sub Ranking only.');
     var sels = member ? '<div class="row wrap">' + (d.leagues.length > 1 ? navSelect('League', 'league', l.id, d.leagues.map(function (x) { return [x.id, x.name]; }), 'div,week') : '') +
       (d.divisions.length > 1 ? navSelect('Division', 'div', w ? w.division.id : '', d.divisions.map(function (x) { return [x.id, x.name + (x.mine ? ' (yours)' : '')]; }), 'week') : '') +
       (d.weeks.length ? navSelect('League day', 'week', w ? w.weekNo : '', d.weeks.map(function (x) { return [x.weekNo, 'Week ' + x.weekNo + ' · ' + E.shortDay(x.date) + ' · ' + x.statusLabel]; })) : '') + '</div>' : (d.leagues.length > 1 ? '<div class="row wrap">' + navSelect('League', 'league', l.id, d.leagues.map(function (x) { return [x.id, x.name]; }), 'div,week') + '</div>' : '');
-    var info_ = '<div class="card">' + UI.kv('League', esc(l.name)) + UI.kv('Day', esc(l.weekdayLabel + 's')) + UI.kv('Race to', l.totalGames + ' games') + UI.kv('Courts', esc(l.courts.join(' & '))) + '</div>';
+    var info_ = '<div class="card">' + UI.kv('League', esc(l.name)) + UI.kv('Day', esc(l.weekdayLabel + 's')) + UI.kv('Match format', esc(l.format.label)) + UI.kv('Courts', esc(l.courts.join(' & '))) + '</div>';
     var body = '';
     if (w && !member) {
       var repN = w.entries.filter(function (e) { return e.meReplacing; })[0];
       if (repN && w.status !== 'GENERATED' && w.status !== 'FINISHED') body = UI.banner('You are assigned as a replacement for ' + repN.name + ' on ' + E.longDay(w.date) + '. Your matches appear below once the organizer has generated them.', 'ok');
     } else if (w) {
       var mine = w.myEntry;
-      var confirmCard = w.canConfirm ? '<div class="card stack-s"><h3>Will you play on ' + esc(E.longDay(w.date)) + '?</h3><p class="muted small">' + esc(w.division.name) + ' · ' + esc(T(w.division.startTime) + ' – ' + T(w.division.endTime)) + '. Your answer: <b>' + (mine.confirmed === 'YES' ? 'Yes' : mine.confirmed === 'NO' ? 'No' + (mine.replacementName ? ', replaced by ' + esc(mine.replacementName) : '') : 'not answered yet') + '</b>.</p>' +
+      var confirmCard = w.canConfirm && !d.myGuest ? '<div class="card stack-s"><h3>Will you play on ' + esc(E.longDay(w.date)) + '?</h3><p class="muted small">' + esc(w.division.name) + ' · ' + esc(T(w.division.startTime) + ' – ' + T(w.division.endTime)) + '. Your answer: <b>' + (mine.confirmed === 'YES' ? 'Yes' : mine.confirmed === 'NO' ? 'No' + (mine.replacementName ? ', replaced by ' + esc(mine.replacementName) : '') : 'not answered yet') + '</b>.</p>' +
         '<div class="row"><button class="btn' + (mine.confirmed === 'YES' ? '' : ' ghost') + '" data-act="lg-confirm" data-entry="' + esc(mine.id) + '" data-value="YES">Yes, I play</button><button class="btn danger' + (mine.confirmed === 'NO' ? '' : ' ghost') + '" data-act="lg-confirm" data-entry="' + esc(mine.id) + '" data-value="NO">No, I cannot</button></div>' +
         (mine.confirmed === 'NO' ? '<p class="muted small">The organizer arranges a replacement for you.</p>' : '') + '</div>' : '';
       var rep = w.entries.filter(function (e) { return e.meReplacing; })[0];
       var repNote = rep ? UI.banner('You play as a replacement for ' + rep.name + ' on this league day.', 'ok') : '';
       var st = w.myStats, played = st.played > 0;
-      var tiles = played ? '<div class="stats">' + [tile('Season position', w.myRank ? '#' + w.myRank.position : '–'), tile('This day', w.myRank ? '#' + w.myRank.weekPosition : '–'), tile('League points', w.myRank && w.myRank.awardPoints != null ? w.myRank.awardPoints : 0), tile('Match points', w.myRank ? w.myRank.points : 0),
-        tile('Matches', st.played), tile('Wins', st.wins), tile('Losses', st.losses), tile('Ties', st.ties), tile('Games played', st.gamesPlayed), tile('Games won', st.gamesFor), tile('Games lost', st.gamesAgainst)].join('') + '</div>' +
+      var tiles = played ? '<div class="stats">' + [tile('Season position', w.myRank && !d.myGuest ? '#' + w.myRank.position : '–'), tile('This day', d.myGuest ? 'Guest' : w.myRank ? '#' + w.myRank.weekPosition : '–'), tile('League points', w.myRank && w.myRank.awardPoints != null ? w.myRank.awardPoints : 0), tile('Match points', w.myRank ? w.myRank.points : 0),
+        tile('Matches', st.played), tile('Wins', st.wins), tile('Losses', st.losses), tile('Ties', st.ties)].concat(scoreTiles(st)).join('') + '</div>' +
         '<div class="card">' + UI.kv('Best partner this day', st.bestPartner ? esc(st.bestPartner.name) + ' <span class="muted small">(' + st.bestPartner.wins + ' win' + (st.bestPartner.wins === 1 ? '' : 's') + ' in ' + st.bestPartner.played + ')</span>' : '–') + '</div>' : '';
-      var matches = w.matches.length ? UI.sectionHead('Matches', UI.pill('Race to ' + w.totalGames)) + roundsHtml(w.id, w.matches, function (m) { return m.status === 'FINISHED'; }, matchLine)
+      var matches = w.matches.length ? UI.sectionHead('Matches', UI.pill(w.format.label)) + roundsHtml(w.id, w.matches, function (m) { return m.status === 'FINISHED'; }, matchLine)
         : UI.banner(w.status === 'GENERATED' || w.status === 'FINISHED' ? 'No matches to show.' : 'Matches appear here once the organizer has generated them.');
       var list = w.status === 'OPEN' ? UI.sectionHead('Who is playing') + '<div class="card flat">' + w.entries.map(function (e) {
-        return '<div class="pick" style="cursor:default"><span class="grow"><b>' + UI.orgMark(e.playerId) + esc(e.name) + '</b>' + (e.replacementName ? '<br><span class="muted small">replaced by ' + esc(e.replacementName) + '</span>' : '') + '</span>' + UI.pill(e.confirmed === 'YES' ? 'Yes' : e.confirmed === 'NO' ? 'No' : 'Waiting', e.confirmed === 'YES' ? 'ok' : '') + '</div>';
+        return '<div class="pick" style="cursor:default"><span class="grow"><b>' + UI.orgMark(e.playerId) + esc(e.name) + '</b>' + (e.guest ? guestTag(e.home) : '') + (e.replacementName ? '<br><span class="muted small">replaced by ' + esc(e.replacementName) + '</span>' : '') + '</span>' + UI.pill(e.confirmed === 'YES' ? 'Yes' : e.confirmed === 'NO' ? 'No' : 'Waiting', e.confirmed === 'YES' ? 'ok' : '') + '</div>';
       }).join('') + '</div>' : '';
       body = '<div class="row between wrap"><div><h2>' + esc(w.division.name) + ' · Week ' + w.weekNo + '</h2><p class="muted small">' + esc(E.longDay(w.date)) + ' · ' + esc(T(w.division.startTime) + ' – ' + T(w.division.endTime)) + '</p></div>' + UI.pill(w.statusLabel, w.status === 'FINISHED' ? 'ok' : w.status === 'GENERATED' ? 'gold' : '') + '</div>' +
         repNote + confirmCard + tiles + list + matches + (w.ranking.length ? UI.sectionHead(w.division.name + ' · Week ' + w.weekNo + ' ranking') + rankingTable(s, w.ranking, id, d.movement) : '');
@@ -777,7 +930,7 @@
     var perDay = mineHist.length ? UI.sectionHead('Your ranking by league day') + '<div class="card flat table-wrap"><table class="lg-table"><thead><tr><th>Day</th><th>Date</th><th>Division</th><th>Position</th><th>Day rank</th><th>League pts</th></tr></thead><tbody>' +
       mineHist.reduce(function (rows, h) { return rows.concat(h.weeks.filter(function (x) { return x.played; }).map(function (x) { return '<tr><td>Week ' + x.weekNo + (x.asReplacement ? ' (R)' : '') + '</td><td>' + esc(E.shortDay(x.date)) + '</td><td>' + esc(h.divisionName) + '</td><td><b>#' + (x.position || '–') + '</b></td><td>#' + (x.weekPosition || '–') + '</td><td>' + (x.awardPoints != null ? x.awardPoints : x.points) + (x.out ? ' <small class="muted">replaced</small>' : '') + (x.sub ? ' <small class="muted">sub</small>' : '') + '</td></tr>'; })); }, []).join('') + '</tbody></table></div>' : '';
     var ls = d.leagueStats;
-    var season = ls && ls.played ? UI.sectionHead('Your ' + esc(l.name) + ' totals') + '<div class="stats">' + [tile('Matches', ls.played), tile('Wins', ls.wins), tile('Losses', ls.losses), tile('Ties', ls.ties), tile('Win rate', ls.winRate + '%'), tile('League points', ls.leaguePoints || 0), tile('Games played', ls.gamesPlayed), tile('Games won', ls.gamesFor), tile('Games lost', ls.gamesAgainst)].concat(d.mySubPoints ? [tile('Sub points', d.mySubPoints)] : []).join('') + '</div>' : '';
+    var season = ls && ls.played ? UI.sectionHead('Your ' + esc(l.name) + ' totals') + '<div class="stats">' + [tile('Matches', ls.played), tile('Wins', ls.wins), tile('Losses', ls.losses), tile('Ties', ls.ties), tile('Win rate', ls.winRate + '%'), tile('League points', ls.leaguePoints || 0)].concat(scoreTiles(ls)).concat(d.mySubPoints ? [tile('Sub points', d.mySubPoints)] : []).join('') + '</div>' : '';
     var dvBlock = divOrgSection(s, id, l.id);
     var mineBlock = dvBlock + playerInfoHtml(info, d);
     var pastBlock = pastWeeksHtml(info, id);
@@ -787,22 +940,41 @@
   /** History detail of one league for a player: statistics and every league day he played (own matches only, read only). */
   UI.leagueHistoryDetail = function (i) {
     var st = i.stats;
-    var tiles = st.played ? '<div class="stats">' + [tile('Matches', st.played), tile('Wins', st.wins), tile('Losses', st.losses), tile('Ties', st.ties), tile('Win rate', st.winRate + '%'), tile('Games played', st.gamesPlayed), tile('Games won', st.gamesFor), tile('Games lost', st.gamesAgainst)]
+    var tiles = st.played ? '<div class="stats">' + [tile('Matches', st.played), tile('Wins', st.wins), tile('Losses', st.losses), tile('Ties', st.ties), tile('Win rate', st.winRate + '%')].concat(scoreTiles(st))
       .concat(i.role === 'SUB' || st.subPoints ? [tile('Sub points', st.subPoints || 0)] : []).concat(i.role === 'MEMBER' ? [tile('League points', st.leaguePoints || 0)] : []).join('') + '</div>' : UI.banner('No finished matches yet.');
-    var days = i.weeks.map(function (w) {
+    var days = i.weeks.filter(function (w) { return !w.asGuest; }).map(function (w) {
       return '<div class="card stack-s"><div class="row between wrap"><h3>Week ' + w.weekNo + ' · ' + esc(E.longDay(w.date)) + '</h3>' + UI.pill(w.asSub ? 'Sub player' : (w.divisionName || 'Division'), w.asSub ? '' : 'gold') + '</div>' +
         UI.kv(w.asSub ? 'Sub points earned' : 'Points earned', w.points) + (w.weekPosition ? UI.kv('Position that day', '#' + w.weekPosition) : '') + '<div class="stack-s">' + w.matches.map(function (m, n) { return matchLine(m, n + 1); }).join('') + '</div></div>';
     }).join('');
-    return tiles + (i.role === 'MEMBER' && i.overall ? '<div class="card">' + UI.kv('Overall ranking', i.overall.total ? '#' + i.overall.rank + ' of ' + i.overall.of + ' · ' + i.overall.total + ' points' : 'Not ranked yet') + '</div>' : '') +
-      (days ? UI.sectionHead('League days') + '<div class="stack-s">' + days + '</div>' : '');
+    return (i.role === 'MEMBER' ? UI.sectionHead('Official league statistics', UI.pill('Home Division: ' + (i.currentDivision || '–'), 'gold')) : '') + tiles + (i.role === 'MEMBER' && i.overall ? '<div class="card">' + UI.kv('Overall ranking', i.overall.total ? '#' + i.overall.rank + ' of ' + i.overall.of + ' · ' + i.overall.total + ' points' : 'Not ranked yet') + '</div>' : '') +
+      movesHtml(i) + guestHistoryHtml(i) + (days ? UI.sectionHead('League days') + '<div class="stack-s">' + days + '</div>' : '');
   };
+  /** Games and points are never added up: the point tiles only appear when the player has matches in points. */
+  function scoreTiles(st) {
+    var out = st.gamesPlayed || !(st.pointsFor || st.pointsAgainst) ? [tile('Games played', st.gamesPlayed), tile('Games won', st.gamesFor), tile('Games lost', st.gamesAgainst)] : [];
+    return st.pointsFor || st.pointsAgainst ? out.concat([tile('Points scored', st.pointsFor), tile('Points conceded', st.pointsAgainst)]) : out;
+  }
+  /** 26dh: promotion and relegation history of the permanent division. */
+  function movesHtml(i) {
+    if (!(i.moves || []).length) return '';
+    return UI.sectionHead('Promotion and relegation history') + '<div class="card"><ul class="mv-list">' + i.moves.slice().reverse().map(function (m) { return '<li><span class="mv ' + (m.up ? 'up' : 'down') + '" aria-hidden="true">' + (m.up ? '\u2191' : '\u2193') + '</span> After week ' + m.afterWeek + ': ' + esc(m.from) + ' to <b>' + esc(m.to) + '</b></li>'; }).join('') + '</ul></div>';
+  }
+  /** 26dh: guest appearances, apart from the official numbers. */
+  function guestHistoryHtml(i) {
+    if (!(i.guest || []).length) return '';
+    return UI.sectionHead('Guest appearances', UI.pill('No ranking points')) + '<div class="stack-s">' + i.guest.map(function (g) {
+      var sc = [g.gamesFor || g.gamesAgainst ? g.gamesFor + ' / ' + g.gamesAgainst + ' games' : '', g.pointsFor || g.pointsAgainst ? g.pointsFor + ' / ' + g.pointsAgainst + ' points' : ''].filter(Boolean).join(' · ');
+      return '<div class="card"><div class="row between wrap"><h3>Guest In: ' + esc(g.divisionName) + '</h3><span class="pill lg-guest">GUEST</span></div>' + UI.kv('Home Division', esc(g.homeDivision || '–')) + UI.kv('Matches', g.played + ' · ' + g.wins + 'W ' + g.losses + 'L ' + g.ties + 'T') + UI.kv('Scored / conceded', sc || '–') +
+        UI.kv('Days', g.days.map(function (x) { return 'Week ' + x.weekNo + ', ' + esc(E.shortDay(x.date)); }).join('<br>')) + '</div>';
+    }).join('') + '</div>';
+  }
   /** The Div Organizer of a division and week enters the scores of that day (matches of his own division day, nothing else). */
   function divOrgSection(s, id, leagueId) {
     var ws = s.leagueWeeks.filter(function (w) { return w.leagueId === leagueId && w.divOrganizerId === id && (w.status === 'OPEN' || w.status === 'GENERATED'); });
     return ws.map(function (w) {
       var d = E.divisionById(s, w.divisionId), l = E.leagueById(s, w.leagueId), ms = E.leagueMatchesOfWeek(s, w.id), TG = E.weekTotalGames(s, w);
       return UI.sectionHead('Div Organizer · ' + (d ? d.name : '') + ' · Week ' + w.weekNo, UI.pill(E.longDay(w.date))) +
-        (ms.length ? '<p class="muted small">You enter the scores of this division today. Enter one score and the other fills in (race to ' + TG + '), enter every match of the round, then press Save Round. The ranking updates by itself.</p>' +
+        (ms.length ? '<p class="muted small">You enter the scores of this division today. Enter one score and the other fills in (' + TG + ' ' + E.weekFormat(s, w).unit + ' in total), enter every match of the round, then press Save Round. The ranking updates by itself.</p>' +
           roundsHtml(w.id + '-dv', ms, function (m) { return E.isPlayed(m); }, function (m, n, saved) { return orgMatch(s, l, d, w, m, TG, [], n, true, saved); }, orgRoundWrap(s, w, TG, false))
           : UI.banner('You are the Div Organizer of ' + (d ? d.name : 'this division') + ' on ' + E.longDay(w.date) + '. The matches appear here once the organizer has generated them.', 'ok'));
     }).join('');
@@ -815,6 +987,8 @@
       tiles.push(tile('Past division', i.hasPast ? i.pastDivision : '–'));
       tiles.push(tile('Overall ranking', i.overall && i.overall.total ? '#' + i.overall.rank : '–'));
       tiles.push(tile('Ranking points', i.overall ? i.overall.total : 0));
+    } else if (i.role === 'GUEST') {
+      tiles.push(tile('Role', 'Guest player'));
     } else if (i.role === 'SUB') {
       tiles.push(tile('Role', 'Sub player'));
       tiles.push(tile('Sub points', st.subPoints || 0));
@@ -826,21 +1000,23 @@
     var out = UI.sectionHead('My league information') + '<div class="stats">' + tiles.join('') + '</div>';
     if (i.role === 'MEMBER') out += '<div class="card">' + UI.kv('Current division', esc(i.currentDivision || '–') + (i.hasPast && i.sameAsLast ? ' <span class="pill gold">Same as last week</span>' : '')) + UI.kv('Past division', i.hasPast ? esc(i.pastDivision) : '<span class="muted">No previous week yet</span>') +
       UI.kv('Overall ranking', i.overall && i.overall.total ? '#' + i.overall.rank + ' of ' + i.overall.of + ' · ' + i.overall.total + ' points' : 'Not ranked yet') + '</div>';
-    out += UI.sectionHead('League statistics');
+    out += movesHtml(i) + guestHistoryHtml(i);
+    if (i.role === 'GUEST') return out;
+    out += UI.sectionHead(i.role === 'MEMBER' ? 'Official league statistics' : 'League statistics');
     if (!st.played) return out + UI.banner(i.role === 'MEMBER' ? 'Your statistics appear after your first league day.' : 'Your statistics appear here if you play as a replacement.');
-    return out + '<div class="stats">' + [tile('Matches', st.played), tile('Wins', st.wins), tile('Losses', st.losses), tile('Ties', st.ties), tile('Win rate', st.winRate + '%'), tile('Games played', st.gamesPlayed), tile('Games won', st.gamesFor), tile('Games lost', st.gamesAgainst)].join('') + '</div>' +
+    return out + '<div class="stats">' + [tile('Matches', st.played), tile('Wins', st.wins), tile('Losses', st.losses), tile('Ties', st.ties), tile('Win rate', st.winRate + '%')].concat(scoreTiles(st)).join('') + '</div>' +
       '<div class="card">' + UI.kv('Best partner', st.bestPartner ? esc(st.bestPartner.name) + ' <span class="muted small">(' + st.bestPartner.wins + ' win' + (st.bestPartner.wins === 1 ? '' : 's') + ' in ' + st.bestPartner.played + ')</span>' : '–') + '</div>';
   }
   /** Past weeks: read only, the player's own matches, results and points. */
   function pastWeeksHtml(i) {
     var head = UI.sectionHead('Past weeks', UI.pill('Read only'));
     if (!i.weeks.length) return head + UI.banner('The weeks you played appear here with your matches and points.');
-    var cur = Number(q().pw), sel = i.weeks.filter(function (x) { return x.weekNo === cur; })[0] || i.weeks[0];
-    var pick = navSelect('Week', 'pw', sel.weekNo, i.weeks.map(function (x) { return [x.weekNo, 'Week ' + x.weekNo + ' · ' + E.shortDay(x.date) + (x.asSub ? ' · Sub' : '')]; }));
+    var sel = i.weeks.filter(function (x) { return x.weekId === q().pw; })[0] || i.weeks[0];
+    var pick = navSelect('Week', 'pw', sel.weekId, i.weeks.map(function (x) { return [x.weekId, 'Week ' + x.weekNo + ' · ' + E.shortDay(x.date) + (x.asSub ? ' · Sub' : x.asGuest ? ' · Guest in ' + x.divisionName : '')]; }));
     var list = sel.matches.length ? sel.matches.map(function (m, n) { return matchLine(m, n + 1); }).join('') : '<p class="muted small">No match of yours on this day.</p>';
     return head + pick + '<div class="card stack-s"><div class="row between wrap"><h3>Week ' + sel.weekNo + ' · ' + esc(E.longDay(sel.date)) + '</h3>' + UI.pill(sel.statusLabel, sel.status === 'FINISHED' ? 'ok' : 'gold') + '</div>' +
       (sel.asSub ? UI.kv('Played as', 'Sub player') : UI.kv('Division', esc(sel.divisionName || '–'))) +
-      (sel.weekPosition ? UI.kv('Position that day', '#' + sel.weekPosition) : '') + UI.kv(sel.asSub ? 'Sub points earned' : 'Points earned', sel.points) + '</div>' +
+      (sel.asGuest ? UI.kv('Played as', 'Guest player, no ranking points') : '') + (sel.weekPosition && !sel.asGuest ? UI.kv('Position that day', '#' + sel.weekPosition) : '') + UI.kv(sel.asSub ? 'Sub points earned' : 'Points earned', sel.points) + '</div>' +
       '<div class="stack-s">' + list + '</div>';
   }
 

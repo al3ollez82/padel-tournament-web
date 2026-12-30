@@ -113,6 +113,7 @@ export function makePrivacy({ db, E, whoIs, auth = null, storage = null, readSta
         attendance: (s.leagueEntries || []).filter((x) => x.playerId === playerId || x.replacementId === playerId),
         matches: (s.leagueMatches || []).filter((m) => (m.homePlayerIds || []).includes(playerId) || (m.awayPlayerIds || []).includes(playerId)).map((m) => Object.assign({}, m, { home: nm(m.homePlayerIds), away: nm(m.awayPlayerIds) })),
         rankings: (s.leagueRankings || []).filter((x) => x.playerId === playerId),
+        guestDays: (s.leagueGuests || []).filter((x) => x.playerId === playerId).map(({ createdBy, ...x }) => x),
       },
       playerMatches: (s.playerMatches || []).filter((m) => (m.teamA || []).includes(playerId) || (m.teamB || []).includes(playerId) || m.createdBy === playerId).map((m) => Object.assign({}, m, { teamA: nm(m.teamA), teamB: nm(m.teamB) })),
       alerts: (s.alerts || []).filter((a) => a.audience === 'PLAYER' && a.userId === playerId),

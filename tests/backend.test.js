@@ -586,7 +586,7 @@ async function test(name, fn) {
   await test('v19: Apps Script - waiting list and promotion / demotion settings are stored and visible to the waiting player', () => {
     const act = (token, name, args) => call({ action: 'act', token, name, args });
     const st = call({ action: 'snapshot', token: orgToken }).state, A = st.leagues.find(l => l.name === 'League A');
-    assert.deepStrictEqual(sb.sheets.LeagueDivisions.data[0].slice(-2), ['promote', 'demote']); assert(sb.sheets.LeagueMembers.data[0].includes('seed') && sb.sheets.Leagues.data[0].includes('movedWeek'));
+    assert.deepStrictEqual(sb.sheets.LeagueDivisions.data[0].slice(-4), ['promote', 'demote', 'scoringSystem', 'scoringTarget']); assert(sb.sheets.LeagueMembers.data[0].includes('seed') && sb.sheets.Leagues.data[0].includes('movedWeek'));
     assert.deepStrictEqual(st.leagueDivisions.filter(d => d.leagueId === A.id).sort((a, b) => a.number - b.number).map(d => [d.promote, d.demote]), [[0, 2], [2, 3], [3, 4]]);
     const maya = st.players.find(p => p.username === 'maya'), mem = st.leagueMembers.find(m => m.leagueId === A.id && m.playerId === maya.id && m.kind === 'MEMBER');
     assert.strictEqual(act(mayaToken, 'removeLeagueMember', { memberId: mem.id }).ok, false, 'players cannot move players');

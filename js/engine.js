@@ -19,7 +19,7 @@
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26df-1';
+  var APP_VERSION = '26di-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -232,7 +232,7 @@
   function toInt(v) { if (v === '' || v === null || v === undefined) return NaN; return Number(v); }
 
   function emptyState() {
-    return { players: [], tournaments: [], teams: [], pairs: [], groups: [], matches: [], media: [], alerts: [], approvalLog: [], courts: [], draws: [], drawTeams: [], leagues: [], leagueDivisions: [], leagueMembers: [], leagueWeeks: [], leagueEntries: [], leagueMatches: [], leagueRankings: [], waitingList: [], playerMatches: [], settings: [] };
+    return { players: [], tournaments: [], teams: [], pairs: [], groups: [], matches: [], media: [], alerts: [], approvalLog: [], courts: [], draws: [], drawTeams: [], leagues: [], leagueDivisions: [], leagueMembers: [], leagueWeeks: [], leagueEntries: [], leagueMatches: [], leagueRankings: [], leagueGuests: [], leagueAudit: [], waitingList: [], playerMatches: [], settings: [] };
   }
 
   /** Fills defaults so older data (before roles, types and live status) keeps working. */
@@ -343,7 +343,12 @@
       if (l.startDate == null) l.startDate = '';
       if (l.startTime == null) l.startTime = ''; if (l.endTime == null) l.endTime = '';
       if (!l.courtIds) l.courtIds = [];
+      l.maxGuestsPerDivision = Math.max(0, Number(l.maxGuestsPerDivision) || 0); l.maxGuestAppearances = Math.max(0, Number(l.maxGuestAppearances) || 0);      // 26dh: optional guest limits, 0 = no limit
     });
+    s.leagueDivisions.forEach(function (d) { d.scoringSystem = d.scoringSystem === 'POINTS' ? 'POINTS' : 'GAMES'; d.scoringTarget = Math.max(0, Number(d.scoringTarget) || 0); });      // 26dh: target 0 = the league's Total games
+    s.leagueGuests = s.leagueGuests.filter(function (g, i, all) { return all.findIndex(function (x) { return x.weekId === g.weekId && x.playerId === g.playerId; }) === i; });
+    s.leagueGuests.forEach(function (g) { g.weekNo = Number(g.weekNo) || 0; ['homeDivisionId', 'homeLeagueId', 'createdBy', 'createdAt'].forEach(function (k) { if (g[k] == null) g[k] = ''; }); });
+    s.leagueAudit.forEach(function (a) { ['leagueName', 'byId', 'divisionId', 'playerId', 'detail'].forEach(function (k) { if (a[k] == null) a[k] = ''; }); });
     s.leagueDivisions.forEach(function (d) { d.number = Number(d.number) || 0; d.size = Number(d.size) || 8; if (!d.courtIds) d.courtIds = []; if (d.startTime == null) d.startTime = ''; if (d.endTime == null) d.endTime = ''; });
     // v19: promotion / demotion settings per division (defaults by place in the league: top 0/2, middle 2/3, bottom 3/4) and the last week whose movement was applied
     s.leagues.forEach(function (l) {
@@ -373,7 +378,7 @@
       if (m.kind === 'REPLACEMENT') return !mine('MEMBER');
       return !mine('MEMBER') && !mine('REPLACEMENT');            // WAITING: never also in a division or the sub list
     });
-    s.leagueWeeks.forEach(function (w) { w.weekNo = Number(w.weekNo) || 0; if (['SCHEDULED', 'OPEN', 'GENERATED', 'FINISHED'].indexOf(w.status) < 0) w.status = 'SCHEDULED'; if (!w.courtIds) w.courtIds = []; w.totalGames = Number(w.totalGames) || 0; if (w.divOrganizerId == null) w.divOrganizerId = ''; if (w.regeneratedAt == null) w.regeneratedAt = ''; if (w.regeneratedBy == null) w.regeneratedBy = ''; });
+    s.leagueWeeks.forEach(function (w) { w.weekNo = Number(w.weekNo) || 0; if (['SCHEDULED', 'OPEN', 'GENERATED', 'FINISHED'].indexOf(w.status) < 0) w.status = 'SCHEDULED'; if (!w.courtIds) w.courtIds = []; w.totalGames = Number(w.totalGames) || 0; w.scoringSystem = w.scoringSystem === 'POINTS' ? 'POINTS' : w.scoringSystem === 'GAMES' ? 'GAMES' : ''; w.pointsTop = Number(w.pointsTop) || 0; if (w.divOrganizerId == null) w.divOrganizerId = ''; if (w.regeneratedAt == null) w.regeneratedAt = ''; if (w.regeneratedBy == null) w.regeneratedBy = ''; });
     s.leagueEntries.forEach(function (e) { if (['YES', 'NO'].indexOf(e.confirmed) < 0) e.confirmed = ''; if (e.replacementId == null) e.replacementId = ''; e.lastPosition = Number(e.lastPosition) || 0; if (e.outAt == null) e.outAt = ''; if (e.changedBy == null) e.changedBy = ''; if (e.changedAt == null) e.changedAt = ''; });
     (s.leagues || []).forEach(function (l) { l.rankingType = rankingKey(l.rankingType); if (RANKING_TYPES.indexOf(l.rankingType) < 0) l.rankingType = 'STANDARD'; });
     (s.leagueRankings || []).forEach(function (r) { if (!r.kind) r.kind = 'MEMBER'; ['dayPosition', 'awardPosition', 'awardPoints', 'totalAward'].forEach(function (k) { r[k] = Number(r[k]) || 0; }); r.out = r.out === true || r.out === 'TRUE'; if (r.forId == null) r.forId = ''; });
@@ -1627,7 +1632,7 @@
         if (!info) return;
       }
       var ended = leagueEnded(s, l);
-      items.push({ kind: 'league', id: l.id, name: l.name, date: l.startDate, ongoing: !ended, subtitle: (l.gender === 'FEMALE' ? 'Ladies' : 'Mixed') + ' league' + (info ? ' · ' + (info.role === 'MEMBER' ? 'Player' : info.role === 'SUB' ? 'Sub player' : 'Waiting list') : '') });
+      items.push({ kind: 'league', id: l.id, name: l.name, date: l.startDate, ongoing: !ended, subtitle: (l.gender === 'FEMALE' ? 'Ladies' : 'Mixed') + ' league' + (info ? ' · ' + (info.role === 'MEMBER' ? 'Player' : info.role === 'SUB' ? 'Sub player' : info.role === 'GUEST' ? 'Guest player' : 'Waiting list') : '') });
     });
     var sortFn = function (a, b) { return cmpStr(b.date || '', a.date || '') || cmpStr(a.name, b.name); };
     return { ongoing: items.filter(function (x) { return x.ongoing; }).sort(sortFn), past: items.filter(function (x) { return !x.ongoing; }).sort(sortFn), organizer: org };
@@ -4660,7 +4665,7 @@
     updateLeague: { roles: O, run: function (s, c, a) { return updateLeague(s, a.id || a.leagueId, a); } },
     setLeagueImage: { roles: O, run: function (s, c, a) { return setLeagueImage(s, a.leagueId || a.id, a.imageUrl); } },
     updateLeagueDivision: { roles: O, run: function (s, c, a) { return updateLeagueDivision(s, a.id || a.divisionId, a); } },
-    deleteLeague: { roles: O, run: function (s, c, a) { return deleteLeague(s, a.id || a.leagueId); } },
+    deleteLeague: { roles: O, run: function (s, c, a) { return deleteLeagueGuard(s, c, a) || deleteLeague(s, a.id || a.leagueId); } },
     miniPlaceTeam: { roles: O, run: function (s, c, a) { return miniPlaceTeam(s, a.tid, a.matchId, a.side, a.teamId); } },     // v26ah
     miniAutoPlace: { roles: O, run: function (s, c, a) { return miniAutoPlace(s, a.tid, a.order, !!a.random); } },
     miniClear: { roles: O, run: function (s, c, a) { return miniClear(s, a.tid); } },
@@ -4679,14 +4684,18 @@
     addLeagueWaiting: { roles: O, run: function (s, c, a) { return addLeagueWaiting(s, a); } },
     removeLeagueWaiting: { roles: O, run: function (s, c, a) { return removeLeagueWaiting(s, a); } },
     fillDivisionFromWaiting: { roles: O, run: function (s, c, a) { return fillDivisionFromWaiting(s, a); } },
-    rebuildLeagueDay: { roles: O, run: function (s, c, a) { return rebuildLeagueDay(s, a); } },
+    rebuildLeagueDay: { roles: O, run: function (s, c, a) { return unreviewedMovement(s, a) || rebuildLeagueDay(s, a); } },
     setLeagueMovement: { roles: O, run: function (s, c, a) { return setLeagueMovement(s, a); } },
-    openLeagueWeek: { roles: O, run: function (s, c, a) { return openLeagueWeek(s, a); } },
+    openLeagueWeek: { roles: O, run: function (s, c, a) { return unreviewedMovement(s, a) || openLeagueWeek(s, a); } },
+    addLeagueDivision: { roles: O, run: function (s, c, a) { return addLeagueDivision(s, a); } },                       // 26dh
+    removeLeagueDivision: { roles: O, run: function (s, c, a) { return removeLeagueDivision(s, a.divisionId || a.id); } },
+    addLeagueGuest: { roles: O, run: function (s, c, a) { return addLeagueGuest(s, a); } },
+    removeLeagueGuest: { roles: O, run: function (s, c, a) { return removeLeagueGuest(s, a); } },
     setLeagueAttendance: { roles: P, run: function (s, c, a) { return setLeagueAttendance(s, c, a); } },
     generateLeagueMatches: { roles: O, run: function (s, c, a) { return generateLeagueMatches(s, a); } },
     regenerateLeagueMatches: { roles: O, run: function (s, c, a) { return regenerateLeagueMatches(s, c, a); } },
     correctLeagueAttendance: { roles: O, run: function (s, c, a) { return setLeagueAttendance(s, c, Object.assign({}, a, { correction: true })); } },
-    rebuildLeagueRankings: { roles: O, run: function (s, c, a) { return rebuildLeagueRankings(s, a); } },
+    rebuildLeagueRankings: { roles: O, run: function (s, c, a) { var r = rebuildLeagueRankings(s, a); if (r.ok) leagueLog(s, a.leagueId || a.id, 'RANKING_REBUILT', { detail: 'Recalculated ' + r.days + ' league days' }); return r; } },
     setLeagueWeekCourts: { roles: O, run: function (s, c, a) { return setLeagueWeekCourts(s, a); } },
     assignLeagueCourt: { roles: O, run: function (s, c, a) { return assignLeagueCourt(s, a.matchId, a.courtId); } },
     setDivOrganizer: { roles: O, run: function (s, c, a) { return setDivOrganizer(s, a); } },
@@ -4731,7 +4740,9 @@
     var tid = EDIT_TARGET[name] ? EDIT_TARGET[name](s, args || {}) : '';
     var tt = tid ? tournamentById(s, tid) : null;
     if (tt && isClosed(tt)) return fail(CLOSED_MSG);
-    var res = def.run(s, ctx, args || {});
+    auditBy = (ctx && ctx.userId) || '';      // 26dh: who to write in the league audit history
+    var res;
+    try { res = def.run(s, ctx, args || {}); } finally { auditBy = ''; }
     if (res && res.ok) { syncPairs(s); expireGroupOrganizers(s); }
     return res;
   }
@@ -4771,6 +4782,9 @@
     var div = mem ? divisionById(s, mem.divisionId) : null;
     s.leagueMembers = s.leagueMembers.filter(function (m) { return !(m.leagueId === l.id && m.playerId === pid); });
     s.leagueEntries = s.leagueEntries.filter(function (e) { return !(e.leagueId === l.id && e.playerId === pid); });
+    s.leagueGuests = s.leagueGuests.filter(function (g) { return !(g.leagueId === l.id && g.playerId === pid); });
+    if (mem) dropHomeGuests(s, l.id, pid);
+    leagueLog(s, l.id, 'PLAYER_DELETED', { divisionId: div ? div.id : '', playerId: pid, detail: 'All league data of the player removed' });
     s.leagueEntries.forEach(function (e) { if (e.leagueId === l.id && e.replacementId === pid) { e.replacementId = ''; e.confirmed = ''; } });
     s.leagueRankings = s.leagueRankings.filter(function (r) { return !(r.leagueId === l.id && r.playerId === pid); });
     s.leagueRankings.forEach(function (r) { if (r.leagueId === l.id) { if (r.playedBy === pid) r.playedBy = ''; if (r.forId === pid) r.forId = ''; } });
@@ -5667,6 +5681,7 @@
     var rows = leagueResult(s, l).rows;
     if (!rows.length) return fail('There are no results yet, so there is no ranking to close the league on.');
     sealLeague(s, l);
+    leagueLog(s, l.id, 'LEAGUE_CLOSED', {});
     var pod = JSON.parse(l.podium), names = ['League Champion (gold medal and crown)', 'Second place (silver medal)', 'Third place (bronze medal)'];
     [pod.gold, pod.silver, pod.bronze].forEach(function (pid, i) { if (pid) notifyPlayer(s, pid, 'RESULT', l.name + ' closed', 'You finished ' + (i + 1) + (i === 0 ? 'st' : i === 1 ? 'nd' : 'rd') + ': ' + names[i] + '.', ''); });
     return ok({ closed: true, champion: rows[0].name, runnerUp: rows[1] ? rows[1].name : '', third: rows[2] ? rows[2].name : '', podium: pod });
@@ -6155,9 +6170,15 @@
    *   leagueEntries   { id, leagueId, divisionId, weekId, playerId (the division place), confirmed ''|YES|NO, replacementId, lastPosition }
    *   leagueMatches   { id, leagueId, divisionId, weekId, weekNo, round, slot, date, time, courtId, homePlayerIds[], awayPlayerIds[], homeScore, awayScore, status }
    *   leagueRankings  { id, leagueId, divisionId, weekId, weekNo, playerId (the place), playedBy, position, weekPosition, played, wins, losses, ties, gamesFor, gamesAgainst, points, totalPoints, totalDiff, totalGamesFor }
-   * The Americano pairing is the tournament module's americanoSchedule(); scores add up to the league's total games.
+   * 26dh  leagueDivisions ... + scoringSystem GAMES|POINTS, scoringTarget (0 = the league's Total games);  leagueWeeks ... + scoringSystem and pointsTop
+   *                     (the format and the points ladder the day is played with, so later settings never change a played day)
+   *       leagueGuests    { id, leagueId, divisionId, weekId, weekNo, playerId, homeLeagueId, homeDivisionId, createdBy, createdAt }   one league day only.
+   *                     A guest stays a MEMBER of the home division; this row is the temporary participation. It expires with the day.
+   *       leagueAudit     { id, leagueId, leagueName, at, byId, action, divisionId, playerId, detail }   append-only, organizers only
+   * The Americano pairing is the tournament module's americanoSchedule(); the two scores of a match add up to the division's target.
    */
-  var LEAGUE_KEYS = ['leagues', 'leagueDivisions', 'leagueMembers', 'leagueWeeks', 'leagueEntries', 'leagueMatches', 'leagueRankings'];
+  var LEAGUE_KEYS = ['leagues', 'leagueDivisions', 'leagueMembers', 'leagueWeeks', 'leagueEntries', 'leagueMatches', 'leagueRankings', 'leagueGuests'];
+  var LEAGUE_MIN_DIVISIONS = 1, LEAGUE_MAX_DIVISIONS = 12;      // 26dh
   var LEAGUE_DIV_SIZE = 8;
   // Ranking points per finishing position. Every division has its own range of eight values, one point less per place:
   //   League A: Div 1 48 to 41, Div 2 40 to 33, Div 3 32 to 25.   League B: Div 4 24 to 17, Div 5 16 to 9, Div 6 8 to 1.
@@ -6186,6 +6207,7 @@
   function waitingPosition(s, lid, pid) { var l = waitingOf(s, lid); for (var i = 0; i < l.length; i++) if (l[i].playerId === pid) return i + 1; return 0; }
   /** Default weekly movement by place in the league: top division promotes 0 / demotes 2, middle 2 / 3, bottom 3 / 4 (League A: Div 1-3, League B: Div 4-6). */
   function defaultMovement(idx, count) {
+    if (count === 1) return { promote: 0, demote: 0 };                          // 26dh: one division: nowhere to move to
     var dem = function (i) { return i === 0 ? 2 : i === count - 1 ? 4 : 3; };
     return { promote: idx === 0 ? 0 : dem(idx - 1), demote: dem(idx) };
   }
@@ -6214,7 +6236,26 @@
   function weeksOf(s, did) { return s.leagueWeeks.filter(function (w) { return w.divisionId === did; }).sort(function (a, b) { return a.weekNo - b.weekNo; }); }
   function entriesOfWeek(s, wid) { return s.leagueEntries.filter(function (e) { return e.weekId === wid; }); }
   function leagueMatchesOfWeek(s, wid) { return s.leagueMatches.filter(function (m) { return m.weekId === wid; }).sort(function (a, b) { return a.slot - b.slot; }); }
-  function weekTotalGames(s, w) { var l = leagueById(s, w.leagueId); return Number(w.totalGames) || (l ? l.totalGames : 0); }
+  /** 26dh: the scoring format of a division: { system GAMES|POINTS, target, own (false = follows the league's Total games) }. */
+  function divisionFormat(s, d) {
+    var l = d ? leagueById(s, d.leagueId) : null, own = !!d && Number(d.scoringTarget) > 0;
+    return formatOf(own && d.scoringSystem === 'POINTS' ? 'POINTS' : 'GAMES', own ? Number(d.scoringTarget) : l ? Number(l.totalGames) : 0, own);
+  }
+  function formatOf(system, target, own) {
+    var unit = system === 'POINTS' ? 'points' : 'games';
+    return { system: system, target: target, own: !!own, unit: unit, label: system === 'POINTS' ? target + ' points' : 'Race to ' + target + ' games' };
+  }
+  /** The format one league day is played with: fixed on the day when it opens (a day without one follows the division). */
+  function weekFormat(s, w) {
+    if (Number(w.totalGames) > 0) return formatOf(w.scoringSystem === 'POINTS' ? 'POINTS' : 'GAMES', Number(w.totalGames), true);
+    var d = divisionById(s, w.divisionId);
+    if (d) return divisionFormat(s, d);
+    var l = leagueById(s, w.leagueId); return formatOf('GAMES', l ? Number(l.totalGames) : 0, false);
+  }
+  function weekTotalGames(s, w) { return weekFormat(s, w).target; }
+  function stampWeekFormat(s, w) { var f = divisionFormat(s, divisionById(s, w.divisionId)); w.totalGames = f.target; w.scoringSystem = f.system; }
+  /** A match counted in points (not games)? Its scores never go into the "games won" numbers. */
+  function isPointsMatch(s, m) { var w = weekById(s, m.weekId); return !!w && weekFormat(s, w).system === 'POINTS'; }
   function leagueCourts(s, l, d, w) {
     var ids = (w && w.courtIds && w.courtIds.length) ? w.courtIds : (d && d.courtIds && d.courtIds.length) ? d.courtIds : (l ? l.courtIds : []);
     return ids.filter(function (id) { return !!courtById(s, id); });
@@ -6273,17 +6314,33 @@
     if (!courtIds.length) return fail('Assign at least one court.');
     for (var i = 0; i < courtIds.length; i++) if (!courtById(s, courtIds[i])) return fail('Court not found: ' + courtIds[i] + '.');
     if (s.leagues.some(function (x) { return String(x.name).toLowerCase() === String(src.name).trim().toLowerCase(); })) return fail('A league with this name already exists.');
-    var numbers = pre ? pre.divisions : [1, 2, 3];
+    // 26dh: 1 to 12 divisions (default 1); f.divisionConfigs = [{ name, size, scoringSystem, scoringTarget, startTime, endTime }] in division order
+    var count = f.divisions === undefined || f.divisions === '' || f.divisions === null ? (pre ? pre.divisions.length : LEAGUE_MIN_DIVISIONS) : toInt(f.divisions);
+    var cErr = divisionCountError(count); if (cErr) return fail(cErr);
+    var numbers = []; for (var ni = 0; ni < count; ni++) numbers.push((pre ? pre.divisions[0] : 1) + ni);
+    if (hhmmToMin(src.endTime) - hhmmToMin(src.startTime) < count * 15) return fail('The league day is too short for ' + count + ' divisions. Give every division at least 15 minutes.');
+    var cfgs = Array.isArray(f.divisionConfigs) ? f.divisionConfigs : [], prefix = pre && pre.divPrefix ? pre.divPrefix : pre ? 'Div ' : 'Division ', cleaned = [], names = {};
+    if (cfgs.length > count) return fail('There are settings for more divisions than the league has.');
+    for (var ci = 0; ci < count; ci++) {
+      var cc = cleanDivisionConfig(cfgs[ci] || {}, { name: prefix + numbers[ci], size: LEAGUE_DIV_SIZE, scoringSystem: 'GAMES', scoringTarget: 0 });
+      if (!cc.ok) return cc;
+      if (names[cc.name.toLowerCase()]) return fail('Two divisions cannot have the same name (' + cc.name + ').');
+      names[cc.name.toLowerCase()] = true; cleaned.push(cc);
+    }
+    var lim = cleanGuestLimits(f, {}); if (!lim.ok) return lim;
     var l = { id: newId('lg'), code: pre ? pre.code : '', name: String(src.name).trim(), gender: src.gender, startDate: src.startDate, weeks: Number(src.weeks), totalGames: Number(src.totalGames),
-      weekday: Number(src.weekday), startTime: src.startTime, endTime: src.endTime, courtIds: courtIds, status: 'active', season: String(f.season || ''), createdAt: nowIso(), movedWeek: 0, imageUrl: String(f.imageUrl || '').trim(), rankingType: RANKING_TYPES.indexOf(f.rankingType) >= 0 ? f.rankingType : 'STANDARD' };
+      weekday: Number(src.weekday), startTime: src.startTime, endTime: src.endTime, courtIds: courtIds, status: 'active', season: String(f.season || ''), createdAt: nowIso(), movedWeek: 0, imageUrl: String(f.imageUrl || '').trim(), rankingType: RANKING_TYPES.indexOf(f.rankingType) >= 0 ? f.rankingType : 'STANDARD', maxGuestsPerDivision: lim.maxGuestsPerDivision, maxGuestAppearances: lim.maxGuestAppearances };
     s.leagues.push(l);
     var win = divisionWindows(l, numbers);
-    numbers.forEach(function (n) {
+    numbers.forEach(function (n, i) {
       var mv = defaultMovement(numbers.slice().sort(function (a, b) { return a - b; }).indexOf(n), numbers.length);
-      var d = { id: newId('ld'), leagueId: l.id, name: (pre && pre.divPrefix ? pre.divPrefix : 'Div ') + n, number: n, startTime: win[n].startTime, endTime: win[n].endTime, size: LEAGUE_DIV_SIZE, courtIds: [], promote: mv.promote, demote: mv.demote };
+      var c = cleaned[i];
+      var d = { id: newId('ld'), leagueId: l.id, name: c.name, number: n, startTime: win[n].startTime, endTime: win[n].endTime, size: c.size, courtIds: [], promote: Math.min(mv.promote, c.size), demote: mv.demote, scoringSystem: c.scoringSystem, scoringTarget: c.scoringTarget };
       s.leagueDivisions.push(d);
       buildWeeks(s, l, d, 1, l.weeks);
     });
+    fitMovement(s, l);
+    leagueLog(s, l.id, 'LEAGUE_CREATED', { detail: count + (count === 1 ? ' division' : ' divisions') + ', ' + l.weeks + ' weeks' });
     notifyAdmin(s, 'STATUS', 'League created · ' + l.name, l.weeks + ' weeks from ' + longDay(nextWeekday(l.startDate, l.weekday)) + ', every ' + weekdayLabel(l.weekday) + '.', '');
     return ok({ league: l });
   }
@@ -6320,6 +6377,8 @@
       var busy = s.leagueWeeks.some(function (w) { return w.leagueId === id && w.weekNo > newWeeks && w.status !== 'SCHEDULED'; });
       if (busy) return fail('Weeks beyond ' + newWeeks + ' have already been opened.');
     }
+    var lim = cleanGuestLimits(f, l); if (!lim.ok) return lim;
+    var was = [l.name, l.weeks, l.totalGames, l.rankingType, l.startTime, l.endTime, l.maxGuestsPerDivision || 0, l.maxGuestAppearances || 0];
     var typeChanged = false;
     if (f.rankingType !== undefined && f.rankingType !== l.rankingType) {
       f.rankingType = rankingKey(f.rankingType); if (RANKING_TYPES.indexOf(f.rankingType) < 0) return fail('Choose a ranking type from the list.');
@@ -6328,10 +6387,10 @@
     l.name = String(src.name).trim(); l.season = f.season !== undefined ? String(f.season) : l.season;
     if (f.imageUrl !== undefined) l.imageUrl = String(f.imageUrl || '').trim();
     var tgChanged = Number(src.totalGames) !== Number(l.totalGames);
-    l.totalGames = Number(src.totalGames); l.courtIds = courtIds;
+    l.totalGames = Number(src.totalGames); l.courtIds = courtIds; l.maxGuestsPerDivision = lim.maxGuestsPerDivision; l.maxGuestAppearances = lim.maxGuestAppearances;
     // v26bd: a new Total Games takes effect at once on every league day that is not finished (open or already generated), so score
     // entry, Save Round and the score boxes use it straight away. Finished days keep the total their saved scores were played to.
-    if (tgChanged) s.leagueWeeks.forEach(function (w) { if (w.leagueId === id && w.status !== 'FINISHED' && w.status !== 'SCHEDULED') w.totalGames = l.totalGames; });
+    if (tgChanged) s.leagueWeeks.forEach(function (w) { if (w.leagueId === id && w.status !== 'FINISHED' && w.status !== 'SCHEDULED' && !divisionFormat(s, divisionById(s, w.divisionId)).own) w.totalGames = l.totalGames; });      // 26dh: a division with its own format keeps it
     l.startDate = src.startDate; l.weekday = Number(src.weekday);
     var timesChanged = src.startTime !== l.startTime || src.endTime !== l.endTime;
     l.startTime = src.startTime; l.endTime = src.endTime;
@@ -6345,7 +6404,363 @@
     if (newWeeks > l.weeks) divs.forEach(function (d) { buildWeeks(s, l, d, l.weeks + 1, newWeeks); });
     l.weeks = newWeeks;
     if (typeChanged) rebuildLeagueRankingsFrom(s, l.id, 1);          // v26w: the days are re-ordered by the new ranking type
+    var now = [l.name, l.weeks, l.totalGames, l.rankingType, l.startTime, l.endTime, l.maxGuestsPerDivision, l.maxGuestAppearances], lbl = ['name', 'weeks', 'total games', 'ranking type', 'start', 'end', 'max guests per division', 'max guest appearances'];
+    var diff = now.map(function (v, i) { return String(v) === String(was[i]) ? '' : lbl[i] + ' ' + was[i] + ' to ' + v; }).filter(Boolean);
+    if (diff.length) leagueLog(s, l.id, 'LEAGUE_CHANGED', { detail: diff.join(', ') });
     return ok();
+  }
+  // ---- 26dh: 1 to 12 divisions, each with its own settings
+  /** Who is acting, for the audit history: set by runAction while an action runs. */
+  var auditBy = '', auditSeq = 0;
+  /** One line of the league's audit history. Append-only (the database refuses changes); ids only, never a player's name. */
+  function leagueLog(s, lid, action, f) {
+    f = f || {};
+    var l = leagueById(s, lid), n = new Date(clock().getTime() + LEAGUE_UTC_OFFSET_MIN * 60000);
+    if (!s.leagueAudit) s.leagueAudit = [];
+    auditSeq = (auditSeq + 1) % 1e6;
+    s.leagueAudit.push({ id: 'la_' + Date.now().toString(36) + '_' + ('00000' + auditSeq).slice(-6) + '_' + Math.floor(Math.random() * 1e6).toString(36), leagueId: lid, leagueName: l ? l.name : (f.leagueName || ''),
+      at: leagueNowIso() + ':' + pad(n.getUTCSeconds()), byId: auditBy, action: action, divisionId: f.divisionId || '', playerId: f.playerId || '', detail: String(f.detail || '').slice(0, 500) });
+  }
+  var LEAGUE_AUDIT_LABEL = { LEAGUE_CREATED: 'League created', LEAGUE_CHANGED: 'League settings changed', LEAGUE_CLOSED: 'League closed', LEAGUE_DELETED: 'League deleted', DIVISION_ADDED: 'Division added', DIVISION_REMOVED: 'Division removed', DIVISION_CHANGED: 'Division changed',
+    MOVEMENT_CHANGED: 'Promotion / relegation numbers changed', MOVEMENT_SKIPPED: 'Day opened without promotion / relegation', GUEST_ADDED: 'Guest assigned', GUEST_REMOVED: 'Guest removed', GUEST_EXPIRED: 'Guest assignment ended',
+    PLAYER_ADDED: 'Permanent player added', PLAYER_REMOVED: 'Permanent player removed', PLAYER_MOVED: 'Permanent transfer', PLAYER_DELETED: 'Player data deleted', PROMOTED: 'Promoted', RELEGATED: 'Relegated', RELEGATED_WAITING: 'Relegated to the waiting list', RANKING_REBUILT: 'Rankings recalculated' };
+  /** The newest lines first. */
+  function leagueAuditOf(s, lid, max) {
+    return (s.leagueAudit || []).filter(function (a) { return a.leagueId === lid; }).sort(function (a, b) { return cmpStr(b.at, a.at) || cmpStr(b.id, a.id); }).slice(0, max || 200);
+  }
+  function divisionCountError(n) {
+    return isInt(n) && n >= LEAGUE_MIN_DIVISIONS && n <= LEAGUE_MAX_DIVISIONS ? '' : 'A league has ' + LEAGUE_MIN_DIVISIONS + ' to ' + LEAGUE_MAX_DIVISIONS + ' divisions. Enter a whole number in that range.';
+  }
+  /** Checks the settings of one division; whatever is missing stays as in `cur`. scoringSystem LEAGUE = follow the league's Total games. */
+  function cleanDivisionConfig(f, cur) {
+    var has = function (v) { return v !== undefined && v !== null && v !== ''; };
+    var name = has(f.name) ? String(f.name).trim().replace(/\s+/g, ' ') : cur.name;
+    if (!name || name.length > 40) return fail('Give the division a name of at most 40 characters.');
+    var size = has(f.size) ? toInt(f.size) : Number(cur.size) || LEAGUE_DIV_SIZE;
+    if (!isInt(size) || size < MIN_AMERICANO_GROUP || size > LEAGUE_DIV_SIZE) return fail(name + ': a division has ' + MIN_AMERICANO_GROUP + ' to ' + LEAGUE_DIV_SIZE + ' places.');
+    var system = cur.scoringSystem === 'POINTS' ? 'POINTS' : 'GAMES', target = Number(cur.scoringTarget) || 0;
+    if (has(f.scoringSystem) || has(f.scoringTarget)) {
+      var want = has(f.scoringSystem) ? String(f.scoringSystem).toUpperCase() : system;
+      if (want === 'LEAGUE') { system = 'GAMES'; target = 0; }
+      else {
+        if (SCORING_MODES.indexOf(want) < 0) return fail(name + ': choose a scoring system, Games or Points.');
+        if (!has(f.scoringTarget) && want !== system) return fail(name + ': enter the target number of ' + want.toLowerCase() + '.');
+        target = has(f.scoringTarget) ? toInt(f.scoringTarget) : target; system = want;
+        if (!(has(f.scoringTarget) === false && target === 0) && (!isInt(target) || target < 1 || target > 99)) return fail(name + ': enter the target number of ' + want.toLowerCase() + ' as a whole number (1 to 99).');
+      }
+    }
+    return ok({ name: name, size: size, scoringSystem: system, scoringTarget: target });
+  }
+  function cleanGuestLimits(f, cur) {
+    var out = { maxGuestsPerDivision: Number(cur.maxGuestsPerDivision) || 0, maxGuestAppearances: Number(cur.maxGuestAppearances) || 0 };
+    for (var k in out) {
+      if (f[k] === undefined || f[k] === null) continue;
+      var v = f[k] === '' ? 0 : toInt(f[k]);
+      if (!isInt(v) || v < 0 || v > LEAGUE_MAX_DIVISIONS) return fail('Guest limits are whole numbers from 0 (no limit) to ' + LEAGUE_MAX_DIVISIONS + '.');
+      out[k] = v;
+    }
+    return ok(out);
+  }
+  /** Keeps the weekly movement numbers valid after the divisions of a league change: top promotes 0, each pair swaps the same number, never more than the places. */
+  function fitMovement(s, l) {
+    var ds = divisionsOfLeague(s, l.id);
+    ds.forEach(function (d, i) {
+      var size = d.size || LEAGUE_DIV_SIZE, next = ds[i + 1];
+      d.promote = i === 0 ? 0 : ds[i - 1].demote;
+      d.demote = Math.max(0, Math.min(Number(d.demote) || 0, size - d.promote, next ? (next.size || LEAGUE_DIV_SIZE) : 99));
+    });
+  }
+  /**
+   * The points ladder depends on how many divisions there are. Before that number changes, every day that already has matches keeps the ladder
+   * it was played with (leagueWeeks.pointsTop), so no result earned so far is worth more or less afterwards.
+   */
+  function freezePointsLadder(s, lid) {
+    var l = leagueById(s, lid);
+    s.leagueWeeks.forEach(function (w) {
+      if (w.leagueId === lid && (w.status === 'GENERATED' || w.status === 'FINISHED') && !Number(w.pointsTop)) w.pointsTop = leaguePointsRange(s, l, divisionById(s, w.divisionId)).top;
+    });
+  }
+  /** The first league day a new division can play: after every day that was already opened. */
+  function firstOpenWeekNo(s, l) {
+    return s.leagueWeeks.reduce(function (a, w) { return w.leagueId === l.id && w.status !== 'SCHEDULED' && w.weekNo >= a ? w.weekNo + 1 : a; }, (Number(l.movedWeek) || 0) + 1);
+  }
+  /** Organizer: one more division below the lowest one (at most 12). f: { leagueId, name, size, scoringSystem, scoringTarget }. */
+  function addLeagueDivision(s, f) {
+    var l = leagueById(s, f.leagueId);
+    if (!l) return fail('League not found.');
+    if (l.status !== 'active') return fail('This league is closed, so its divisions cannot change.');
+    var ds = divisionsOfLeague(s, l.id), last = ds[ds.length - 1];
+    if (ds.length >= LEAGUE_MAX_DIVISIONS) return fail(divisionCountError(ds.length + 1));
+    var number = last ? last.number + 1 : 1, prefix = last ? (/^(.*?)\d+$/.exec(last.name) || ['', 'Division '])[1] : 'Division ';
+    var cfg = cleanDivisionConfig(f, { name: prefix + number, size: LEAGUE_DIV_SIZE, scoringSystem: 'GAMES', scoringTarget: 0 });
+    if (!cfg.ok) return cfg;
+    if (ds.some(function (x) { return String(x.name).toLowerCase() === cfg.name.toLowerCase(); })) return fail('A division called ' + cfg.name + ' already exists in this league.');
+    var from = firstOpenWeekNo(s, l);
+    if (from > l.weeks) return fail('Every league day is already opened, so a new division would have no day to play. Make the league longer first.');
+    freezePointsLadder(s, l.id);
+    // the time slots are shared again only while nobody changed them by hand and no day is running
+    var nums = ds.map(function (d) { return d.number; }), win = ds.length ? divisionWindows(l, nums) : {};
+    var auto = ds.every(function (d) { return d.startTime === win[d.number].startTime && d.endTime === win[d.number].endTime; }) &&
+      !s.leagueWeeks.some(function (w) { return w.leagueId === l.id && (w.status === 'OPEN' || w.status === 'GENERATED'); }) && hhmmToMin(l.endTime) - hhmmToMin(l.startTime) >= (ds.length + 1) * 15;
+    var d = { id: newId('ld'), leagueId: l.id, name: cfg.name, number: number, startTime: last ? last.startTime : l.startTime, endTime: last ? last.endTime : l.endTime, size: cfg.size, courtIds: [], promote: 0, demote: 4, scoringSystem: cfg.scoringSystem, scoringTarget: cfg.scoringTarget };
+    if (last && ds.length === 1 && !last.demote) last.demote = 2;
+    s.leagueDivisions.push(d);
+    fitMovement(s, l);
+    if (auto) { win = divisionWindows(l, nums.concat(number)); divisionsOfLeague(s, l.id).forEach(function (x) { x.startTime = win[x.number].startTime; x.endTime = win[x.number].endTime; }); }
+    buildWeeks(s, l, d, from, l.weeks);
+    leagueLog(s, l.id, 'DIVISION_ADDED', { divisionId: d.id, detail: d.name + ', plays from week ' + from + (auto ? ', division times shared again' : '') });
+    return ok({ division: d, fromWeek: from, timesShared: auto });
+  }
+  /** Why a division cannot be removed ('' = it can): a division with players, guests or any history stays. */
+  function divisionRemovalBlock(s, did) {
+    var d = divisionById(s, did); if (!d) return 'Division not found.';
+    if (divisionsOfLeague(s, d.leagueId).length <= LEAGUE_MIN_DIVISIONS) return 'A league needs at least one division.';
+    var n = membersOfDivision(s, did).length, of = function (x) { return x.divisionId === did; };
+    if (n) return d.name + ' has ' + n + ' player' + (n === 1 ? '' : 's') + '. Move or remove them first.';
+    if (s.leagueMatches.some(of) || s.leagueRankings.some(of)) return d.name + ' has matches and results. They are part of the league history, so the division stays.';
+    if (s.leagueGuests.some(of) || s.leagueEntries.some(of)) return d.name + ' has guests or player lists on a league day. Remove them first.';
+    return '';
+  }
+  function removeLeagueDivision(s, id) {
+    var d = divisionById(s, id);
+    if (!d) return fail('Division not found.');
+    var l = leagueById(s, d.leagueId);
+    if (l.status !== 'active') return fail('This league is closed, so its divisions cannot change.');
+    var why = divisionRemovalBlock(s, id); if (why) return fail(why);
+    freezePointsLadder(s, l.id);
+    s.leagueWeeks = s.leagueWeeks.filter(function (w) { return w.divisionId !== id; });
+    s.leagueDivisions = s.leagueDivisions.filter(function (x) { return x.id !== id; });
+    fitMovement(s, l);
+    leagueLog(s, l.id, 'DIVISION_REMOVED', { detail: d.name });
+    return ok({ removed: d.name });
+  }
+
+  // ---- 26dh: guest players (one league day in another division; the home division never changes)
+  function guestsOfWeek(s, wid) { return (s.leagueGuests || []).filter(function (g) { return g.weekId === wid; }); }
+  function guestOf(s, wid, pid) { return (s.leagueGuests || []).filter(function (g) { return g.weekId === wid && g.playerId === pid; })[0] || null; }
+  function isGuestEntry(s, e) { return !!guestOf(s, e.weekId, e.playerId); }
+  /** The one permanent place of a player: in this league, else in another league that is still running. */
+  function homeMembership(s, lid, pid) {
+    var rows = s.leagueMembers.filter(function (m) { return m.playerId === pid && m.kind === 'MEMBER' && (m.leagueId === lid || (leagueById(s, m.leagueId) || {}).status === 'active'); });
+    return rows.filter(function (m) { return m.leagueId === lid; })[0] || rows[0] || null;
+  }
+  /** "Division 1", or "League A · Div 1" when the home is in another league. */
+  function guestHomeName(s, g) {
+    var d = divisionById(s, g.homeDivisionId); if (!d) return g.homeName || '';      // homeName: sent to players who cannot see the other league
+    var l = leagueById(s, d.leagueId); return (d.leagueId !== g.leagueId && l ? l.name + ' · ' : '') + d.name;
+  }
+  /** The next league day of a division that still has no matches: the day a guest is assigned to by default. */
+  function guestWeek(s, did) { return weeksOf(s, did).filter(function (w) { return w.status === 'OPEN' || w.status === 'SCHEDULED'; })[0] || null; }
+  function overlaps(a1, a2, b1, b2) { return hhmmToMin(a1) < hhmmToMin(b2) && hhmmToMin(b1) < hhmmToMin(a2); }
+  /** What else the player has at that time ('' = free): league days (own division, guest, replacement), tournament matches and created matches. */
+  function guestClash(s, pid, date, st, en, exceptWeekId) {
+    var hit = '';
+    s.leagueWeeks.some(function (w) {
+      if (w.id === exceptWeekId || w.date !== date) return false;
+      var d = divisionById(s, w.divisionId); if (!d || !overlaps(d.startTime, d.endTime, st, en)) return false;
+      var plays;
+      if (w.status === 'SCHEDULED') plays = (leagueById(s, w.leagueId) || {}).status === 'active' && (!!guestOf(s, w.id, pid) || membersOfDivision(s, d.id).some(function (m) { return m.playerId === pid; }));
+      else plays = s.leagueEntries.some(function (e) { return e.weekId === w.id && ((e.playerId === pid && e.confirmed !== 'NO') || (e.replacementId === pid && e.confirmed === 'NO')); });
+      if (plays) hit = 'plays ' + d.name + ' at that time';
+      return plays;
+    });
+    if (hit) return hit;
+    var inside = function (t) { return validHHMM(t) && hhmmToMin(t) >= hhmmToMin(st) && hhmmToMin(t) < hhmmToMin(en); };
+    var tm = s.matches.filter(function (m) { return m.date === date && inside(m.time) && !isPlayed(m) && !!sideOfPlayer(s, m, pid); })[0];
+    if (tm) return 'has a tournament match at ' + timeLabel(tm.time);
+    var pm = s.playerMatches.filter(function (m) { return m.date === date && inside(m.time) && !m.isLocked && (m.teamA || []).concat(m.teamB || []).indexOf(pid) >= 0; })[0];
+    return pm ? 'has a match at ' + timeLabel(pm.time) : '';
+  }
+  /** Why this player cannot be a guest of the division on that day ('' = can). `row` = the guest row being checked again, so it does not count itself. */
+  function guestProblem(s, d, w, pid, row) {
+    var l = leagueById(s, d.leagueId), p = playerById(s, pid), nm = fullName(p);
+    if (!p) return 'Choose a registered player.';
+    if (isBlocked(p)) return nm + BLOCKED_PLAYER_SUFFIX;
+    if (!eligibleForLeague(l, p)) return LADIES_ONLY_MSG;
+    var mine = leagueOfPlayer(s, l.id, pid);
+    if (mine.some(function (m) { return m.kind === 'MEMBER' && m.divisionId === d.id; })) return nm + ' is a permanent player of ' + d.name + '.';
+    if (mine.some(function (m) { return m.kind === 'WAITING'; })) return nm + ' is on the waiting list. Add the player permanently instead.';
+    if (mine.some(function (m) { return m.kind === 'REPLACEMENT'; })) return nm + ' is a sub player. Pick the player as a replacement, or add the player permanently.';
+    if (!homeMembership(s, l.id, pid)) return nm + ' has no permanent division. Only a player of another division can be a guest.';
+    var others = guestsOfWeek(s, w.id).filter(function (g) { return !row || g.id !== row.id; });
+    if (others.some(function (g) { return g.playerId === pid; })) return nm + ' is already a guest in ' + d.name + ' on this league day.';
+    if (s.leagueEntries.some(function (e) { return e.weekId === w.id && e.replacementId === pid && e.confirmed === 'NO'; })) return nm + ' already plays in ' + d.name + ' as a replacement on this league day.';
+    if (membersOfDivision(s, d.id).length + others.length >= (d.size || LEAGUE_DIV_SIZE)) return d.name + ' is full (' + (d.size || LEAGUE_DIV_SIZE) + ' places).';
+    if (l.maxGuestsPerDivision && others.length >= l.maxGuestsPerDivision) return d.name + ' already has ' + others.length + ' guest' + (others.length === 1 ? '' : 's') + '. The league allows ' + l.maxGuestsPerDivision + ' per division.';
+    var times = s.leagueGuests.filter(function (g) { return g.leagueId === l.id && g.weekNo === w.weekNo && g.playerId === pid && (!row || g.id !== row.id); }).length;
+    if (l.maxGuestAppearances && times >= l.maxGuestAppearances) return nm + ' is already a guest ' + times + ' time' + (times === 1 ? '' : 's') + ' on this league day. The league allows ' + l.maxGuestAppearances + '.';
+    var clash = guestClash(s, pid, w.date, d.startTime, d.endTime, w.id);
+    return clash ? nm + ' ' + clash + '.' : '';
+  }
+  /** Organizer: a player of another division plays one league day here. f: { divisionId, playerId, weekId }. No second profile, no move: only a guest row and a line on the day's list. */
+  function addLeagueGuest(s, f) {
+    var d = divisionById(s, f.divisionId), w = f.weekId ? weekById(s, f.weekId) : d ? guestWeek(s, d.id) : null;
+    if (!d) return fail('Division not found.');
+    if (!w || w.divisionId !== d.id) return fail('There is no league day left to add a guest to.');
+    if (w.status === 'GENERATED' || w.status === 'FINISHED') return fail('The matches of this league day already exist. A guest can only join before they are generated; use a replacement instead.');
+    var why = guestProblem(s, d, w, f.playerId); if (why) return fail(why);
+    var l = leagueById(s, d.leagueId), home = homeMembership(s, l.id, f.playerId);
+    var g = { id: 'lgu_' + w.id + '_' + f.playerId, leagueId: l.id, divisionId: d.id, weekId: w.id, weekNo: w.weekNo, playerId: f.playerId, homeLeagueId: home.leagueId, homeDivisionId: home.divisionId, createdBy: auditBy, createdAt: nowIso() };
+    s.leagueGuests.push(g);
+    if (w.status === 'OPEN') pushGuestEntry(s, g);
+    leagueLog(s, l.id, 'GUEST_ADDED', { divisionId: d.id, playerId: g.playerId, detail: 'Week ' + w.weekNo + ', home ' + guestHomeName(s, g) });
+    notifyPlayer(s, g.playerId, 'STATUS', 'You are a guest player · ' + l.name, 'You play ' + d.name + ' as a guest on ' + longDay(w.date) + ' at ' + timeLabel(d.startTime) + '. You stay a player of ' + guestHomeName(s, g) + '; guest matches earn no ranking points.' + (w.status === 'OPEN' ? ' Please confirm Yes or No.' : ''), '');
+    return ok({ guestId: g.id, weekNo: w.weekNo, homeDivision: guestHomeName(s, g) });
+  }
+  function pushGuestEntry(s, g) {
+    if (s.leagueEntries.some(function (e) { return e.weekId === g.weekId && e.playerId === g.playerId; })) return;
+    s.leagueEntries.push({ id: leagueEntryId(g.weekId, g.playerId), leagueId: g.leagueId, divisionId: g.divisionId, weekId: g.weekId, playerId: g.playerId, confirmed: '', replacementId: '', lastPosition: 0, outAt: '', changedBy: '', changedAt: '' });
+  }
+  function dropGuest(s, g) {
+    s.leagueGuests = s.leagueGuests.filter(function (x) { return x.id !== g.id; });
+    s.leagueEntries = s.leagueEntries.filter(function (e) { return !(e.weekId === g.weekId && e.playerId === g.playerId); });
+  }
+  function removeLeagueGuest(s, f) {
+    var g = by(s.leagueGuests, f.guestId || f.id) || guestOf(s, f.weekId, f.playerId);
+    if (!g) return fail('Guest not found.');
+    var w = weekById(s, g.weekId), d = divisionById(s, g.divisionId), l = leagueById(s, g.leagueId);
+    if (w && (w.status === 'GENERATED' || w.status === 'FINISHED')) return fail('The matches of this league day already exist, so the guest stays in its history. If the guest cannot play, set No and pick a replacement.');
+    dropGuest(s, g);
+    leagueLog(s, g.leagueId, 'GUEST_REMOVED', { divisionId: g.divisionId, playerId: g.playerId, detail: 'Week ' + g.weekNo });
+    notifyPlayer(s, g.playerId, 'STATUS', 'Guest place cancelled · ' + l.name, 'You no longer play ' + d.name + ' as a guest' + (w ? ' on ' + longDay(w.date) : '') + '.', '');
+    return ok();
+  }
+  function isUpcoming(s, g) { var w = weekById(s, g.weekId); return !!w && (w.status === 'OPEN' || w.status === 'SCHEDULED'); }
+  /** The player has no permanent division any more: guest places on days without matches end. */
+  function dropHomeGuests(s, homeLid, pid) {
+    s.leagueGuests.filter(function (g) { return g.playerId === pid && g.homeLeagueId === homeLid && isUpcoming(s, g); }).forEach(function (g) {
+      dropGuest(s, g); leagueLog(s, g.leagueId, 'GUEST_REMOVED', { divisionId: g.divisionId, playerId: pid, detail: 'Week ' + g.weekNo + ', no permanent division any more' });
+    });
+  }
+  /** A permanent player takes a place: guests of the coming days must still fit. '' = fits. */
+  function guestsInTheWay(s, d, pid) {
+    var n = membersOfDivision(s, d.id).length + 1, bad = weeksOf(s, d.id).filter(function (w) {
+      return (w.status === 'OPEN' || w.status === 'SCHEDULED') && n + guestsOfWeek(s, w.id).filter(function (g) { return g.playerId !== pid; }).length > (d.size || LEAGUE_DIV_SIZE);
+    })[0];
+    return bad ? 'Guests fill the free places of ' + d.name + ' in week ' + bad.weekNo + '. Remove a guest first.' : '';
+  }
+  /** Now a permanent player of the division: guest rows there on days without matches end (the line on the day's list stays, as a permanent one). */
+  function settlePermanent(s, d, pid) {
+    s.leagueGuests = s.leagueGuests.filter(function (g) { return !(g.playerId === pid && g.divisionId === d.id && isUpcoming(s, g)); });
+    s.leagueGuests.forEach(function (g) { if (g.playerId === pid && g.homeLeagueId === d.leagueId && isUpcoming(s, g)) g.homeDivisionId = d.id; });
+  }
+  /** New times for a division must not double-book a guest (a guest here, or a player of this division who is a guest elsewhere). */
+  function guestTimeClash(s, d, st, en) {
+    var out = '';
+    s.leagueGuests.some(function (g) {
+      var w = weekById(s, g.weekId); if (!w || w.status === 'FINISHED') return false;
+      if (g.divisionId === d.id) { var c = guestClash(s, g.playerId, w.date, st, en, w.id); if (c) out = fullName(playerById(s, g.playerId)) + ' is a guest in ' + d.name + ' in week ' + w.weekNo + ' and ' + c + '.'; }
+      else {
+        var gd = divisionById(s, g.divisionId), own = weeksOf(s, d.id).filter(function (x) { return x.date === w.date && x.status !== 'FINISHED'; })[0];
+        if (gd && own && overlaps(gd.startTime, gd.endTime, st, en) && (membersOfDivision(s, d.id).some(function (m) { return m.playerId === g.playerId; }) || guestOf(s, own.id, g.playerId))) out = fullName(playerById(s, g.playerId)) + ' plays ' + gd.name + ' as a guest at that time in week ' + w.weekNo + '.';
+      }
+      return !!out;
+    });
+    return out;
+  }
+  /** The players who can be picked as a guest: every permanent player of another division (this league first), with home, availability and the guest places they already have. */
+  function guestOptions(s, did, weekId) {
+    var d = divisionById(s, did), w = weekId ? weekById(s, weekId) : guestWeek(s, did), seen = {}, out = [];
+    if (!d || !w) return out;
+    var l = leagueById(s, d.leagueId);
+    s.leagueMembers.forEach(function (m) {
+      if (m.kind !== 'MEMBER' || seen[m.playerId] || (m.leagueId === l.id && m.divisionId === d.id)) return;
+      var home = homeMembership(s, l.id, m.playerId), p = playerById(s, m.playerId);
+      if (!home || !p || !eligibleForLeague(l, p) || (home.leagueId === l.id && home.divisionId === d.id)) return;
+      seen[m.playerId] = true;
+      var why = guestProblem(s, d, w, m.playerId), also = s.leagueGuests.filter(function (g) { return g.playerId === m.playerId && isUpcoming(s, g); });
+      out.push({ id: m.playerId, name: fullName(p), sameLeague: home.leagueId === l.id, homeDivisionId: home.divisionId, home: guestHomeName(s, { leagueId: l.id, homeDivisionId: home.divisionId }), available: !why,
+        reason: why ? why.replace(fullName(p) + ' ', '').replace(/\.$/, '') : '', guestIn: also.map(function (g) { return (divisionById(s, g.divisionId) || {}).name + ' (week ' + g.weekNo + ')'; }) });
+    });
+    return out.sort(function (a, b) { return (b.sameLeague - a.sameLeague) || (b.available - a.available) || cmpStr(a.name, b.name); });
+  }
+  /** The guests of a league day under the permanent table: ordered by the day's result, for display only. */
+  function guestRanking(s, wid) {
+    return s.leagueRankings.filter(function (r) { return r.weekId === wid && r.kind === 'GUEST' && !!guestOf(s, wid, r.playerId); }).sort(function (a, b) { return a.weekPosition - b.weekPosition; });
+  }
+  /** Guest appearances of one player, kept apart from the official league numbers: one line per division. */
+  function guestHistory(s, userId, leagueId) {
+    var byDiv = {}, order = [];
+    (s.leagueGuests || []).forEach(function (g) {
+      if (g.playerId !== userId || (leagueId && g.leagueId !== leagueId)) return;
+      var w = weekById(s, g.weekId), d = divisionById(s, g.divisionId), l = leagueById(s, g.leagueId); if (!w || !d || !l) return;
+      var r = byDiv[d.id]; if (!r) { r = byDiv[d.id] = { leagueId: l.id, leagueName: l.name, divisionId: d.id, divisionName: d.name, homeDivision: '', days: [], played: 0, wins: 0, losses: 0, ties: 0, gamesFor: 0, gamesAgainst: 0, pointsFor: 0, pointsAgainst: 0 }; order.push(r); }
+      r.homeDivision = guestHomeName(s, g);
+      var st = leagueStatsFor(s, userId, { weekId: w.id });
+      ['played', 'wins', 'losses', 'ties', 'gamesFor', 'gamesAgainst', 'pointsFor', 'pointsAgainst'].forEach(function (k) { r[k] += st[k]; });
+      r.days.push({ weekNo: w.weekNo, date: w.date, status: w.status, played: st.played });
+    });
+    order.forEach(function (r) { r.days.sort(function (a, b) { return a.weekNo - b.weekNo; }); });
+    return order.sort(function (a, b) { return cmpStr(a.leagueName, b.leagueName) || cmpStr(a.divisionName, b.divisionName); });
+  }
+
+  // ---- 26dh: review before a new league day opens, and the division dashboard
+  /**
+   * What opening league day `weekNo` will change: promoted, relegated, guests who leave, free places and who is waiting. `key` stands for exactly
+   * this list; opening sends it back, so a plan that changed in the meantime is never applied unseen.
+   */
+  function leagueCyclePreview(s, lid, weekNo) {
+    var l = leagueById(s, lid), n = Number(weekNo);
+    if (!l || !(n > 1)) return null;
+    var plan = leagueMovementPlan(s, l, n - 1), divs = divisionsOfLeague(s, l.id), who = function (id) { return { id: id, name: fullName(playerById(s, id)) }; };
+    var res = { leagueId: l.id, weekNo: n, fromWeek: n - 1, ready: plan.ready, missing: plan.missing.slice(), promoted: [], relegated: [], toWaiting: [], guests: [], vacancies: [], divisions: [], waiting: waitingOf(s, l.id).map(function (m) { return who(m.playerId); }) };
+    plan.divisions.forEach(function (x, j) {
+      var d = divs[j], free = Math.max(0, (d.size || LEAGUE_DIV_SIZE) - x.roster.length);
+      x.up.forEach(function (id) { res.promoted.push(Object.assign(who(id), { from: d.name, to: divs[j - 1].name })); });
+      x.down.forEach(function (id) { res.relegated.push(Object.assign(who(id), { from: d.name, to: divs[j + 1].name })); });
+      x.out.forEach(function (id) { res.toWaiting.push(Object.assign(who(id), { from: d.name })); });
+      x.guests.forEach(function (id) { var w = weeksOf(s, d.id).filter(function (y) { return y.weekNo === n - 1; })[0], g = w && guestOf(s, w.id, id); res.guests.push(Object.assign(who(id), { from: d.name, home: g ? guestHomeName(s, g) : '' })); });
+      if (free) res.vacancies.push({ divisionId: d.id, name: d.name, free: free });
+      res.divisions.push({ divisionId: d.id, name: d.name, slots: x.slots, guests: x.guests.length, relegated: x.down.length + x.out.length, promoted: x.up.length, players: x.roster.length, free: free });
+    });
+    var h = 5381, txt = JSON.stringify([n].concat(plan.divisions.map(function (x) { return [x.divisionId, x.up, x.down, x.out, x.guests, x.roster]; })));
+    for (var i = 0; i < txt.length; i++) h = ((h * 33) ^ txt.charCodeAt(i)) >>> 0;
+    res.key = n + '-' + h.toString(36);
+    res.moves = res.promoted.length + res.relegated.length + res.toWaiting.length;
+    return res;
+  }
+  /** Permanent moves need the organizer's confirmation: opening (or rebuilding) a day that moves players is refused without the key of the reviewed plan. */
+  function unreviewedMovement(s, a) {
+    if (a.skipMovement) return null;
+    var w = a.weekId ? weekById(s, a.weekId) : null, l = leagueById(s, w ? w.leagueId : a.leagueId), n = Number(w ? w.weekNo : a.weekNo);
+    if (!l || !(n > 1)) return null;
+    var days = s.leagueWeeks.filter(function (x) { return x.leagueId === l.id && x.weekNo === n; }), rebuild = !days.some(function (x) { return x.status === 'SCHEDULED'; });
+    if (rebuild ? Number(l.movementWeek) === n : (Number(l.movedWeek) || 0) >= n) return null;       // already applied
+    var pv = leagueCyclePreview(s, l.id, n);
+    if (!pv.ready || !pv.moves || a.planKey === pv.key) return null;
+    var r = fail(a.planKey ? 'The promotion and relegation changed since you reviewed them. Please review them again.' : 'Review the promotion and relegation of week ' + (n - 1) + ' first, then confirm. (Refresh the page if you do not see the review.)');
+    r.needsReview = true; return r;
+  }
+  /** The admin dashboard: one line per division for the current league day (the last one opened), with what needs attention. */
+  function leagueOverview(s, lid) {
+    var l = leagueById(s, lid); if (!l) return null;
+    var weekNo = Math.max(1, firstOpenWeekNo(s, l) - 1), waiting = waitingOf(s, l.id).length, divs = divisionsOfLeague(s, l.id);
+    var allDone = divs.every(function (d) { var w = weeksOf(s, d.id).filter(function (x) { return x.weekNo === weekNo; })[0]; return !w || w.status === 'FINISHED' || !entriesOfWeek(s, w.id).length; });
+    var opened = s.leagueWeeks.some(function (w) { return w.leagueId === l.id && w.status !== 'SCHEDULED'; });
+    var review = opened && allDone && l.status === 'active' && weekNo < l.weeks && !s.leagueWeeks.some(function (w) { return w.leagueId === l.id && w.weekNo === weekNo && w.status === 'SCHEDULED'; });
+    return { leagueId: l.id, weekNo: weekNo, opened: opened, waiting: waiting, reviewWeek: review ? weekNo + 1 : 0, divisions: divs.map(function (d) {
+      var w = weeksOf(s, d.id).filter(function (x) { return x.weekNo === weekNo; })[0] || guestWeek(s, d.id), size = d.size || LEAGUE_DIV_SIZE, perm = membersOfDivision(s, d.id).length;
+      var gs = w ? guestsOfWeek(s, w.id) : [], total = perm + gs.length, missing = Math.max(0, size - total), nx = guestWeek(s, d.id), planned = nx && nx !== w ? guestsOfWeek(s, nx.id).length : 0;
+      var rd = w ? weekReadiness(s, w.id) : null, flags = [];
+      if (!missing) flags.push({ key: 'FULL', label: 'Division full', cls: 'ok' });
+      else {
+        flags.push({ key: 'MISSING', label: missing + (missing === 1 ? ' player missing' : ' players missing'), cls: 'bad' });
+        if (waiting) flags.push({ key: 'WAITING', label: waiting + ' on the waiting list', cls: 'gold' }); else flags.push({ key: 'GUESTS', label: 'Guest players required', cls: 'bad' });
+      }
+      if (w && w.status === 'OPEN' && rd.ready) flags.push({ key: 'READY', label: 'Ready to generate matches', cls: 'ok' });
+      if (review) flags.push({ key: 'REVIEW', label: 'Promotion / relegation review required', cls: 'gold' });
+      var g = w ? guestPlaces(s, w).length : 0;
+      return { divisionId: d.id, name: d.name, number: d.number, format: divisionFormat(s, d), size: size, permanent: perm, guests: gs.length, total: total, available: missing, waiting: waiting, promote: Number(d.promote) || 0, demote: Number(d.demote) || 0,
+        relegations: Math.min(perm, Math.max(0, (Number(d.demote) || 0) - (w && w.status !== 'SCHEDULED' ? g : gs.length))), weekNo: w ? w.weekNo : 0, weekStatus: w ? w.status : '', planned: planned, plannedWeek: planned ? nx.weekNo : 0, flags: flags };
+    }) };
+  }
+  /** Results are history: a league with results is closed, not deleted. Only an admin can still delete it, by typing its name. */
+  function deleteLeagueGuard(s, ctx, a) {
+    var l = leagueById(s, a.id || a.leagueId); if (!l) return null;
+    if (!s.leagueMatches.some(function (m) { return m.leagueId === l.id && isPlayed(m); })) return null;
+    if (ctx.role !== 'admin') return fail('This league has results, which are part of the players\' history. Close it instead; only an admin can delete it.');
+    if (String(a.confirmName || '').trim().toLowerCase() !== l.name.toLowerCase()) return fail('This league has results. Type its exact name to delete it for good.');
+    return null;
   }
   function updateLeagueDivision(s, id, f) {
     var d = divisionById(s, id);
@@ -6354,12 +6769,35 @@
     if (!validHHMM(st) || !validHHMM(en) || hhmmToMin(st) >= hhmmToMin(en)) return fail('Enter a valid start and end time.');
     var courts = f.courtIds ? f.courtIds.slice() : d.courtIds;
     for (var i = 0; i < courts.length; i++) if (!courtById(s, courts[i])) return fail('Court not found: ' + courts[i] + '.');
-    d.startTime = st; d.endTime = en; d.courtIds = courts;
-    return ok();
+    // 26dh: name, places and the scoring format of this division alone
+    var cfg = cleanDivisionConfig(f, d); if (!cfg.ok) return cfg;
+    if (s.leagueDivisions.some(function (x) { return x.leagueId === d.leagueId && x.id !== d.id && String(x.name).toLowerCase() === cfg.name.toLowerCase(); })) return fail('Another division of this league is already called ' + cfg.name + '.');
+    if (cfg.size !== d.size) {
+      var most = weeksOf(s, d.id).reduce(function (a, w) { return w.status === 'OPEN' || w.status === 'SCHEDULED' ? Math.max(a, membersOfDivision(s, d.id).length + guestsOfWeek(s, w.id).length) : a; }, membersOfDivision(s, d.id).length);
+      if (cfg.size < most) return fail(d.name + ' has ' + most + ' players, so it cannot have only ' + cfg.size + ' places.');
+      if (d.promote + d.demote > cfg.size) return fail(d.name + ' promotes and demotes ' + (d.promote + d.demote) + ' players per week. Lower those numbers first, or keep at least ' + (d.promote + d.demote) + ' places.');
+    }
+    if (st !== d.startTime || en !== d.endTime) { var tErr = guestTimeClash(s, d, st, en); if (tErr) return fail(tErr); }
+    var fmt0 = divisionFormat(s, d), before = [d.name, d.startTime + '-' + d.endTime, d.size, fmt0.label];
+    d.startTime = st; d.endTime = en; d.courtIds = courts; d.name = cfg.name; d.size = cfg.size; d.scoringSystem = cfg.scoringSystem; d.scoringTarget = cfg.scoringTarget;
+    var fmt = divisionFormat(s, d), kept = 0, applied = 0;
+    if (fmt.system !== fmt0.system || fmt.target !== fmt0.target) {
+      // only days without any result take the new format. A day that has started, and every finished day, keeps the one it is played with.
+      weeksOf(s, d.id).forEach(function (w) {
+        if (w.status === 'SCHEDULED') return;
+        if (w.status === 'FINISHED' || leagueMatchesOfWeek(s, w.id).some(function (m) { return isPlayed(m) || isLive(m) || hasScore(m); })) { if (!Number(w.totalGames)) { w.totalGames = fmt0.target; w.scoringSystem = fmt0.system; } kept++; return; }
+        stampWeekFormat(s, w); applied++;
+      });
+    }
+    var after = [d.name, d.startTime + '-' + d.endTime, d.size, fmt.label], lbl = ['name', 'time', 'places', 'scoring'];
+    var diff = after.map(function (v, i) { return String(v) === String(before[i]) ? '' : lbl[i] + ' ' + before[i] + ' to ' + v; }).filter(Boolean);
+    if (diff.length) leagueLog(s, d.leagueId, 'DIVISION_CHANGED', { divisionId: d.id, detail: diff.join(', ') });
+    return ok({ keptDays: kept, changedDays: applied });
   }
   function deleteLeague(s, id) {
     var l = leagueById(s, id);
     if (!l) return fail('League not found.');
+    leagueLog(s, id, 'LEAGUE_DELETED', {});
     LEAGUE_KEYS.forEach(function (k) {
       if (k === 'leagues') s.leagues = s.leagues.filter(function (x) { return x.id !== id; });
       else s[k] = s[k].filter(function (x) { return x.leagueId !== id; });
@@ -6378,11 +6816,14 @@
     if (!eligibleForLeague(l, p)) return fail(l.gender === 'FEMALE' ? LADIES_ONLY_MSG : 'This player cannot join a league.');
     if (leagueOfPlayer(s, l.id, p.id).some(function (m) { return m.kind === 'MEMBER'; })) return fail(fullName(p) + ' is already in a division of this league.');
     if (membersOfDivision(s, d.id).length >= (d.size || LEAGUE_DIV_SIZE)) return fail(d.name + ' is full (' + (d.size || LEAGUE_DIV_SIZE) + ' players).');
+    var inWay = guestsInTheWay(s, d, p.id); if (inWay) return fail(inWay);
     // a sub player who is assigned to a division becomes a normal league player and leaves the sub list for good
     var wasSub = leagueOfPlayer(s, l.id, p.id).some(function (m) { return m.kind === 'REPLACEMENT'; });
     var fromWaiting = leagueOfPlayer(s, l.id, p.id).some(function (m) { return m.kind === 'WAITING'; });
     s.leagueMembers = s.leagueMembers.filter(function (m) { return !(m.leagueId === l.id && m.playerId === p.id && (m.kind === 'REPLACEMENT' || m.kind === 'WAITING')); });
     s.leagueMembers.push({ id: newId('lm'), leagueId: l.id, divisionId: d.id, playerId: p.id, kind: 'MEMBER', joinedOn: todayIso(), seed: 0 });
+    settlePermanent(s, d, p.id);
+    leagueLog(s, l.id, 'PLAYER_ADDED', { divisionId: d.id, playerId: p.id, detail: fromWaiting ? 'From the waiting list' : wasSub ? 'Was a sub player' : '' });
     // weeks that are already open get this player's line
     s.leagueWeeks.forEach(function (w) {
       if (w.divisionId === d.id && w.status === 'OPEN' && !s.leagueEntries.some(function (e) { return e.weekId === w.id && e.playerId === p.id; })) {
@@ -6397,6 +6838,8 @@
     if (!m || m.kind !== 'MEMBER') return fail('Member not found.');
     var played = s.leagueMatches.some(function (x) { return x.divisionId === m.divisionId && (x.homePlayerIds.concat(x.awayPlayerIds)).indexOf(m.playerId) >= 0; });
     s.leagueMembers = s.leagueMembers.filter(function (x) { return x.id !== m.id; });
+    dropHomeGuests(s, m.leagueId, m.playerId);
+    leagueLog(s, m.leagueId, 'PLAYER_REMOVED', { divisionId: m.divisionId, playerId: m.playerId, detail: f.toWaiting !== false && f.toWaiting !== 'false' ? 'To the waiting list' : 'Left the league' });
     // not-yet-generated weeks lose the line; weeks with matches keep it so history stays whole
     var drop = {};
     s.leagueWeeks.forEach(function (w) { if (w.divisionId === m.divisionId && (w.status === 'OPEN' || w.status === 'SCHEDULED')) drop[w.id] = true; });
@@ -6411,9 +6854,12 @@
     if (!d || d.leagueId !== m.leagueId) return fail('Division not found.');
     if (d.id === m.divisionId) return ok();
     if (membersOfDivision(s, d.id).length >= (d.size || LEAGUE_DIV_SIZE)) return fail(d.name + ' is full.');
+    var inWay = guestsInTheWay(s, d, m.playerId); if (inWay) return fail(inWay);
     var pid = m.playerId, from = m.divisionId;
     s.leagueEntries = s.leagueEntries.filter(function (e) { var w = weekById(s, e.weekId); return !(e.playerId === pid && e.divisionId === from && w && (w.status === 'OPEN' || w.status === 'SCHEDULED')); });
     m.divisionId = d.id;
+    settlePermanent(s, d, pid);
+    leagueLog(s, d.leagueId, 'PLAYER_MOVED', { divisionId: d.id, playerId: pid, detail: ((divisionById(s, from) || {}).name || '') + ' to ' + d.name });
     s.leagueWeeks.forEach(function (w) {
       if (w.divisionId === d.id && w.status === 'OPEN' && !s.leagueEntries.some(function (e) { return e.weekId === w.id && e.playerId === pid; })) {
         s.leagueEntries.push({ id: leagueEntryId(w.id, pid), leagueId: d.leagueId, divisionId: d.id, weekId: w.id, playerId: pid, confirmed: '', replacementId: '', lastPosition: 0, outAt: '' });
@@ -6499,12 +6945,14 @@
    *   the top `promote` of a division go up and arrive at the BOTTOM places of the one above (1st of Div 2 becomes 7th of Div 1, 2nd becomes 8th);
    *   the bottom `demote` of the last division leave the league for the waiting list, in ranking order.
    * The number that swaps between two divisions is the demotion of the upper one, matched by the promotion of the lower one.
+   * 26dh: guests hold the bottom places of the day. R = demote, G = guests who took a place: only max(0, R - G) permanent players go down; the
+   * guests' places are free afterwards, so the promotion from below stays what it always was. Guests are never promoted, relegated or moved.
    * opts.applied: the movement was already done, so rank lists are taken from the saved ranking only (for the markers).
    */
   function leagueMovementPlan(s, l, weekNo, opts) {
     opts = opts || {};
     var divs = divisionsOfLeague(s, l.id), n = divs.length;
-    var res = { weekNo: weekNo, ready: n > 0, missing: [], divisions: [], waiting: [] };
+    var res = { weekNo: weekNo, ready: n > 0, missing: [], divisions: [], waiting: [] }, newDiv = [], guests = [];
     var ranked = divs.map(function (d) {
       var ids = s.leagueRankings.filter(function (r) { return r.divisionId === d.id && r.weekNo === weekNo && isMemberRow(r); }).sort(function (a, b) { return a.weekPosition - b.weekPosition; }).map(function (r) { return r.playerId; });
       if (!opts.applied) {
@@ -6514,7 +6962,9 @@
       }
       var wk = weeksOf(s, d.id).filter(function (w) { return w.weekNo === weekNo; })[0];
       var empty = !ids.length;
-      if (!empty && (!wk || wk.status !== 'FINISHED')) { res.ready = false; res.missing.push(d.name); }
+      var isNew = !wk && weeksOf(s, d.id).some(function (w) { return w.weekNo > weekNo; });      // 26dh: a division added later did not play that day: nothing to wait for, nobody leaves it
+      if (!empty && !isNew && (!wk || wk.status !== 'FINISHED')) { res.ready = false; res.missing.push(d.name); }
+      newDiv.push(isNew); guests.push(wk ? guestPlaces(s, wk) : []);
       return ids;
     });
     // k[i] = players leaving division i for the one below, upN[j] = players of division j who go up. Normally the two match (they swap places);
@@ -6522,15 +6972,17 @@
     var k = [], upN = [0], i;
     for (i = 0; i < n - 1; i++) {
       var room = Math.max(0, (Number(divs[i + 1].size) || LEAGUE_DIV_SIZE) - ranked[i + 1].length);
-      var dn = Math.max(0, Math.min(Number(divs[i].demote) || 0, ranked[i].length - upN[i]));
-      var swap = Math.min(dn, Number(divs[i + 1].promote) || 0, ranked[i + 1].length);
+      var R = Number(divs[i].demote) || 0, g = Math.min(guests[i].length, R);      // g = relegation places taken by guests
+      var dn = newDiv[i] ? 0 : Math.max(0, Math.min(R - g, ranked[i].length - upN[i]));
+      var swap = newDiv[i + 1] ? 0 : Math.min(dn + g, Number(divs[i + 1].promote) || 0, ranked[i + 1].length);
       k[i] = Math.min(dn, swap + room);
-      upN[i + 1] = Math.min(swap, k[i]);
+      upN[i + 1] = Math.min(swap, k[i] + g);
+      if (g) upN[i + 1] = Math.max(0, Math.min(upN[i + 1], (Number(divs[i].size) || LEAGUE_DIV_SIZE) - (ranked[i].length - upN[i] + (i ? k[i - 1] : 0) - k[i])));      // never more than the places that are really free
     }
-    var outCount = n ? Math.max(0, Math.min(Number(divs[n - 1].demote) || 0, ranked[n - 1].length - upN[n - 1])) : 0;
+    var outCount = n && !newDiv[n - 1] ? Math.max(0, Math.min((Number(divs[n - 1].demote) || 0) - guests[n - 1].length, ranked[n - 1].length - upN[n - 1])) : 0;
     res.divisions = divs.map(function (d, j) {
       var list = ranked[j], up = upN[j], downN = j < n - 1 ? k[j] : 0, outN = j === n - 1 ? outCount : 0;
-      return { divisionId: d.id, name: d.name, ranked: list, up: list.slice(0, up), down: downN ? list.slice(list.length - downN) : [], out: outN ? list.slice(list.length - outN) : [],
+      return { divisionId: d.id, name: d.name, guests: guests[j], slots: Number(d.demote) || 0, ranked: list, up: list.slice(0, up), down: downN ? list.slice(list.length - downN) : [], out: outN ? list.slice(list.length - outN) : [],
         stay: list.slice(up, list.length - downN - outN) };
     });
     res.divisions.forEach(function (x, j) {
@@ -6538,6 +6990,10 @@
     });
     if (n) res.waiting = res.divisions[n - 1].out.slice();
     return res;
+  }
+  /** 26dh: the guest places of a league day that somebody played (the guest, or a replacement for the guest). */
+  function guestPlaces(s, w) {
+    return guestsOfWeek(s, w.id).filter(function (g) { return s.leagueEntries.some(function (e) { return e.weekId === w.id && e.playerId === g.playerId && !!entryParticipant(e); }); }).map(function (g) { return g.playerId; });
   }
   /** Markers for the weekly ranking of one division: { playerId: 'UP' | 'DOWN' | 'OUT' }. Only for a finished day. 'OUT' = leaves for the waiting list. */
   function movementMarks(s, did, weekNo) {
@@ -6566,11 +7022,14 @@
         if (was !== d.id) {
           var up = (divisionById(s, was) || { number: 99 }).number > d.number;
           moved[up ? 'up' : 'down']++;
+          leagueLog(s, l.id, up ? 'PROMOTED' : 'RELEGATED', { divisionId: d.id, playerId: pid, detail: 'After week ' + weekNo + ': ' + ((divisionById(s, was) || {}).name || '') + ' to ' + d.name });
           notifyPlayer(s, pid, 'STATUS', (up ? 'Promoted' : 'Moved down') + ' · ' + l.name, 'Next league day you play in ' + d.name + ' (place ' + (idx + 1) + ').', '');
         }
       });
     });
+    plan.divisions.forEach(function (x) { x.guests.forEach(function (pid) { leagueLog(s, l.id, 'GUEST_EXPIRED', { divisionId: x.divisionId, playerId: pid, detail: 'Week ' + weekNo + ' is over' }); }); });
     plan.waiting.forEach(function (pid) {
+      leagueLog(s, l.id, 'RELEGATED_WAITING', { divisionId: divs[divs.length - 1].id, playerId: pid, detail: 'After week ' + weekNo });
       addToWaiting(s, l.id, pid); moved.out++;
       notifyPlayer(s, pid, 'STATUS', 'Waiting list · ' + l.name, 'You finished in the demotion places of ' + divs[divs.length - 1].name + ' and are now on the waiting list (place ' + waitingPosition(s, l.id, pid) + ').', '');
     });
@@ -6614,7 +7073,9 @@
       if (i === 0 && v.promote !== 0) return fail(v.d.name + ' is the top division, so nobody can be promoted from it.');
       if (i > 0 && vals[i - 1].demote !== v.promote) return fail(vals[i - 1].d.name + ' demotes ' + vals[i - 1].demote + ' but ' + v.d.name + ' promotes ' + v.promote + '. The two numbers must match, because those players swap places.');
     }
+    var mvDiff = vals.filter(function (v) { return v.d.promote !== v.promote || v.d.demote !== v.demote; }).map(function (v) { return v.d.name + ' up ' + v.promote + ' / down ' + v.demote; });
     vals.forEach(function (v) { v.d.promote = v.promote; v.d.demote = v.demote; });
+    if (mvDiff.length) leagueLog(s, l.id, 'MOVEMENT_CHANGED', { detail: mvDiff.join(', ') });
     return ok();
   }
 
@@ -6638,7 +7099,7 @@
     if (f.weekId) { var w0 = weekById(s, f.weekId); if (w0) weeks.push(w0); }
     else if (f.leagueId && f.weekNo) weeks = s.leagueWeeks.filter(function (w) { return w.leagueId === f.leagueId && w.weekNo === Number(f.weekNo); });
     if (!weeks.length) return fail('League day not found.');
-    var opened = 0, handled = {}, movement = null;
+    var opened = 0, handled = {}, movement = null, dropped = [];
     // v19: opening a new league day first applies the promotion / demotion of the day before, once per league
     for (var wi = 0; wi < weeks.length; wi++) {
       var w1 = weeks[wi], lg = leagueById(s, w1.leagueId);
@@ -6650,6 +7111,7 @@
         movement = applyLeagueMovement(s, lg, w1.weekNo - 1); lg.movementWeek = w1.weekNo;
       } else {
         s.leagueMembers.forEach(function (m) { if (m.leagueId === lg.id) m.seed = m.kind === 'WAITING' ? m.seed : 0; });
+        if (w1.weekNo > 1) leagueLog(s, lg.id, 'MOVEMENT_SKIPPED', { detail: 'Week ' + w1.weekNo });
       }
       lg.movedWeek = w1.weekNo;
     }
@@ -6666,10 +7128,18 @@
         s.leagueEntries.push({ id: leagueEntryId(w.id, m.playerId), leagueId: l.id, divisionId: d.id, weekId: w.id, playerId: m.playerId, confirmed: '', replacementId: '', lastPosition: m.seed > 0 ? m.seed : (last[m.playerId] || 0), outAt: '', changedBy: '', changedAt: '' });
         notifyPlayer(s, m.playerId, 'STATUS', 'Confirm your place · ' + l.name, d.name + ' on ' + longDay(w.date) + ' at ' + timeLabel(d.startTime) + '. Please confirm Yes or No.', '');
       });
-      w.status = 'OPEN'; w.totalGames = l.totalGames; opened++;
+      // 26dh: guests planned for this day, checked again after the promotion and relegation
+      guestsOfWeek(s, w.id).forEach(function (g) {
+        var why = guestProblem(s, d, w, g.playerId, g);
+        if (why) { dropGuest(s, g); dropped.push({ playerId: g.playerId, divisionId: d.id, reason: why }); leagueLog(s, l.id, 'GUEST_REMOVED', { divisionId: d.id, playerId: g.playerId, detail: 'Week ' + w.weekNo + ', no longer possible when the day opened' }); return; }
+        var home = homeMembership(s, l.id, g.playerId); g.homeLeagueId = home.leagueId; g.homeDivisionId = home.divisionId;
+        pushGuestEntry(s, g);
+        notifyPlayer(s, g.playerId, 'STATUS', 'Confirm your guest place · ' + l.name, d.name + ' on ' + longDay(w.date) + ' at ' + timeLabel(d.startTime) + '. Please confirm Yes or No.', '');
+      });
+      w.status = 'OPEN'; stampWeekFormat(s, w); opened++;
     });
     if (!opened) return fail('That league day is already open.');
-    return ok({ opened: opened, movement: movement });
+    return ok({ opened: opened, movement: movement, guestsRemoved: dropped });
   }
   /**
    * v26m/v26n: league days are played in Dubai (UTC+4, no daylight saving). The server may run in UTC, so "now" for the time rules is
@@ -6793,7 +7263,7 @@
       if (!p || !eligibleForLeague(l, p)) return;
       seen[pid] = true;
       var reason = '';
-      var mate = inThisDivision[pid] || s.leagueEntries.some(function (x) { return x.weekId === w.id && x.id !== e.id && x.replacementId === pid && x.confirmed === 'NO'; });
+      var mate = inThisDivision[pid] || s.leagueEntries.some(function (x) { return x.weekId === w.id && x.id !== e.id && ((x.replacementId === pid && x.confirmed === 'NO') || (x.playerId === pid && isGuestEntry(s, x))); });
       if (mate) reason = 'already plays in this division';
       else if (playerBusy(s, pid, w.date, d.startTime, d.endTime, w.id)) reason = 'plays another division then';
       out.push({ id: pid, name: fullName(p), group: group, earnsPoints: group === 'REPLACEMENT', available: !reason, reason: reason });
@@ -6836,6 +7306,13 @@
     if (rd.pending) return fail(rd.pending + ' player' + (rd.pending === 1 ? ' has' : 's have') + ' not confirmed yet. Set Yes or No for everyone.');
     if (rd.absent && !f.allowShort) return fail(rd.absent + ' player' + (rd.absent === 1 ? ' is' : 's are') + ' out without a replacement. Pick replacements, or generate with fewer players.');
     if (rd.participants.length < MIN_AMERICANO_GROUP) return fail('At least ' + MIN_AMERICANO_GROUP + ' players are needed.');
+    // 26dh: nobody plays two divisions at the same time because of a guest place
+    for (var gi = 0; gi < rd.participants.length; gi++) {
+      var gp = rd.participants[gi];
+      if (!s.leagueGuests.some(function (g) { return g.playerId === gp && (weekById(s, g.weekId) || {}).date === w.date; })) continue;
+      var clash = guestClash(s, gp, w.date, d.startTime, d.endTime, w.id);
+      if (clash) return fail(fullName(playerById(s, gp)) + ' ' + clash + '. Set No for one of the two, or change the times.');
+    }
     var courts = leagueCourts(s, l, d, w), nCourts = Math.max(courts.length, 1);
     var fixtures = [], seq = 0;
     americanoSchedule(rd.participants).forEach(function (round, ri) {
@@ -6858,7 +7335,7 @@
     var slotMin = Math.max(5, Math.floor((hhmmToMin(d.endTime) - hhmmToMin(d.startTime)) / slots));
     fixtures.forEach(function (m) { m.time = addMinutes(d.startTime, slotMin * m.__slot); delete m.__slot; });
     s.leagueMatches = s.leagueMatches.filter(function (m) { return m.weekId !== w.id; }).concat(fixtures);
-    w.status = 'GENERATED'; w.totalGames = l.totalGames;
+    w.status = 'GENERATED'; stampWeekFormat(s, w);
     rebuildLeagueRanking(s, w.id);
     uniq(rd.participants).forEach(function (pid) {
       notifyPlayer(s, pid, 'SCHEDULE', (f.regenerate ? 'Matches updated · ' : 'Matches ready · ') + l.name + ' ' + d.name, longDay(w.date) + ' from ' + timeLabel(d.startTime) + (f.regenerate ? '. The matches were drawn again: open the League tab to see your new partners, courts and times.' : '. Open the League tab to see your partners, courts and times.'), '');
@@ -6928,7 +7405,7 @@
   function saveLeagueMatch(s, f) {
     var m = leagueMatchById(s, f.matchId);
     if (!m) return fail('Match not found.');
-    var w = weekById(s, m.weekId), T = weekTotalGames(s, w);
+    var w = weekById(s, m.weekId), fmt = weekFormat(s, w), T = fmt.target, unit = fmt.unit;
     var home = f.home, away = f.away;
     var has = function (v) { return v !== '' && v !== null && v !== undefined; };
     if (!has(home) && !has(away)) return fail('Enter a score.');
@@ -6936,7 +7413,7 @@
     var gh = has(home) ? toInt(home) : null, ga = has(away) ? toInt(away) : null;
     if ((gh !== null && !isInt(gh)) || (ga !== null && !isInt(ga))) return fail('Enter the scores as whole numbers.');
     if ((gh !== null && gh < 0) || (ga !== null && ga < 0)) return fail('Scores cannot be negative.');
-    if ((gh !== null && gh > T) || (ga !== null && ga > T)) return fail('A score cannot be more than ' + T + ' games.');
+    if ((gh !== null && gh > T) || (ga !== null && ga > T)) return fail('A score cannot be more than ' + T + ' ' + unit + '.');
     if (finish) {
       if (ga === null) ga = T - gh;            // race to T games: one side given, the other is T minus it
       else if (gh === null) gh = T - ga;
@@ -6946,9 +7423,9 @@
     }
     home = gh; away = ga;
     if (home < 0 || away < 0) return fail('Scores cannot be negative.');
-    if (home > T || away > T) return fail('A score cannot be more than ' + T + ' games.');
-    if (home + away > T) return fail('The scores cannot add up to more than ' + T + ' games.');
-    if (finish && home + away !== T) return fail('A finished match has ' + T + ' games in total. These scores add up to ' + (home + away) + '.');
+    if (home > T || away > T) return fail('A score cannot be more than ' + T + ' ' + unit + '.');
+    if (home + away > T) return fail('The scores cannot add up to more than ' + T + ' ' + unit + '.');
+    if (finish && home + away !== T) return fail('A finished match has ' + T + ' ' + unit + ' in total. These scores add up to ' + (home + away) + '.');
     m.homeScore = home; m.awayScore = away; m.status = finish ? 'FINISHED' : 'LIVE';
     afterLeagueResults(s, w);
     return ok({ home: home, away: away });
@@ -6972,14 +7449,14 @@
     }
   }
   /** A finished league match: both scores whole numbers, 0..T, adding up to exactly T. */
-  function checkLeagueRoundScore(T, home, away) {
+  function checkLeagueRoundScore(T, home, away, unit) {
     var has = function (v) { return v !== '' && v !== null && v !== undefined; };
     if (!has(home) || !has(away)) return fail('enter both scores.');
     var h = toInt(home), a = toInt(away);
     if (!isInt(h) || !isInt(a)) return fail('enter the scores as whole numbers.');
     if (h < 0 || a < 0) return fail('scores cannot be negative.');
-    if (h > T || a > T) return fail('a score cannot be more than ' + T + ' games.');
-    if (h + a !== T) return fail('a finished match has ' + T + ' games in total. These scores add up to ' + (h + a) + '.');
+    if (h > T || a > T) return fail('a score cannot be more than ' + T + ' ' + (unit || 'games') + '.');
+    if (h + a !== T) return fail('a finished match has ' + T + ' ' + (unit || 'games') + ' in total. These scores add up to ' + (h + a) + '.');
     return ok({ home: h, away: a });
   }
   function leagueRoundMatches(s, wid, round) { return leagueMatchesOfWeek(s, wid).filter(function (m) { return Number(m.round) === Number(round); }); }
@@ -7000,7 +7477,7 @@
     for (i = 0; i < ms.length; i++) {
       var x = given[ms[i].id], blank = function (v) { return v === '' || v === null || v === undefined; };
       if (!x || blank(x.home) || blank(x.away)) { missing++; continue; }
-      var c = checkLeagueRoundScore(T, x.home, x.away);
+      var c = checkLeagueRoundScore(T, x.home, x.away, weekFormat(s, w).unit);
       if (!c.ok) return fail('Match ' + (i + 1) + ': ' + c.error);
       prepared.push({ m: ms[i], home: c.home, away: c.away });
     }
@@ -7030,16 +7507,19 @@
   }
   function isMemberRow(r) { return !r.kind || r.kind === 'MEMBER'; }
   /** The points range of a division: { top, bottom } (winner and last place), by league and division order. */
-  function leaguePointsRange(s, l, d) {
+  function leaguePointsRange(s, l, d, w) {
     var tops = (l && LEAGUE_POINTS.tops[l.code]) || LEAGUE_POINTS.tops.DEFAULT;
-    var idx = l && d ? Math.max(divisionsOfLeague(s, l.id).map(function (x) { return x.id; }).indexOf(d.id), 0) : 0;
-    var top = tops[Math.min(idx, tops.length - 1)];
+    var ds = l && d ? divisionsOfLeague(s, l.id) : [], idx = Math.max(ds.map(function (x) { return x.id; }).indexOf(d && d.id), 0);
+    // up to three divisions: the table above, unchanged. 26dh, four or more: the same ladder goes on, 8 points per division, and the lowest division still
+    // pays 8 to 1 (League A 48, 40, 32, 24 ...; a 4-division Ladies league 32, 24, 16, 8). A played day keeps the ladder it was played with (pointsTop).
+    var top = ds.length > tops.length ? Math.max(tops[0], ds.length * LEAGUE_POINTS.places) - idx * LEAGUE_POINTS.places : tops[Math.min(idx, tops.length - 1)];
+    if (w && Number(w.pointsTop)) top = Number(w.pointsTop);
     return { top: top, bottom: Math.max(top - (((d && d.size) || LEAGUE_POINTS.places) - 1) * LEAGUE_POINTS.positionStep, 0) };
   }
   /** Ranking points for a finishing position in a division (see LEAGUE_POINTS): League A Div 1 48..41, Div 2 40..33, Div 3 32..25, League B 24..17, 16..9, 8..1. */
-  function leagueAwardPoints(s, l, d, pos) {
+  function leagueAwardPoints(s, l, d, pos, w) {
     if (!pos || pos < 1 || !l || !d) return 0;
-    return Math.max(0, leaguePointsRange(s, l, d).top - LEAGUE_POINTS.positionStep * (pos - 1));
+    return Math.max(0, leaguePointsRange(s, l, d, w).top - LEAGUE_POINTS.positionStep * (pos - 1));
   }
   /**
    * Recomputes and stores the ranking of one division day (called after every result).
@@ -7053,6 +7533,8 @@
    *  - A player who is out (replaced or absent) is placed last for the day: the one whose replacement finished lowest takes the last place,
    *    the next lowest the place above, and so on. They get the points of that forced position. On the weekly table everybody else moves up one place
    *    (`weekPosition`); the points of those who played still follow their real finishing position.
+   *  - 26dh: an assigned guest (leagueGuests) is a GUEST row too: no points, no standing, listed under all permanent players (weekPosition after the
+   *    last member, by the day's result, for display only). The permanent players are ranked and paid exactly as if the guest were a replacement.
    *  - `position` is the division standing after this day (total ranking points, then the match tie-breaks).
    */
   function rebuildLeagueRanking(s, wid) {
@@ -7060,7 +7542,8 @@
     if (!w) return;
     var d = divisionById(s, w.divisionId), l = leagueById(s, w.leagueId);
     var entries = entriesOfWeek(s, wid), played = leagueMatchesOfWeek(s, wid).filter(function (m) { return isPlayed(m) && hasScore(m); });
-    var pool = {};
+    var pool = {}, guestIds = {};
+    guestsOfWeek(s, wid).forEach(function (g) { guestIds[g.playerId] = true; });
     replacementPool(s, w.leagueId).forEach(function (m) { pool[m.playerId] = true; });
     // a sub who has since become a main player keeps the sub points of the days he played as a sub
     s.leagueRankings.forEach(function (r) { if (r.weekId === wid && r.kind === 'SUB') pool[r.playerId] = true; });
@@ -7077,7 +7560,7 @@
     }
     // 1. everybody who plays today, ordered by the day's result
     var parts = [];
-    entries.forEach(function (e) { var pid = entryParticipant(e); if (pid) parts.push({ id: pid, place: e.playerId, own: pid === e.playerId, st: statsOf(pid), pos: 0 }); });
+    entries.forEach(function (e) { var pid = entryParticipant(e); if (pid) parts.push({ id: pid, place: e.playerId, own: pid === e.playerId && !guestIds[e.playerId], guest: pid === e.playerId && !!guestIds[e.playerId], st: statsOf(pid), pos: 0 }); });
     var rType = rankingTypeOf(l);                                              // v26w: the league's ranking type orders the day
     rankRows(parts, rType, {
       v: function (x) { return { won: x.st.gamesFor, mp: x.st.points, diff: x.st.gamesFor - x.st.gamesAgainst, played: x.st.played }; },
@@ -7095,7 +7578,7 @@
     // 2. who is out. The one whose replacement finished lowest takes the last place, the next lowest the place above, and so on.
     //    An absent player nobody replaced counts as worse than any replacement; ties (and days without results) go by the time they dropped out.
     function worth(e) { var x = e.replacementId ? partOf[e.replacementId] : null; return e.replacementId ? (x && x.pos ? x.pos : 0) : 1e6; }
-    var outs = entries.map(function (e, i) { return { e: e, i: i }; }).filter(function (x) { return x.e.confirmed === 'NO'; })
+    var outs = entries.map(function (e, i) { return { e: e, i: i }; }).filter(function (x) { return x.e.confirmed === 'NO' && !guestIds[x.e.playerId]; })
       .sort(function (a, b) { return (worth(b.e) - worth(a.e)) || cmpStr(a.e.outAt || '', b.e.outAt || '') || (a.i - b.i); });
     var total = entries.length, forced = {};
     outs.forEach(function (x, k) { forced[x.e.id] = total - k; });
@@ -7108,6 +7591,7 @@
     function copyStats(r, st) { ['played', 'wins', 'losses', 'ties', 'gamesFor', 'gamesAgainst', 'points'].forEach(function (k) { r[k] = st[k]; }); }
     var members = [], others = [];
     entries.forEach(function (e) {
+      if (guestIds[e.playerId]) return;
       var out = e.confirmed === 'NO', r = base(e.playerId, entryParticipant(e), 'MEMBER');
       var x = out ? null : partOf[e.playerId];
       if (out) { r.out = true; r.forId = e.replacementId || ''; }
@@ -7115,14 +7599,15 @@
       members.push(r);
     });
     // a roster member without an entry (joined later) still gets a row, without points
-    if (w.weekNo >= (Number(l.movedWeek) || 0)) membersOfDivision(s, d.id).forEach(function (m) { if (!members.some(function (r) { return r.playerId === m.playerId; })) members.push(base(m.playerId, '', 'MEMBER')); });
+    if (w.weekNo >= (Number(l.movedWeek) || 0)) membersOfDivision(s, d.id).forEach(function (m) { if (!guestIds[m.playerId] && !members.some(function (r) { return r.playerId === m.playerId; })) members.push(base(m.playerId, '', 'MEMBER')); });
     parts.filter(function (x) { return !x.own; }).forEach(function (x) {
-      var sub = !!pool[x.id], r = base(x.id, x.id, sub ? 'SUB' : 'GUEST');
+      var sub = !x.guest && !!pool[x.id], r = base(x.id, x.id, sub ? 'SUB' : 'GUEST');
       if (members.some(function (m) { return m.id === r.id; })) r.id += '_r';
-      copyStats(r, x.st); r.forId = x.place; r.dayPosition = x.pos; r.weekPosition = x.pos;
-      if (sub) { r.awardPosition = x.pos; r.awardPoints = leagueAwardPoints(s, l, d, x.pos); }
+      copyStats(r, x.st); r.forId = x.guest ? '' : x.place; r.dayPosition = x.pos; r.weekPosition = x.pos;
+      if (sub) { r.awardPosition = x.pos; r.awardPoints = leagueAwardPoints(s, l, d, x.pos, w); }
       others.push(r);
     });
+    others.filter(function (r) { return r.kind === 'GUEST' && guestIds[r.playerId]; }).sort(function (a, b) { return a.dayPosition - b.dayPosition; }).forEach(function (r, i) { r.weekPosition = members.length + i + 1; });
     // 4. the weekly table: players who played their own place by result, then the ones who are out (first out last), then anybody else
     var own = members.filter(function (r) { return !r.out && r.dayPosition; }).sort(function (a, b) { return a.dayPosition - b.dayPosition; });
     var outRows = outs.map(function (x) { return members.filter(function (r) { return r.playerId === x.e.playerId; })[0]; }).reverse();
@@ -7130,7 +7615,7 @@
     own.concat(outRows, rest).forEach(function (r, i) { r.weekPosition = i + 1; });
     // the points follow the ADJUSTED weekly position: subs and guests are taken out of the main table (they only decide the order of the
     // absent players), everybody else moves up, the absent players fill the bottom places. A sub's own points use his raw finishing position.
-    own.concat(outRows).forEach(function (r) { r.awardPosition = played.length ? r.weekPosition : 0; r.awardPoints = leagueAwardPoints(s, l, d, r.awardPosition); });
+    own.concat(outRows).forEach(function (r) { r.awardPosition = played.length ? r.weekPosition : 0; r.awardPoints = leagueAwardPoints(s, l, d, r.awardPosition, w); });
     // 5. the standing after this day
     var prev = {};
     s.leagueRankings.forEach(function (r) {
@@ -7217,12 +7702,20 @@
       return (b.total - a.total) || cmpRankValues(rankingTypeOf(l), { won: a.gamesFor, mp: a.matchPoints, diff: a.diff, played: a.played }, { won: b.gamesFor, mp: b.matchPoints, diff: b.diff, played: b.played }) || cmpStr(a.name, b.name);
     });
     res.rankingType = rankingTypeOf(l);
+    if (scope === 'DIVISION') {      // 26dh: the guests of the last opened day, under every permanent player, without ranking points
+      var gw = weeksOf(s, sel.divisionId).filter(function (w) { return w.status !== 'SCHEDULED'; }).pop();
+      var rowsOf = gw ? guestRanking(s, gw.id) : [], gs = gw ? guestsOfWeek(s, gw.id) : [];
+      res.guestWeekNo = gs.length ? gw.weekNo : 0;
+      res.guests = gs.map(function (g) { var r = rowsOf.filter(function (x) { return x.playerId === g.playerId; })[0]; return { playerId: g.playerId, name: fullName(playerById(s, g.playerId)), home: guestHomeName(s, g), order: r ? r.weekPosition : 99, played: r ? r.played : 0, wins: r ? r.wins : 0, losses: r ? r.losses : 0, ties: r ? r.ties : 0, gamesFor: r ? r.gamesFor : 0, gamesAgainst: r ? r.gamesAgainst : 0 }; })
+        .sort(function (a, b) { return (a.order - b.order) || cmpStr(a.name, b.name); });
+      res.guests.forEach(function (g, i) { g.rank = res.rows.length + i + 1; });
+    }
     res.rows.forEach(function (r, i) { r.rank = i + 1; r.gamesWon = r.gamesFor; r.gamesLost = r.gamesAgainst; r.gamesDifference = r.diff; });
     return res;
   }
 
   // ---- statistics
-  function emptyGameStats() { return { leaguePoints: 0, subPoints: 0, played: 0, wins: 0, losses: 0, ties: 0, gamesFor: 0, gamesAgainst: 0, gamesPlayed: 0, winRate: 0, bestPartner: null }; }
+  function emptyGameStats() { return { leaguePoints: 0, subPoints: 0, played: 0, wins: 0, losses: 0, ties: 0, gamesFor: 0, gamesAgainst: 0, gamesPlayed: 0, pointsFor: 0, pointsAgainst: 0, winRate: 0, bestPartner: null }; }
   /** Stats of one player over league matches. filter: { leagueId, divisionId, weekId, weekNo }. Games played = games won + games lost. */
   function leagueStatsFor(s, userId, filter) {
     filter = filter || {};
@@ -7233,10 +7726,12 @@
       if (filter.divisionId && m.divisionId !== filter.divisionId) return;
       if (filter.weekId && m.weekId !== filter.weekId) return;
       if (filter.weekNo && m.weekNo !== filter.weekNo) return;
+      if (filter.official && guestOf(s, m.weekId, userId)) return;      // 26dh: guest matches are shown apart (guestHistory); the career totals count them
       var side = sideOfPlayer(s, m, userId);
       if (!side) return;
       var g = sideGames(s, m, userId), mates = sidePlayers(s, m, side).filter(function (x) { return x !== userId; });
-      st.played++; st.gamesFor += g.mine; st.gamesAgainst += g.theirs;
+      st.played++;
+      if (isPointsMatch(s, m)) { st.pointsFor += g.mine; st.pointsAgainst += g.theirs; } else { st.gamesFor += g.mine; st.gamesAgainst += g.theirs; }      // 26dh: points are never added to games
       var o = g.mine > g.theirs ? 'w' : g.mine < g.theirs ? 'l' : 't';
       if (o === 'w') st.wins++; else if (o === 'l') st.losses++; else st.ties++;
       mates.forEach(function (pid) {
@@ -7289,6 +7784,7 @@
         if (asReplacement && w.status !== 'GENERATED' && w.status !== 'FINISHED') return;   // a replacement's record starts when the matches are ready
         var rec = divs[e.divisionId] || (divs[e.divisionId] = { member: false, weeks: [] });
         var played = entryParticipant(e) === userId && (w.status === 'GENERATED' || w.status === 'FINISHED');
+        if (own && isGuestEntry(s, e)) return;      // 26dh: guest days have their own history (guestHistory)
         var rk = s.leagueRankings.filter(function (r) { return r.weekId === w.id && r.playerId === userId && (own ? isMemberRow(r) : r.kind === 'SUB' || r.kind === 'GUEST'); })[0];
         rec.weeks.push({ weekNo: w.weekNo, date: w.date, status: w.status, played: played, asReplacement: asReplacement, out: !!(rk && rk.out), sub: !!(rk && rk.kind === 'SUB'),
           position: rk && own ? rk.position : 0, weekPosition: rk ? rk.weekPosition : 0, points: rk && played ? rk.points : 0, awardPosition: rk ? rk.awardPosition : 0, awardPoints: rk ? rk.awardPoints : 0 });
@@ -7298,7 +7794,7 @@
         var weeks = rec.weeks.sort(function (a, b) { return a.weekNo - b.weekNo; });
         var played = weeks.filter(function (x) { return x.played; });
         var positions = played.filter(function (x) { return x.position; }).map(function (x) { return x.position; });
-        var stats = leagueStatsFor(s, userId, { divisionId: did });
+        var stats = leagueStatsFor(s, userId, { divisionId: did, official: true });
         out.push({ leagueId: l.id, leagueName: l.name, divisionId: did, divisionName: d ? d.name : '', member: rec.member, asReplacement: weeks.some(function (x) { return x.asReplacement; }),
           weeksPlayed: played.length, bestPosition: positions.length ? Math.min.apply(null, positions) : 0, lastPosition: positions.length ? positions[positions.length - 1] : 0,
           status: l.status, startDate: l.startDate, weeks: weeks, stats: stats });
@@ -7320,7 +7816,7 @@
       played: played, matches: played, wins: wins, losses: t.losses + lg.losses + pm.losses, ties: t.ties + lg.ties + pm.ties, tieMatches: t.ties + lg.ties + pm.ties, winRate: winRatePct(wins, played), setsWon: setsWon, setsLost: setsLost,
       playerMatches: pm.totalMatches,
       gamesPlayed: gf + ga, gamesWon: gf, gamesLost: ga, tournaments: t.tournaments, titles: t.titles,
-      tournamentMatches: t.played, leagueMatches: lg.played, leaguePoints: lg.leaguePoints, subPoints: lg.subPoints, leagueParticipation: hist.length, leagueHistory: hist
+      tournamentMatches: t.played, leagueMatches: lg.played, leaguePointsScored: lg.pointsFor, leaguePointsConceded: lg.pointsAgainst, leaguePoints: lg.leaguePoints, subPoints: lg.subPoints, leagueParticipation: hist.length, leagueHistory: hist
     };
   }
 
@@ -7358,7 +7854,7 @@
   /** The league data one person may receive (used by the server before it sends the state, and by the screens). */
   function leagueStateFor(s, userId, role) {
     var out = {};
-    if (isOrganizerRole(role !== undefined ? role : playerRole(s, userId))) { LEAGUE_KEYS.forEach(function (k) { out[k] = s[k] || []; }); return out; }
+    if (isOrganizerRole(role !== undefined ? role : playerRole(s, userId))) { LEAGUE_KEYS.forEach(function (k) { out[k] = s[k] || []; }); out.leagueAudit = s.leagueAudit || []; return out; }
     var acc = leagueAccess(s, userId);
     var seesWeek = function (w) {
       if (!w) return false;
@@ -7378,6 +7874,9 @@
     out.leagueDivisions = (s.leagueDivisions || []).filter(function (d) { return acc.divisions[d.id]; });
     out.leagueMembers = (s.leagueMembers || []).filter(function (m) { return (m.kind === 'MEMBER' && acc.divisions[m.divisionId] === 'FULL') || (m.kind === 'WAITING' && m.playerId === userId); });
     out.leagueWeeks = (s.leagueWeeks || []).filter(seesWeek);
+    // 26dh: guests are part of the day everybody of the division sees; who assigned them, and the audit history, stay with the organizers
+    out.leagueGuests = (s.leagueGuests || []).filter(function (g) { var w = weekById(s, g.weekId); return g.playerId === userId || (seesWeek(w) && acc.divisions[w.divisionId] === 'FULL'); }).map(function (g) { return Object.assign({}, g, { createdBy: '', createdAt: '', homeName: guestHomeName(s, g) }); });
+    out.leagueAudit = [];
     var full = function (w) { return !!w && (acc.divisions[w.divisionId] === 'FULL' || w.divOrganizerId === userId); };
     var inMatch = function (m) { return m.homePlayerIds.indexOf(userId) >= 0 || m.awayPlayerIds.indexOf(userId) >= 0; };
     // outside his own division(s) (a sub, the waiting list, a former member) a player only gets his own entries, matches and ranking lines
@@ -7387,7 +7886,7 @@
     out.leagueRankings = (s.leagueRankings || []).filter(function (r) {
       var w = weekById(s, r.weekId);
       if (!seesContent(w)) return false;
-      return full(w) ? (isMemberRow(r) || r.playerId === userId) : (r.playerId === userId || r.playedBy === userId);
+      return full(w) ? (isMemberRow(r) || r.playerId === userId || (r.kind === 'GUEST' && !!guestOf(s, r.weekId, r.playerId))) : (r.playerId === userId || r.playedBy === userId);
     });
     return out;
   }
@@ -7396,6 +7895,7 @@
     var o = {};
     Object.keys(s).forEach(function (k) { o[k] = s[k]; });
     LEAGUE_KEYS.forEach(function (k) { o[k] = v[k]; });
+    o.leagueAudit = v.leagueAudit || [];
     return o;
   }
 
@@ -7414,8 +7914,8 @@
     var myMember = v.leagueMembers.filter(function (m) { return m.playerId === userId && m.leagueId === league.id; })[0];
     var div = by(divs, sel.divisionId) || (myMember && by(divs, myMember.divisionId)) || divs[0] || null;
     res.league = { id: league.id, name: league.name, gender: league.gender, startDate: league.startDate, weeks: league.weeks, totalGames: league.totalGames, weekday: league.weekday, weekdayLabel: weekdayLabel(league.weekday),
-      startTime: league.startTime, endTime: league.endTime, status: league.status, courts: league.courtIds.map(function (id) { return courtName(s, id); }) };
-    res.divisions = divs.map(function (d) { return { id: d.id, name: d.name, number: d.number, startTime: d.startTime, endTime: d.endTime, mine: !!myMember && myMember.divisionId === d.id }; });
+      startTime: league.startTime, endTime: league.endTime, status: league.status, format: divisionFormat(s, div), courts: league.courtIds.map(function (id) { return courtName(s, id); }) };
+    res.divisions = divs.map(function (d) { return { id: d.id, name: d.name, number: d.number, startTime: d.startTime, endTime: d.endTime, mine: !!myMember && myMember.divisionId === d.id, format: divisionFormat(s, d) }; });
     if (!div) return res;
     var weeks = v.leagueWeeks.filter(function (w) { return w.divisionId === div.id; }).sort(function (a, b) { return a.weekNo - b.weekNo; });
     res.weeks = weeks.map(function (w) { return { id: w.id, weekNo: w.weekNo, date: w.date, status: w.status, statusLabel: WEEK_STATUS_LABEL[w.status] }; });
@@ -7430,8 +7930,8 @@
     var nm = function (id) { return fullName(playerById(s, id)); };
     var myEntry = entries.filter(function (e) { return e.playerId === userId; })[0] || null;
     res.week = {
-      id: wk.id, weekNo: wk.weekNo, date: wk.date, status: wk.status, statusLabel: WEEK_STATUS_LABEL[wk.status], totalGames: weekTotalGames(s, wk), division: { id: div.id, name: div.name, startTime: div.startTime, endTime: div.endTime },
-      entries: entries.map(function (e) { var p = entryParticipant(e); return { id: e.id, playerId: e.playerId, name: nm(e.playerId), confirmed: e.confirmed, replacementId: e.replacementId, replacementName: e.replacementId ? nm(e.replacementId) : '', playing: p, playingName: p ? nm(p) : '', lastPosition: e.lastPosition, isMe: e.playerId === userId, meReplacing: e.replacementId === userId && e.confirmed === 'NO' }; })
+      id: wk.id, weekNo: wk.weekNo, date: wk.date, status: wk.status, statusLabel: WEEK_STATUS_LABEL[wk.status], totalGames: weekTotalGames(s, wk), format: weekFormat(s, wk), division: { id: div.id, name: div.name, startTime: div.startTime, endTime: div.endTime },
+      entries: entries.map(function (e) { var p = entryParticipant(e); return { id: e.id, playerId: e.playerId, name: nm(e.playerId), confirmed: e.confirmed, replacementId: e.replacementId, replacementName: e.replacementId ? nm(e.replacementId) : '', playing: p, playingName: p ? nm(p) : '', lastPosition: e.lastPosition, guest: isGuestEntry(v, e), home: isGuestEntry(v, e) ? guestHomeName(s, guestOf(v, wk.id, e.playerId)) : '', isMe: e.playerId === userId, meReplacing: e.replacementId === userId && e.confirmed === 'NO' }; })
         .sort(function (a, b) { return (a.lastPosition || 99) - (b.lastPosition || 99) || cmpStr(a.name, b.name); }),
       myEntry: myEntry ? { id: myEntry.id, confirmed: myEntry.confirmed, replacementName: myEntry.replacementId ? nm(myEntry.replacementId) : '' } : null,
       canConfirm: !!myEntry && wk.status === 'OPEN',
@@ -7440,10 +7940,10 @@
         return { id: m.id, round: m.round, time: m.time, court: courtName(s, m.courtId), status: matchStatus(m), home: m.homePlayerIds.map(nm), away: m.awayPlayerIds.map(nm), homeIds: m.homePlayerIds.slice(), awayIds: m.awayPlayerIds.slice(), homeScore: m.homeScore, awayScore: m.awayScore, mine: !!side,
           outcome: side ? outcomeForPlayer(s, m, userId) : null };
       }),
-      ranking: rank.map(function (r) { return { position: r.position, weekPosition: r.weekPosition, out: !!r.out, awardPosition: r.awardPosition, awardPoints: r.awardPoints, totalAward: r.totalAward, playerId: r.playerId, name: nm(r.playerId), playedBy: r.playedBy, playedByName: r.playedBy && r.playedBy !== r.playerId ? nm(r.playedBy) : '', played: r.played, wins: r.wins, losses: r.losses, ties: r.ties, gamesFor: r.gamesFor, gamesAgainst: r.gamesAgainst, points: r.points, totalPoints: r.totalPoints, isMe: r.playerId === userId || r.playedBy === userId }; }),
+      ranking: rank.concat(guestRanking(v, wk.id)).map(function (r) { return { guest: r.kind === 'GUEST', home: r.kind === 'GUEST' ? guestHomeName(s, guestOf(v, wk.id, r.playerId)) : '', position: r.position, weekPosition: r.weekPosition, out: !!r.out, awardPosition: r.awardPosition, awardPoints: r.awardPoints, totalAward: r.totalAward, playerId: r.playerId, name: nm(r.playerId), playedBy: r.playedBy, playedByName: r.playedBy && r.playedBy !== r.playerId ? nm(r.playedBy) : '', played: r.played, wins: r.wins, losses: r.losses, ties: r.ties, gamesFor: r.gamesFor, gamesAgainst: r.gamesAgainst, points: r.points, totalPoints: r.totalPoints, isMe: r.playerId === userId || r.playedBy === userId }; }),
       hasContent: visibleContent
     };
-    var myRank = rank.filter(function (r) { return r.playerId === userId; })[0] || rank.filter(function (r) { return r.playedBy === userId; })[0];
+    var myRank = rank.filter(function (r) { return r.playerId === userId; })[0] || rank.filter(function (r) { return r.playedBy === userId; })[0] || guestRanking(v, wk.id).filter(function (r) { return r.playerId === userId; })[0];
     res.week.myRank = myRank ? { position: myRank.position, weekPosition: myRank.weekPosition, points: myRank.points, totalPoints: myRank.totalPoints, awardPoints: myRank.awardPoints, totalAward: myRank.totalAward, out: !!myRank.out } : null;
     // the ranking grids: this division, and every division of the league for league players (positions 1 to 24)
     res.canOverall = !!myMember;
@@ -7454,7 +7954,10 @@
     res.mySubPoints = leagueStatsFor(v, userId, { leagueId: league.id }).subPoints;
     res.week.myStats = leagueStatsFor(v, userId, { weekId: wk.id });
     res.week.myStats.bestPartner = res.week.myStats.bestPartner;
-    res.leagueStats = leagueStatsFor(v, userId, { leagueId: league.id });
+    res.leagueStats = leagueStatsFor(v, userId, { leagueId: league.id, official: true });
+    res.myGuest = isGuestEntry(v, myEntry || { weekId: '', playerId: '' });
+    // 26dh: every open day the player is a guest on, whatever division is shown, so the answer is never overlooked
+    res.guestDays = v.leagueGuests.filter(function (g) { return g.playerId === userId; }).map(function (g) { var w = weekById(v, g.weekId), gd = divisionById(v, g.divisionId), e = by(v.leagueEntries, leagueEntryId(g.weekId, userId)); return w && gd && w.status !== 'FINISHED' ? { weekId: w.id, leagueId: g.leagueId, leagueName: (leagueById(v, g.leagueId) || {}).name || '', divisionId: gd.id, divisionName: gd.name, home: guestHomeName(s, g), weekNo: w.weekNo, date: w.date, startTime: gd.startTime, endTime: gd.endTime, status: w.status, entryId: e ? e.id : '', confirmed: e ? e.confirmed : '' } : null; }).filter(Boolean);
     return res;
   }
   /**
@@ -7469,8 +7972,8 @@
       var div = (mem && mem.kind === 'MEMBER' && by(divs, mem.divisionId)) || divs[0] || null;
       var weeks = div ? v.leagueWeeks.filter(function (w) { return w.divisionId === div.id; }).sort(function (a, b) { return a.weekNo - b.weekNo; }) : [];
       var w = weeks.filter(function (x) { return x.date >= today && x.status !== 'FINISHED'; })[0] || weeks.filter(function (x) { return x.date >= today; })[0] || weeks[weeks.length - 1] || null;
-      var role = mem && mem.kind === 'WAITING' ? 'WAITING' : mem && mem.kind === 'MEMBER' ? 'MEMBER' : 'SUB';
-      return { id: l.id, name: l.name, imageUrl: l.imageUrl || '', code: l.code || '', gender: l.gender, role: role, divisionName: role === 'MEMBER' && div ? div.name : role === 'WAITING' ? 'Waiting list · ' + waitingPosition(s, l.id, userId) : 'Sub player', categoryLabel: l.gender === 'FEMALE' ? 'Ladies' : 'Mixed',
+      var role = mem && mem.kind === 'WAITING' ? 'WAITING' : mem && mem.kind === 'MEMBER' ? 'MEMBER' : v.leagueGuests.some(function (g) { return g.leagueId === l.id && g.playerId === userId; }) ? 'GUEST' : 'SUB';
+      return { id: l.id, name: l.name, imageUrl: l.imageUrl || '', code: l.code || '', gender: l.gender, role: role, divisionName: role === 'MEMBER' && div ? div.name : role === 'WAITING' ? 'Waiting list · ' + waitingPosition(s, l.id, userId) : role === 'GUEST' ? 'Guest player' : 'Sub player', categoryLabel: l.gender === 'FEMALE' ? 'Ladies' : 'Mixed',
         date: w ? w.date : l.startDate, weekNo: w ? w.weekNo : 0, weeks: l.weeks, status: w ? 'Week ' + w.weekNo + ' of ' + l.weeks + ' · ' + WEEK_STATUS_LABEL[w.status] : 'Starts ' + shortDay(l.startDate) };
     });
   }
@@ -7840,16 +8343,22 @@
     var v = applyLeagueView(s, userId, 'player'), l = by(v.leagues, leagueId);      // an organizer who plays sees his own player view
     if (!l) return null;
     var mem = v.leagueMembers.filter(function (m) { return m.leagueId === l.id && m.playerId === userId; })[0];
-    var role = mem && mem.kind === 'MEMBER' ? 'MEMBER' : mem && mem.kind === 'WAITING' ? 'WAITING' : 'SUB';
+    var role = mem && mem.kind === 'MEMBER' ? 'MEMBER' : mem && mem.kind === 'WAITING' ? 'WAITING' : v.leagueGuests.some(function (g) { return g.leagueId === l.id && g.playerId === userId; }) ? 'GUEST' : 'SUB';
     var dname = function (id) { var d = divisionById(v, id); return d ? d.name : ''; };
     var nm = function (id) { return fullName(playerById(s, id)); };
-    var info = { leagueId: l.id, leagueName: l.name, code: l.code || '', role: role, currentDivision: '', pastDivision: '', sameAsLast: false, hasPast: false,
-      overall: null, stats: leagueStatsFor(v, userId, { leagueId: l.id }), weeks: [], waitingPosition: role === 'WAITING' ? waitingPosition(s, l.id, userId) : 0 };
+    var info = { leagueId: l.id, leagueName: l.name, code: l.code || '', guest: guestHistory(v, userId, l.id), role: role, currentDivision: '', pastDivision: '', sameAsLast: false, hasPast: false,
+      overall: null, stats: leagueStatsFor(v, userId, { leagueId: l.id, official: true }), moves: [], weeks: [], waitingPosition: role === 'WAITING' ? waitingPosition(s, l.id, userId) : 0 };
     if (role === 'MEMBER') {
       var opened = v.leagueWeeks.filter(function (w) { return w.leagueId === l.id && w.status !== 'SCHEDULED'; }), latest = opened.reduce(function (a, w) { return Math.max(a, w.weekNo); }, 0);
-      var own = v.leagueEntries.filter(function (e) { return e.leagueId === l.id && e.playerId === userId; }).map(function (e) { return { e: e, w: weekById(v, e.weekId) }; })
+      var own = v.leagueEntries.filter(function (e) { return e.leagueId === l.id && e.playerId === userId && !isGuestEntry(v, e); }).map(function (e) { return { e: e, w: weekById(v, e.weekId) }; })
         .filter(function (x) { return x.w && x.w.status !== 'SCHEDULED'; }).sort(function (a, b) { return a.w.weekNo - b.w.weekNo; });
       info.currentDivision = dname(mem.divisionId);
+      // 26dh: how the permanent division changed from one league day to the next
+      own.concat([{ e: { divisionId: mem.divisionId }, w: null }]).reduce(function (a, x) {
+        var from = a && divisionById(v, a.e.divisionId), to = divisionById(v, x.e.divisionId);
+        if (from && to && from.id !== to.id) info.moves.push({ afterWeek: a.w.weekNo, up: to.number < from.number, from: from.name, to: to.name });
+        return x;
+      }, null);
       var before = own.filter(function (x) { return x.w.weekNo < latest; }), prev = before[before.length - 1];
       if (prev) { info.hasPast = true; info.pastDivision = dname(prev.e.divisionId); info.sameAsLast = prev.e.divisionId === mem.divisionId; }
       var g = leagueRankingGrid(v, { leagueId: l.id, scope: 'OVERALL' }), row = g.rows.filter(function (r) { return r.playerId === userId; })[0];
@@ -7865,14 +8374,14 @@
     info.weeks = Object.keys(days).map(function (wid) { return weekById(v, wid); }).filter(function (w) { return w && (w.status === 'GENERATED' || w.status === 'FINISHED'); })
       .sort(function (a, b) { return b.weekNo - a.weekNo; }).map(function (w) {
         var rk = v.leagueRankings.filter(function (r) { return r.weekId === w.id && r.playerId === userId; })[0];
-        var asSub = !!rk && rk.kind === 'SUB', pts = rk ? (rk.awardPoints || 0) : 0;
+        var asSub = !!rk && rk.kind === 'SUB', asGuest = !!guestOf(v, w.id, userId), pts = rk ? (rk.awardPoints || 0) : 0;
         var matches = v.leagueMatches.filter(function (m) { return m.weekId === w.id && (m.homePlayerIds.indexOf(userId) >= 0 || m.awayPlayerIds.indexOf(userId) >= 0); }).sort(function (a, b) { return a.slot - b.slot; }).map(function (m) {
           var side = sideOfPlayer(v, m, userId);
           return { id: m.id, round: m.round, time: m.time, court: courtName(s, m.courtId), status: matchStatus(m), home: m.homePlayerIds.map(nm), away: m.awayPlayerIds.map(nm), homeIds: m.homePlayerIds.slice(), awayIds: m.awayPlayerIds.slice(), homeScore: m.homeScore, awayScore: m.awayScore,
             mine: true, side: side, outcome: isPlayed(m) && hasScore(m) ? outcomeForPlayer(v, m, userId) : null };
         });
-        return { weekId: w.id, weekNo: w.weekNo, date: w.date, status: w.status, statusLabel: WEEK_STATUS_LABEL[w.status], divisionName: role === 'MEMBER' || !asSub ? dname(w.divisionId) : '', asSub: asSub,
-          points: pts, weekPosition: rk && !asSub ? rk.weekPosition : 0, totalGames: weekTotalGames(s, w), matches: matches };
+        return { weekId: w.id, weekNo: w.weekNo, date: w.date, status: w.status, statusLabel: WEEK_STATUS_LABEL[w.status], divisionName: role === 'MEMBER' || !asSub ? dname(w.divisionId) : '', asSub: asSub, asGuest: asGuest,
+          points: pts, weekPosition: rk && !asSub ? rk.weekPosition : 0, totalGames: weekTotalGames(s, w), format: weekFormat(s, w), matches: matches };
       });
     return info;
   }
@@ -7885,6 +8394,7 @@
     });
     s.leagueMembers = s.leagueMembers.filter(function (m) { return m.playerId !== userId; });
     s.leagueEntries = s.leagueEntries.filter(function (e) { return e.playerId !== userId; });
+    s.leagueGuests = s.leagueGuests.filter(function (g) { return g.playerId !== userId; });
     s.leagueEntries.forEach(function (e) { if (e.replacementId === userId) { e.replacementId = ''; e.confirmed = ''; weeksTouched[e.weekId] = true; } });
     s.leagueRankings = s.leagueRankings.filter(function (r) { return r.playerId !== userId && r.playedBy !== userId; });
     Object.keys(weeksTouched).forEach(function (wid) { if (weekById(s, wid)) rebuildLeagueRanking(s, wid); });
@@ -8120,6 +8630,8 @@
     addMedia: addMedia, updateMedia: updateMedia, deleteMedia: deleteMedia,
     markPlayerAlertsRead: markPlayerAlertsRead, markAdminAlertsRead: markAdminAlertsRead,
     // league module (v12)
+    LEAGUE_MIN_DIVISIONS: LEAGUE_MIN_DIVISIONS, LEAGUE_MAX_DIVISIONS: LEAGUE_MAX_DIVISIONS, LEAGUE_AUDIT_LABEL: LEAGUE_AUDIT_LABEL, leagueAuditOf: leagueAuditOf, divisionFormat: divisionFormat, weekFormat: weekFormat, isPointsMatch: isPointsMatch, addLeagueDivision: addLeagueDivision, removeLeagueDivision: removeLeagueDivision, divisionRemovalBlock: divisionRemovalBlock,
+    guestsOfWeek: guestsOfWeek, guestOf: guestOf, isGuestEntry: isGuestEntry, guestHomeName: guestHomeName, guestWeek: guestWeek, guestOptions: guestOptions, guestRanking: guestRanking, guestHistory: guestHistory, homeMembership: homeMembership, addLeagueGuest: addLeagueGuest, removeLeagueGuest: removeLeagueGuest, leagueCyclePreview: leagueCyclePreview, leagueOverview: leagueOverview,
     LEAGUE_KEYS: LEAGUE_KEYS, LEAGUE_PRESETS: LEAGUE_PRESETS, LEAGUE_DIV_SIZE: LEAGUE_DIV_SIZE, WEEK_STATUS_LABEL: WEEK_STATUS_LABEL, LADIES_ONLY_MSG: LADIES_ONLY_MSG,
     leagueById: leagueById, divisionById: divisionById, weekById: weekById, leagueMatchById: leagueMatchById, divisionsOfLeague: divisionsOfLeague, divisionsByStartTime: divisionsByStartTime, membersOfDivision: membersOfDivision,
     replacementPool: replacementPool, weeksOf: weeksOf, entriesOfWeek: entriesOfWeek, leagueMatchesOfWeek: leagueMatchesOfWeek, leagueCourts: leagueCourts, entryParticipant: entryParticipant,
