@@ -1701,6 +1701,8 @@ Deploy: run 51, then `supabase functions deploy api`, then upload the site.
 - Deleting a league that has results: admins only, and the league's name must be typed.
 - Fixed: on phones the page stayed dimmed after picking a player from a league list.
 - Unchanged: ranking calculation, points and tie-breaks. 150 random seasons gave the same result in the old and the new engine.
+- 26dh-2: adding a division to an existing league failed on the live database server (a new league day was saved together with changed ones and got an
+  empty Div Organizer). Rows are now saved in groups with the same columns, and the API tests treat a missing column as the real server does.
 
 Database: `supabase/63_league_divisions_guests.sql` (only adds). Apps Script `SCHEMA_VERSION` is now '32'.
 **Deploy in this order:** SQL 63, then the `api` function (Azure: `python3 azure/setup.py sql supabase/63_league_divisions_guests.sql`, then

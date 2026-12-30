@@ -181,7 +181,10 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
     for (const part of chunks(plan.draws.del, 200)) must(await db.from('draws').delete().in('id', part));
     plan.draws.del = [];
     for (const key of tables) {
-      await Promise.all(chunks(plan[key].up, 500).map(async (part) => must(await db.from(TABLE_OF[key] || key).upsert(part, { onConflict: 'id' }))));
+      // Rows of one request must name the same columns: PostgREST writes null into a column that a row leaves out, instead of its default (26dh).
+      const same = new Map();
+      for (const r of plan[key].up) { const k = Object.keys(r).join(); if (!same.has(k)) same.set(k, []); same.get(k).push(r); }
+      await Promise.all([...same.values()].flatMap((rows) => chunks(rows, 500)).map(async (part) => must(await db.from(TABLE_OF[key] || key).upsert(part, { onConflict: 'id' }))));
     }
     // removed players: delete the login too
     if (plan.players.del.length) {

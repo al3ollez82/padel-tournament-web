@@ -59,7 +59,8 @@ function builder(table) {
         if (st.range) text += ` limit ${st.range[1] - st.range[0] + 1} offset ${st.range[0]}`; else if (st.limit) text += ` limit ${st.limit}`;
       } else if (st.op === 'insert' || st.op === 'upsert') {
         const keys = [...new Set(st.rows.flatMap((r) => Object.keys(r)))];
-        const vals = st.rows.map((r) => '(' + keys.map((k) => (r[k] === undefined ? 'default' : p(r[k]))).join(',') + ')').join(',');
+        // like PostgREST: every row of one call gets every column of the call, and what a row leaves out is null (not the column's default)
+        const vals = st.rows.map((r) => '(' + keys.map((k) => p(r[k] === undefined ? null : r[k])).join(',') + ')').join(',');
         text = `insert into public.${q(table)} (${keys.map(q).join(',')}) values ${vals}`;
         if (st.op === 'upsert') text += ` on conflict (${q(st.conflict)}) do update set ` + keys.filter((k) => k !== st.conflict).map((k) => `${q(k)} = excluded.${q(k)}`).join(',');
       } else if (st.op === 'update') {
