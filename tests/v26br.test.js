@@ -78,7 +78,7 @@ t('browser wiring: Events tab for organizers, Tournaments keeps its name, script
 t('schema: the four places know the new tournament columns', () => {
   assert.ok(/'eventId', 'isDraft'\]/.test(read('supabase/functions/api/core.js')));
   const gs = read('apps-script/Code.template.gs');
-  assert.ok(/\['eventId', 's'\], \['isDraft', 'b'\]/.test(gs) && /SCHEMA_VERSION = '31'/.test(gs));
+  assert.ok(/\['eventId', 's'\], \['isDraft', 'b'\]/.test(gs) && /SCHEMA_VERSION = '3[1-9]'/.test(gs));
   const sql = read('supabase/51_events.sql');
   assert.ok(/add column if not exists "eventId"/.test(sql) && /add column if not exists "isDraft"/.test(sql));
   assert.ok(read('supabase/tests/run.mjs').indexOf("'51_events.sql'") > 0 && read('supabase/tests/api.test.mjs').indexOf("'51_events.sql'") > 0);

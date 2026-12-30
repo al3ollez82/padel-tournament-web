@@ -1806,3 +1806,13 @@ a.alert.linked:hover, a.alert.linked:focus-visible { background: var(--surface-h
 .consent-box p { margin: 0; }
 .consent-row { display: flex; align-items: flex-start; gap: 10px; font-size: .95em; line-height: 1.4; cursor: pointer; }
 .consent-row input[type=checkbox] { width: 22px; height: 22px; min-width: 22px; margin: 1px 0 0; accent-color: var(--gold, currentColor); }
+/* 26dh: guest players and the division dashboard */
+.pill.lg-guest { background: transparent; border: 1px dashed var(--accent); color: var(--ivory); letter-spacing: .04em; font-weight: 700; }
+.lg-table tr.lg-guest-row td { border-top: 1px dashed var(--line); }
+.lg-grid td.lg-guest-cell { text-align: left; white-space: normal; }
+.lg-divcfg { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; min-width: 0; }
+.lg-review { max-height: 60vh; overflow-y: auto; overflow-x: hidden; }
+.lg-review h3 { font-size: 1rem; margin: 14px 0 6px; }
+.card.lg-log { padding: 10px 12px; }
+.lg-log p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.lg-title .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }

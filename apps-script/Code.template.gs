@@ -29,7 +29,7 @@ var ADMIN_PASSWORD = 'change-me-now';   // CHANGE THIS before sharing the site
 // paste the sheet's ID (the long text between /d/ and /edit in its address).
 var SPREADSHEET_ID = '';
 var TOKEN_DAYS = 7;
-var SCHEMA_VERSION = '31';
+var SCHEMA_VERSION = '32';
 var IMAGE_FOLDER = 'JVT Padel Community Images';   // Google Drive folder that receives uploaded pictures
 var MAX_IMAGE_BYTES = 2000000;
 
@@ -48,10 +48,12 @@ var TABLES = {
   // v11/v12: leagues. League A / League B / Ladies Beginners, each with divisions of 8, weekly league days, a confirmation list
   // per day, Americano matches and a ranking stored per week and division. weekday: 0 = Sunday ... 6 = Saturday.
   Leagues: [['id', 's'], ['name', 's'], ['season', 's'], ['status', 's'], ['createdAt', 's'],
-    ['code', 's'], ['gender', 's'], ['startDate', 's'], ['weeks', 'n'], ['totalGames', 'n'], ['weekday', 'n'], ['startTime', 's'], ['endTime', 's'], ['courtIds', 'l'], ['movedWeek', 'nn'], ['movementWeek', 'nn'], ['imageUrl', 's'], ['rankingType', 's'], ['closedAt', 's'], ['podium', 's']],
-  LeagueDivisions: [['id', 's'], ['leagueId', 's'], ['name', 's'], ['number', 'n'], ['startTime', 's'], ['endTime', 's'], ['size', 'n'], ['courtIds', 'l'], ['promote', 'nn'], ['demote', 'nn']],   // v19: promotion / demotion per week
+    ['code', 's'], ['gender', 's'], ['startDate', 's'], ['weeks', 'n'], ['totalGames', 'n'], ['weekday', 'n'], ['startTime', 's'], ['endTime', 's'], ['courtIds', 'l'], ['movedWeek', 'nn'], ['movementWeek', 'nn'], ['imageUrl', 's'], ['rankingType', 's'], ['closedAt', 's'], ['podium', 's'], ['maxGuestsPerDivision', 'n'], ['maxGuestAppearances', 'n']],
+  LeagueDivisions: [['id', 's'], ['leagueId', 's'], ['name', 's'], ['number', 'n'], ['startTime', 's'], ['endTime', 's'], ['size', 'n'], ['courtIds', 'l'], ['promote', 'nn'], ['demote', 'nn'], ['scoringSystem', 's'], ['scoringTarget', 'n']],   // 26dh: own scoring format; v19: promotion / demotion per week
   LeagueMembers: [['id', 's'], ['leagueId', 's'], ['divisionId', 's'], ['playerId', 's'], ['kind', 's'], ['joinedOn', 's'], ['seed', 'n']],   // v19: kind MEMBER | REPLACEMENT (sub list) | WAITING (waiting list; seed = queue place)
-  LeagueWeeks: [['id', 's'], ['leagueId', 's'], ['divisionId', 's'], ['weekNo', 'n'], ['date', 's'], ['status', 's'], ['courtIds', 'l'], ['totalGames', 'n'], ['divOrganizerId', 's'], ['regeneratedAt', 's'], ['regeneratedBy', 's']],
+  LeagueWeeks: [['id', 's'], ['leagueId', 's'], ['divisionId', 's'], ['weekNo', 'n'], ['date', 's'], ['status', 's'], ['courtIds', 'l'], ['totalGames', 'n'], ['divOrganizerId', 's'], ['regeneratedAt', 's'], ['regeneratedBy', 's'], ['scoringSystem', 's'], ['pointsTop', 'n']],
+  LeagueGuests: [['id', 's'], ['leagueId', 's'], ['divisionId', 's'], ['weekId', 's'], ['weekNo', 'n'], ['playerId', 's'], ['homeLeagueId', 's'], ['homeDivisionId', 's'], ['createdBy', 's'], ['createdAt', 's']],   // 26dh
+  LeagueAudit: [['id', 's'], ['leagueId', 's'], ['leagueName', 's'], ['at', 's'], ['byId', 's'], ['action', 's'], ['divisionId', 's'], ['playerId', 's'], ['detail', 's']],
   LeagueEntries: [['id', 's'], ['leagueId', 's'], ['divisionId', 's'], ['weekId', 's'], ['playerId', 's'], ['confirmed', 's'], ['replacementId', 's'], ['lastPosition', 'n'], ['outAt', 's'], ['changedBy', 's'], ['changedAt', 's']],
   LeagueMatches: [['id', 's'], ['leagueId', 's'], ['divisionId', 's'], ['weekId', 's'], ['weekNo', 'n'], ['round', 'n'], ['slot', 'n'], ['date', 's'], ['time', 's'], ['courtId', 's'],
     ['homePlayerIds', 'l'], ['awayPlayerIds', 'l'], ['homeScore', 'nn'], ['awayScore', 'nn'], ['status', 's']],
@@ -82,7 +84,7 @@ var TABLES = {
   Settings: [['id', 's'], ['value', 's']]
 };
 // state key -> sheet name (Players is handled separately: it also holds password hashes)
-var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leagueMembers: 'LeagueMembers', leagueWeeks: 'LeagueWeeks', leagueEntries: 'LeagueEntries', leagueMatches: 'LeagueMatches', leagueRankings: 'LeagueRankings', tournaments: 'Tournaments', teams: 'Teams', waitingList: 'WaitingList', playerMatches: 'PlayerMatches', pairs: 'Pairs', groups: 'Groups', matches: 'Matches', draws: 'Draws', drawTeams: 'DrawTeams', media: 'Media', alerts: 'Alerts', approvalLog: 'ApprovalLog', courts: 'Courts', settings: 'Settings' };
+var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leagueMembers: 'LeagueMembers', leagueWeeks: 'LeagueWeeks', leagueGuests: 'LeagueGuests', leagueAudit: 'LeagueAudit', leagueEntries: 'LeagueEntries', leagueMatches: 'LeagueMatches', leagueRankings: 'LeagueRankings', tournaments: 'Tournaments', teams: 'Teams', waitingList: 'WaitingList', playerMatches: 'PlayerMatches', pairs: 'Pairs', groups: 'Groups', matches: 'Matches', draws: 'Draws', drawTeams: 'DrawTeams', media: 'Media', alerts: 'Alerts', approvalLog: 'ApprovalLog', courts: 'Courts', settings: 'Settings' };
 
 /*__ENGINE__*/
 
@@ -150,7 +152,11 @@ function doPost(e) {
       case 'league/create': return json_(act_({ token: req.token, name: 'createLeague', args: req.fields || req.args || {} }));
       case 'league/setup': return json_(act_({ token: req.token, name: 'setupLeagues', args: req.fields || req.args || {} }));
       case 'league/update': return json_(act_({ token: req.token, name: 'updateLeague', args: req.fields || req.args || {} }));
-      case 'league/delete': return json_(act_({ token: req.token, name: 'deleteLeague', args: { leagueId: req.leagueId || (req.args && req.args.leagueId) } }));
+      case 'league/delete': return json_(act_({ token: req.token, name: 'deleteLeague', args: { leagueId: req.leagueId || (req.args && req.args.leagueId), confirmName: req.confirmName || (req.args && req.args.confirmName) } }));
+      case 'league/division/add': return json_(act_({ token: req.token, name: 'addLeagueDivision', args: req.fields || req.args || {} }));   // 26dh
+      case 'league/division/remove': return json_(act_({ token: req.token, name: 'removeLeagueDivision', args: req.fields || req.args || {} }));
+      case 'league/guest/add': return json_(act_({ token: req.token, name: 'addLeagueGuest', args: req.args || req.fields || {} }));
+      case 'league/guest/remove': return json_(act_({ token: req.token, name: 'removeLeagueGuest', args: req.args || req.fields || {} }));
       case 'league/division/update': return json_(act_({ token: req.token, name: 'updateLeagueDivision', args: req.fields || req.args || {} }));
       case 'league/member/add': return json_(act_({ token: req.token, name: 'addLeagueMember', args: req.args || req.fields || {} }));
       case 'league/member/remove': return json_(act_({ token: req.token, name: 'removeLeagueMember', args: req.args || req.fields || {} }));

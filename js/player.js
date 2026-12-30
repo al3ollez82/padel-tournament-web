@@ -708,7 +708,7 @@
     if (org) return UI.sectionHead(l.name) + '<p class="muted small">Starts ' + esc(E.longDay(l.startDate)) + ' · ' + l.weeks + ' weeks</p><a class="btn" href="#/league/' + esc(l.id) + '">Open league</a>';
     var info = E.leaguePlayerInfo(s, id, lid);
     if (!info) return UI.empty('Not found', 'You have no history in this league.');
-    return UI.sectionHead(l.name, UI.pill(info.role === 'MEMBER' ? 'Player' : info.role === 'SUB' ? 'Sub player' : 'Waiting list')) + factsLink('league', l) + UI.leagueHistoryDetail(info);
+    return UI.sectionHead(l.name, UI.pill(info.role === 'MEMBER' ? 'Player' : info.role === 'SUB' ? 'Sub player' : info.role === 'GUEST' ? 'Guest player' : 'Waiting list')) + factsLink('league', l) + UI.leagueHistoryDetail(info);
   }
   function historyRow(r) {
     return '<div class="card dmatch hist-row"><div class="row between wrap"><span class="muted small">' + esc(r.stageLabel) + '</span>' + resultPill(r.result) + '</div>' +

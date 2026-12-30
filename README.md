@@ -1684,3 +1684,24 @@ Database: `supabase/51_events.sql` (new tables `events`, `event_players`, `event
 the read policies of tournaments, teams, groups, matches, draws and waiting lists hide drafts). If you ever run
 `04_rls.sql` again, run 51 again afterwards. Apps Script `SCHEMA_VERSION` is now '31'.
 Deploy: run 51, then `supabase functions deploy api`, then upload the site.
+
+## Update 26dh: league divisions, guest players and reviewed promotion / relegation
+- **1 to 12 divisions per league** (default 1, "Division 1", "Division 2", ...), each with its own name, places, scoring system
+  (Games or Points) and target. Divisions can be added or removed later; a division with players, results or history cannot be
+  removed. A division without a scoring system of its own follows the league's Total games, exactly as before.
+- **Scoring:** the two scores of a match add up to the target (16 points: 9 - 7), the rule leagues already had. A league day keeps the format it was
+  played with, so a later change never touches a finished match. Statistics never mix points into the games numbers.
+- **Guest players:** a player of another division or league, or any registered player, fills a free place for one league day. The guest
+  keeps the home division, is listed under the permanent players, earns no ranking points and is never promoted or relegated.
+- **Relegation:** permanent relegations = the division's relegation places minus its guests of that day, never below 0. The next league day opens only after the
+  organizer has seen and confirmed the review (promoted, relegated, guests leaving, free places, waiting list). If anything
+  changed since the review, it must be confirmed again.
+- **New tabs** for organizers: Overview (numbers and health of every division) and Admin log (append-only history). Players see official results
+  and guest appearances apart.
+- Deleting a league that has results: admins only, and the league's name must be typed.
+- Fixed: on phones the page stayed dimmed after picking a player from a league list.
+- Unchanged: ranking calculation, points and tie-breaks. 150 random seasons gave the same result in the old and the new engine.
+
+Database: `supabase/63_league_divisions_guests.sql` (only adds). Apps Script `SCHEMA_VERSION` is now '32'.
+**Deploy in this order:** SQL 63, then the `api` function (Azure: `python3 azure/setup.py sql supabase/63_league_divisions_guests.sql`, then
+`python3 azure/setup.py deploy`; Supabase: `supabase functions deploy api`), then the website. The new server does not work without the new tables.

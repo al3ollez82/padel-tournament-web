@@ -2,7 +2,7 @@
 // It does what apps-script/Code.template.gs did, with Postgres instead of sheet tabs:
 //   login / register / refresh / resetPassword, snapshot, act (runs js/engine.js), live, dashboard, players/search,
 //   players/profile, players/history, uploadImage, seed, tournament/close, tournament/finish, tournament/withdrawPlayer, user/edit, user/delete,
-//   league/* (create, setup, update, delete, division/update, member/*, replacement/*, week/open, week/courts, attendance, generate, court, score, dashboard).
+//   league/* (create, setup, update, delete, division/update, division/add, division/remove, guest/add, guest/remove, preview, member/*, replacement/*, week/open, week/courts, attendance, generate, court, score, dashboard).
 // The engine runs HERE (trusted), with the service-role database client, and the role of the caller always comes
 // from the players table. Row-level security protects direct access; this code is the only thing that bypasses it.
 
@@ -19,10 +19,12 @@ const PRIVACY_ACK_MSG = 'Please confirm that you have read the Privacy Policy an
 const COLS = {
   players: ['id', 'username', 'firstName', 'lastName', 'gender', 'level', 'phone', 'address', 'joinedOn', 'role', 'preferredSide', 'photoUrl', 'ranking', 'email', 'preferredTheme', 'is_jvt_resident', 'allow_players_create_match', 'blocked', 'is_test_player', 'is_approved', 'approval_status', 'approved_by', 'approved_at'],
   tournaments: ['id', 'name', 'level', 'date', 'location', 'fixedPairs', 'capacity', 'isActive', 'fees', 'stage', 'type', 'scoringMode', 'scoringTarget', 'drawOption', 'imageUrl', 'status', 'closedAt', 'whatsappGroupLink', 'category', 'leagueId', 'waitingList', 'isTestTournament', 'drawMethod', 'partnerPicks', 'partnerRequests', 'theme', 'platePartnerMode', 'platePicks', 'rankingType', 'enrollmentType', 'knockoutSize', 'bracketConfirmed', 'bracketMap', 'koRecorders', 'koFormats', 'qualSeeding', 'poolConfig', 'rankOverrides', 'eventId', 'isDraft'],
-  leagues: ['id', 'code', 'name', 'gender', 'startDate', 'weeks', 'totalGames', 'weekday', 'startTime', 'endTime', 'courtIds', 'status', 'season', 'createdAt', 'movedWeek', 'movementWeek', 'imageUrl', 'rankingType', 'closedAt', 'podium'],
-  leagueDivisions: ['id', 'leagueId', 'name', 'number', 'startTime', 'endTime', 'size', 'courtIds', 'promote', 'demote'],
+  leagues: ['id', 'code', 'name', 'gender', 'startDate', 'weeks', 'totalGames', 'weekday', 'startTime', 'endTime', 'courtIds', 'status', 'season', 'createdAt', 'movedWeek', 'movementWeek', 'imageUrl', 'rankingType', 'closedAt', 'podium', 'maxGuestsPerDivision', 'maxGuestAppearances'],
+  leagueDivisions: ['id', 'leagueId', 'name', 'number', 'startTime', 'endTime', 'size', 'courtIds', 'promote', 'demote', 'scoringSystem', 'scoringTarget'],
   leagueMembers: ['id', 'leagueId', 'divisionId', 'playerId', 'kind', 'joinedOn', 'seed'],
-  leagueWeeks: ['id', 'leagueId', 'divisionId', 'weekNo', 'date', 'status', 'courtIds', 'totalGames', 'divOrganizerId', 'regeneratedAt', 'regeneratedBy'],
+  leagueWeeks: ['id', 'leagueId', 'divisionId', 'weekNo', 'date', 'status', 'courtIds', 'totalGames', 'divOrganizerId', 'regeneratedAt', 'regeneratedBy', 'scoringSystem', 'pointsTop'],
+  leagueGuests: ['id', 'leagueId', 'divisionId', 'weekId', 'weekNo', 'playerId', 'homeLeagueId', 'homeDivisionId', 'createdBy', 'createdAt'],      // 26dh
+  leagueAudit: ['id', 'leagueId', 'leagueName', 'at', 'byId', 'action', 'divisionId', 'playerId', 'detail'],      // 26dh, append-only
   leagueEntries: ['id', 'leagueId', 'divisionId', 'weekId', 'playerId', 'confirmed', 'replacementId', 'lastPosition', 'outAt', 'changedBy', 'changedAt'],
   leagueMatches: ['id', 'leagueId', 'divisionId', 'weekId', 'weekNo', 'round', 'slot', 'date', 'time', 'courtId', 'homePlayerIds', 'awayPlayerIds', 'homeScore', 'awayScore', 'status'],
   leagueRankings: ['id', 'leagueId', 'divisionId', 'weekId', 'weekNo', 'playerId', 'playedBy', 'position', 'weekPosition', 'played', 'wins', 'losses', 'ties', 'gamesFor', 'gamesAgainst', 'points', 'totalPoints', 'totalDiff', 'totalGamesFor', 'kind', 'forId', 'out', 'dayPosition', 'awardPosition', 'awardPoints', 'totalAward'],
@@ -40,7 +42,7 @@ const COLS = {
   playerMatches: ['id', 'type', 'date', 'time', 'courtId', 'teamA', 'teamB', 'result', 'resultBlocks', 'winner', 'winnerId', 'loserId', 'gamesA', 'gamesB', 'createdBy', 'createdAt', 'sharedLink', 'isLocked', 'lockedAt', 'lockedBy'],
 };
 // state key -> table. Parents come first: upserts run in this order, deletes in reverse.
-const ORDER = ['leagues', 'leagueDivisions', 'leagueMembers', 'leagueWeeks', 'leagueEntries', 'leagueMatches', 'leagueRankings', 'tournaments', 'courts', 'settings', 'playerMatches', 'teams', 'waitingList', 'groups', 'draws', 'drawTeams', 'matches', 'media', 'alerts', 'approvalLog'];
+const ORDER = ['leagues', 'leagueDivisions', 'leagueMembers', 'leagueWeeks', 'leagueGuests', 'leagueEntries', 'leagueMatches', 'leagueRankings', 'leagueAudit', 'tournaments', 'courts', 'settings', 'playerMatches', 'teams', 'waitingList', 'groups', 'draws', 'drawTeams', 'matches', 'media', 'alerts', 'approvalLog'];
 const TABLE_OF = { drawTeams: 'drawTeams' };
 
 export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinGapMs = 8000, engine: E, emailDomain = 'players.jvtpadel.app', maxImageBytes = 2000000, maxGalleryBytes = 4000000, notify = null, defer = null, cronSecret = '', notifyTz = '+04:00', now = () => new Date() }) {
@@ -79,6 +81,8 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
     }
     return out;
   }
+  /** 26dh: only the newest lines of the append-only league history. persist() writes what an action added, so the older lines are never touched. */
+  const readAudit = async () => must(await db.from('leagueAudit').select('*').order('at', { ascending: false }).limit(200));
   async function readState(only) {
     const s = E.emptyState();
     // v26j: every table is read at the same time (they used to be read one after another: about 25 round trips in a row)
@@ -87,7 +91,7 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
     const [players, pairs, ...tables] = await Promise.all([
       readAll('players', COLS.players.join(',')),
       wantPairs ? readAll('pairs', '*', 'pair_id') : Promise.resolve(null),
-      ...keys.map((key) => readAll(TABLE_OF[key] || key)),
+      ...keys.map((key) => key === 'leagueAudit' ? readAudit() : readAll(TABLE_OF[key] || key)),
     ]);
     s.players = players;
     keys.forEach((key, i) => { s[key] = tables[i]; });
@@ -508,6 +512,15 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
     return ok({ league: E.leagueDashboard(state, who.userId, { leagueId: req.leagueId || '', divisionId: req.divisionId || '', weekNo: req.weekNo || 0 }), serverTime: new Date().toISOString() });
   }
 
+  /** 26dh: what opening a league day will change (promotion, relegation, guests, free places). Organizers only; changes nothing. */
+  async function leaguePreview(req) {
+    const who = await whoIs(req.token);
+    if (!who) return fail('Please sign in again.', { auth: true });
+    if (!E.isOrganizerRole(who.role)) return fail('Only organizers can do this.');
+    const a = req.args || req, p = E.leagueCyclePreview(await readState(), a.leagueId || '', a.weekNo || 0);
+    return p ? ok({ preview: p }) : fail('League day not found.');
+  }
+
   /** A player's permanent archive (tournaments and leagues they played). Always the caller's own history. */
   async function history(req) {
     const who = await whoIs(req.token);
@@ -802,7 +815,12 @@ export function makeApi({ db, auth, storage, mailer, ai, eventsAi = null, aiMinG
         case 'league/create': return await act({ token: req.token, name: 'createLeague', args: req.fields || req.args || {} });
         case 'league/setup': return await act({ token: req.token, name: 'setupLeagues', args: req.fields || req.args || {} });
         case 'league/update': return await act({ token: req.token, name: 'updateLeague', args: req.fields || req.args || {} });
-        case 'league/delete': return await act({ token: req.token, name: 'deleteLeague', args: { leagueId: req.leagueId || (req.args && req.args.leagueId) } });
+        case 'league/delete': return await act({ token: req.token, name: 'deleteLeague', args: { leagueId: req.leagueId || (req.args && req.args.leagueId), confirmName: req.confirmName || (req.args && req.args.confirmName) } });
+        case 'league/division/add': return await act({ token: req.token, name: 'addLeagueDivision', args: req.fields || req.args || {} });      // 26dh
+        case 'league/division/remove': return await act({ token: req.token, name: 'removeLeagueDivision', args: req.fields || req.args || {} });
+        case 'league/guest/add': return await act({ token: req.token, name: 'addLeagueGuest', args: req.args || req.fields || {} });
+        case 'league/guest/remove': return await act({ token: req.token, name: 'removeLeagueGuest', args: req.args || req.fields || {} });
+        case 'league/preview': return await leaguePreview(req);
         case 'league/division/update': return await act({ token: req.token, name: 'updateLeagueDivision', args: req.fields || req.args || {} });
         case 'league/member/add': return await act({ token: req.token, name: 'addLeagueMember', args: req.args || req.fields || {} });
         case 'league/member/remove': return await act({ token: req.token, name: 'removeLeagueMember', args: req.args || req.fields || {} });
