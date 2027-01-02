@@ -108,7 +108,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
 
   // ------------------------------------------------------------ constants
   var BRAND = 'JVT Padel Community';
-  var APP_VERSION = '26di-1';
+  var APP_VERSION = '26dj-1';
   var ROLES = ['player', 'organizer', 'admin'];
   var TYPES = ['AMERICANO', 'GROUP_STAGE', 'OPEN', 'MINI'];
   var TYPE_LABEL = { GROUP_STAGE: 'Group Stage', AMERICANO: 'Americano', OPEN: 'Open Category', MINI: 'Mini Tournament' };
@@ -6640,6 +6640,12 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
   }
   /** The next league day of a division that still has no matches: the day a guest is assigned to by default. */
   function guestWeek(s, did) { return weeksOf(s, did).filter(function (w) { return w.status === 'OPEN' || w.status === 'SCHEDULED'; })[0] || null; }
+  /** 26dj: how full a division is: permanent players + the guests of the next league day, or (when it has none yet) of the day being played now. weekNo = the day of those guests. */
+  function divisionHeadcount(s, did) {
+    var d = divisionById(s, did), perm = membersOfDivision(s, did).length, w = guestWeek(s, did), n = w ? guestsOfWeek(s, w.id).length : 0;
+    if (!n) { w = weeksOf(s, did).filter(function (x) { return x.status === 'GENERATED'; }).pop(); n = w ? guestsOfWeek(s, w.id).length : 0; }
+    return { permanent: perm, guests: n, weekNo: n ? w.weekNo : 0, total: perm + n, size: (d && d.size) || LEAGUE_DIV_SIZE };
+  }
   function overlaps(a1, a2, b1, b2) { return hhmmToMin(a1) < hhmmToMin(b2) && hhmmToMin(b1) < hhmmToMin(a2); }
   /** What else the player has at that time ('' = free): league days (own division, guest, replacement), tournament matches and created matches. */
   function guestClash(s, pid, date, st, en, exceptWeekId) {
@@ -6829,7 +6835,8 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
     var review = opened && allDone && l.status === 'active' && weekNo < l.weeks && !s.leagueWeeks.some(function (w) { return w.leagueId === l.id && w.weekNo === weekNo && w.status === 'SCHEDULED'; });
     return { leagueId: l.id, weekNo: weekNo, opened: opened, waiting: waiting, reviewWeek: review ? weekNo + 1 : 0, divisions: divs.map(function (d) {
       var w = weeksOf(s, d.id).filter(function (x) { return x.weekNo === weekNo; })[0] || guestWeek(s, d.id), size = d.size || LEAGUE_DIV_SIZE, perm = membersOfDivision(s, d.id).length;
-      var gs = w ? guestsOfWeek(s, w.id) : [], total = perm + gs.length, missing = Math.max(0, size - total), nx = guestWeek(s, d.id), planned = nx && nx !== w ? guestsOfWeek(s, nx.id).length : 0;
+      var gs = w ? guestsOfWeek(s, w.id) : [], nx = guestWeek(s, d.id), planned = nx && nx !== w ? guestsOfWeek(s, nx.id).length : 0;
+      var total = perm + (planned || gs.length), missing = Math.max(0, size - total);      // 26dj: guests already chosen for the next league day fill their place
       var rd = w ? weekReadiness(s, w.id) : null, flags = [];
       if (!missing) flags.push({ key: 'FULL', label: 'Division full', cls: 'ok' });
       else {
@@ -8725,7 +8732,7 @@ var DATA_TABLES = { leagues: 'Leagues', leagueDivisions: 'LeagueDivisions', leag
     leagueById: leagueById, divisionById: divisionById, weekById: weekById, leagueMatchById: leagueMatchById, divisionsOfLeague: divisionsOfLeague, divisionsByStartTime: divisionsByStartTime, membersOfDivision: membersOfDivision,
     replacementPool: replacementPool, weeksOf: weeksOf, entriesOfWeek: entriesOfWeek, leagueMatchesOfWeek: leagueMatchesOfWeek, leagueCourts: leagueCourts, entryParticipant: entryParticipant,
     waitlistOf: waitlistOf, waitlistEntryOf: waitlistEntryOf, isOnWaitlist: isOnWaitlist, waitlistPosition: waitlistPosition, tournamentFull: tournamentFull, promoteWaitlist: promoteWaitlist,
-    weekReadiness: weekReadiness, replacementOptions: replacementOptions, leagueWeekLock: leagueWeekLock, leagueWeekEndIso: leagueWeekEndIso, leagueHasResults: leagueHasResults, rebuildLeagueRankings: rebuildLeagueRankings, rebuildLeagueRankingsFrom: rebuildLeagueRankingsFrom, leagueNowIso: leagueNowIso, REGEN_ONLY_BEFORE_END: REGEN_ONLY_BEFORE_END, divisionRanking: divisionRanking, leagueRankingGrid: leagueRankingGrid, leagueCardsFor: leagueCardsFor, leaguePlayerInfo: leaguePlayerInfo, leagueUpcomingMatches: leagueUpcomingMatches, organizerStats: organizerStats, setDivOrganizer: setDivOrganizer, leagueOpenForPlayer: leagueOpenForPlayer, isPlayerLeague: isPlayerLeague, leagueAwardPoints: leagueAwardPoints, leaguePointsRange: leaguePointsRange, LEAGUE_POINTS: LEAGUE_POINTS, weekdayLabel: weekdayLabel, timeLabel: timeLabel, eligibleForLeague: eligibleForLeague, weekTotalGames: weekTotalGames,
+    divisionHeadcount: divisionHeadcount, weekReadiness: weekReadiness, replacementOptions: replacementOptions, leagueWeekLock: leagueWeekLock, leagueWeekEndIso: leagueWeekEndIso, leagueHasResults: leagueHasResults, rebuildLeagueRankings: rebuildLeagueRankings, rebuildLeagueRankingsFrom: rebuildLeagueRankingsFrom, leagueNowIso: leagueNowIso, REGEN_ONLY_BEFORE_END: REGEN_ONLY_BEFORE_END, divisionRanking: divisionRanking, leagueRankingGrid: leagueRankingGrid, leagueCardsFor: leagueCardsFor, leaguePlayerInfo: leaguePlayerInfo, leagueUpcomingMatches: leagueUpcomingMatches, organizerStats: organizerStats, setDivOrganizer: setDivOrganizer, leagueOpenForPlayer: leagueOpenForPlayer, isPlayerLeague: isPlayerLeague, leagueAwardPoints: leagueAwardPoints, leaguePointsRange: leaguePointsRange, LEAGUE_POINTS: LEAGUE_POINTS, weekdayLabel: weekdayLabel, timeLabel: timeLabel, eligibleForLeague: eligibleForLeague, weekTotalGames: weekTotalGames,
     createLeague: createLeague, setupLeagues: setupLeagues, updateLeague: updateLeague, updateLeagueDivision: updateLeagueDivision, deleteLeague: deleteLeague,
     addLeagueMember: addLeagueMember, removeLeagueMember: removeLeagueMember, moveLeagueMember: moveLeagueMember, addLeagueReplacement: addLeagueReplacement, addLeagueWaiting: addLeagueWaiting, DIV_ORG_MSG: DIV_ORG_MSG, MATCH_FULL_MSG: MATCH_FULL_MSG, pmIsTie: pmIsTie, removeLeagueReplacement: removeLeagueReplacement,
     leagueOfPlayer: leagueOfPlayer, waitingOf: waitingOf, waitingPosition: waitingPosition, defaultMovement: defaultMovement, leagueMovementPlan: leagueMovementPlan, duplicateLeagueRows: duplicateLeagueRows, rebuildLeagueDay: rebuildLeagueDay, movementMarks: movementMarks, setLeagueMovement: setLeagueMovement, removeLeagueWaiting: removeLeagueWaiting, fillDivisionFromWaiting: fillDivisionFromWaiting,

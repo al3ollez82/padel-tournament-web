@@ -271,13 +271,13 @@
       '<div class="stack-s" data-role="lg-divrows">' + newDivisionRows(E.LEAGUE_MIN_DIVISIONS, {}) + '</div>' +
       '<p class="muted small">Division 1 is the highest level. The league time is shared between the divisions; times, courts and promotion numbers can be changed later in Settings. The target is the total of both scores of a match: with 21 points a match ends 12 – 9, for example.</p><button class="btn" type="submit">Create league</button></form></details>';
     var cards = s.leagues.length ? '<div class="grid">' + s.leagues.map(function (l) {
-      var divs = E.divisionsOfLeague(s, l.id), players = divs.reduce(function (n, d) { return n + E.membersOfDivision(s, d.id).length; }, 0);
+      var divs = E.divisionsOfLeague(s, l.id), players = divs.reduce(function (n, d) { return n + E.membersOfDivision(s, d.id).length; }, 0), guests = divs.reduce(function (n, d) { return n + E.divisionHeadcount(s, d.id).guests; }, 0);
       var weeks = s.leagueWeeks.filter(function (w) { return w.leagueId === l.id && divs[0] && w.divisionId === divs[0].id; });
       var fin = weeks.filter(function (w) { return w.status === 'FINISHED'; }).length;
       return '<a class="card tcard" href="#/league/' + esc(l.id) + '"><div class="row between"><span class="row">' + UI.circleImg(l.imageUrl, l.name, 'md') + '<h3>' + esc(l.name) + '</h3></span>' + UI.pill(l.status === 'closed' ? 'Finished' : 'Active', l.status === 'closed' ? '' : 'gold') + '</div>' +
         '<div class="meta"><span>' + genderPill(l) + '</span></div>' +
         UI.kv('League day', esc(E.weekdayLabel(l.weekday) + 's, ' + T(l.startTime) + ' – ' + T(l.endTime))) + UI.kv('Courts', esc(courtsText(s, l.courtIds))) + UI.kv('Divisions', esc(divs.map(function (d) { return d.name; }).join(', '))) +
-        UI.kv('Players', players + ' of ' + divs.reduce(function (n, d) { return n + (d.size || E.LEAGUE_DIV_SIZE); }, 0)) + UI.kv('Match format', esc(formatText(s, l))) + UI.kv('Weeks played', fin + ' of ' + l.weeks) + '</a>';
+        UI.kv('Players', players + ' of ' + divs.reduce(function (n, d) { return n + (d.size || E.LEAGUE_DIV_SIZE); }, 0) + (guests ? ' <span class="muted small">(+' + guests + (guests === 1 ? ' guest' : ' guests') + ')</span>' : '')) + UI.kv('Match format', esc(formatText(s, l))) + UI.kv('Weeks played', fin + ' of ' + l.weeks) + '</a>';
     }).join('') + '</div>' : UI.empty('No league yet', 'Create the three leagues to get started.');
     var mine = E.leagueCardsFor(s, uid()).length ? '<div><a class="btn ghost" href="#/league?me=1">My player view (leagues I play in)</a></div>' : '';
     return '<div class="stack"><div><h1>League</h1><p class="muted">League A, League B and the Ladies Beginners League. Weekly Americano; a league has 1 to 12 divisions.</p></div>' + mine + setup + cards + custom + '</div>';
@@ -358,7 +358,7 @@
   function divisionDay(s, l, d, w, sec) {
     sec = sec || 'confirm';
     var head = '<div class="row between wrap"><div><h2>' + esc(d.name) + '</h2><p class="muted small">' + esc(E.longDay(w.date)) + ' · ' + esc(T(d.startTime) + ' – ' + T(d.endTime)) + ' · ' + esc(courtsText(s, E.leagueCourts(s, l, d, w))) + '</p></div>' + weekPill(w) + '</div>';
-    if (w.status === 'SCHEDULED') return (sec === 'confirm' ? weekConfirmOverview(s, l, w.weekNo, d.id) : '') + '<section class="card stack-s">' + head + '<p class="muted small">Not opened yet. ' + E.membersOfDivision(s, d.id).length + ' players in this division.</p></section>';
+    if (w.status === 'SCHEDULED') return (sec === 'confirm' ? weekConfirmOverview(s, l, w.weekNo, d.id) : '') + '<section class="card stack-s">' + head + '<p class="muted small">Not opened yet. ' + E.membersOfDivision(s, d.id).length + ' permanent players in this division' + (E.guestsOfWeek(s, w.id).length ? ' + ' + E.guestsOfWeek(s, w.id).length + ' guest' + (E.guestsOfWeek(s, w.id).length === 1 ? '' : 's') : '') + '.</p></section>';
     var entries = E.entriesOfWeek(s, w.id).slice().sort(function (a, b) { return (E.isGuestEntry(s, a) - E.isGuestEntry(s, b)) || (a.lastPosition || 99) - (b.lastPosition || 99) || (E.fullName(E.playerById(s, a.playerId)) < E.fullName(E.playerById(s, b.playerId)) ? -1 : 1); });
     // v26m: after the matches are generated the organizer can still change confirmations and replacements until the division starts
     var lock = w.status === 'GENERATED' ? E.leagueWeekLock(s, w) : '';
@@ -659,7 +659,7 @@
     var cur = q().div === 'subs' || q().div === 'waiting' ? q().div : (divs.filter(function (d) { return d.id === q().div; })[0] || divs[0] || {}).id;
     var pool = E.replacementPool(s, l.id);
     var waiting = E.waitingOf(s, l.id);
-    var tabs = lgTabs(divs.map(function (d) { return { value: d.id, label: d.name, sub: E.membersOfDivision(s, d.id).length + '/' + d.size }; }).concat([{ value: 'subs', label: 'Sub Players', sub: String(pool.length) }, { value: 'waiting', label: 'Waiting List', sub: String(waiting.length) }]), cur, 'div', 'Divisions');
+    var tabs = lgTabs(divs.map(function (d) { return { value: d.id, label: d.name, sub: E.divisionHeadcount(s, d.id).total + '/' + d.size }; }).concat([{ value: 'subs', label: 'Sub Players', sub: String(pool.length) }, { value: 'waiting', label: 'Waiting List', sub: String(waiting.length) }]), cur, 'div', 'Divisions');
     var waitItems = waiting.map(function (m) { return { id: m.playerId, name: UI.ptId(m.playerId), reason: 'waiting list place ' + E.waitingPosition(s, l.id, m.playerId) }; });
     var html;
     function otherItems(d0) {
@@ -676,13 +676,14 @@
         (pool.length ? '<div class="lg-list">' + pool.map(function (m) { return '<article class="lg-pcard"><header class="lg-pcard-h"><b>' + UI.profileLink(E.playerById(s, m.playerId)) + '</b></header><div class="lg-pcard-body"><div class="lg-field"><span class="lg-lbl">Sub points</span><b class="lg-val">' + (pts[m.playerId] || 0) + '</b></div><div class="lg-field"><span class="lg-lbl">Action</span><div class="lg-actions"><button class="btn ghost" data-act="lg-remove-repl" data-wait="1" data-member="' + esc(m.id) + '">To waiting list</button><button class="btn danger" data-act="lg-remove-repl" data-member="' + esc(m.id) + '">Remove</button></div></div></div></article>'; }).join('') + '</div>' : '<p class="muted small">No sub players yet.</p>') +
         combo('+ Add sub player', [{ title: 'Registered players', items: freeItems }], 'lg-add-repl', 'data-league="' + esc(l.id) + '"', 'primary') + '</section>';
     } else {
-      var d = E.divisionById(s, cur), ms = E.membersOfDivision(s, d.id), full = ms.length >= d.size;
-      html = '<section class="card stack-s"><div class="row between wrap"><h3>' + esc(d.name) + ' · ' + esc(T(d.startTime) + ' – ' + T(d.endTime)) + '</h3>' + UI.pill(ms.length + ' / ' + d.size, full ? 'ok' : '') + '</div>' +
+      var d = E.divisionById(s, cur), ms = E.membersOfDivision(s, d.id), full = ms.length >= d.size, hc = E.divisionHeadcount(s, d.id);
+      html = '<section class="card stack-s"><div class="row between wrap"><h3>' + esc(d.name) + ' · ' + esc(T(d.startTime) + ' – ' + T(d.endTime)) + '</h3>' + UI.pill(hc.total + ' / ' + d.size, hc.total >= d.size ? 'ok' : '') + '</div>' +
+        (hc.guests ? '<p class="muted small">' + hc.permanent + ' permanent + ' + hc.guests + (hc.guests === 1 ? ' guest' : ' guests') + ' (week ' + hc.weekNo + ')</p>' : '') +
         (ms.length ? '<div class="lg-list">' + ms.map(function (m) {
           return '<article class="lg-pcard"><header class="lg-pcard-h"><b>' + UI.profileLink(E.playerById(s, m.playerId)) + '</b></header><div class="lg-pcard-body"><div class="lg-field"><span class="lg-lbl">Move to division</span><select class="input lg-select" data-change="lg-move" data-member="' + esc(m.id) + '" aria-label="Move ' + esc(nameOf(m.playerId)) + '">' +
             UI.options(divs.map(function (x) { return [x.id, x.name]; }), d.id) + '</select></div><div class="lg-field"><span class="lg-lbl">Action</span><div class="lg-actions"><button class="btn ghost" data-act="lg-remove-member" data-wait="1" data-member="' + esc(m.id) + '">To waiting list</button><button class="btn danger" data-act="lg-remove-member" data-member="' + esc(m.id) + '">Remove</button><button class="btn danger" data-act="lg-delete-player" data-league="' + esc(l.id) + '" data-player="' + esc(m.playerId) + '" title="Delete the player and all of his data in this league">Delete all data</button></div></div></div></article>';
         }).join('') + '</div>' : '<p class="muted small">No players yet.</p>') + '</section>' + guestSection(s, l, d) + '<section class="card stack-s"><h3>Add permanent player</h3>' + (full ? '<p class="muted small">Every place has a permanent player.</p>' : '') +
-        (full ? '' : '<div class="banner lg-vacant">' + (d.size - ms.length) + (d.size - ms.length === 1 ? ' place is' : ' places are') + ' vacant in ' + esc(d.name) + '. Choose any player: from the waiting list, from another division, a sub player or any registered player. A permanent player leaves the old division for good. You can also take a guest for one league day (above), or leave the place free.</div>') +
+        (full ? '' : '<div class="banner lg-vacant">' + (d.size - ms.length) + (d.size - ms.length === 1 ? ' permanent place is' : ' permanent places are') + ' vacant in ' + esc(d.name) + '. Choose any player: from the waiting list, from another division, a sub player or any registered player. A permanent player leaves the old division for good. You can also take a guest for one league day (above), or leave the place free.</div>') +
         (full ? '' : combo('+ Add permanent player to ' + esc(d.name), [{ title: 'Players in other divisions (moved here)', items: otherItems(d) }, { title: 'Waiting list (next in line first)', items: waitItems }, { title: 'Registered players', items: freeItems }, { title: 'Sub players (become main players)', items: subItems }], 'lg-add-member', 'data-league="' + esc(l.id) + '" data-division="' + esc(d.id) + '"', 'primary')) + '</section>';
     }
     return '<div class="stack">' + tabs + html + '</div>';

@@ -52,7 +52,7 @@ const SIZES = [['1440', 1440, 900], ['768', 768, 1024], ['390', 390, 844]], prob
     });
     // the guest is added with the picker on the screen
     await go(`league/${ids.l}?tab=divisions&div=${ids.d[3]}`); await pg.click('summary:has-text("Add guest for week 1")'); await pg.click('[data-act="lg-guest-add"][data-value="demo1"]'); await pg.waitForTimeout(400);
-    await look('division4', ['GUEST', 'Home Division: Division 1', 'Guest In: Division 4', 'Make permanent here']);
+    await look('division4', ['GUEST', 'Home Division: Division 1', 'Guest In: Division 4', 'Make permanent here', 'Division 4\n7/8', '7 / 8', '6 permanent + 1 guest (week 1)']);
     await go(`league/${ids.l}?tab=weekly&week=1`); await pg.click('[data-act="lg-open-week"]'); await pg.waitForTimeout(400);
     await go(`league/${ids.l}?tab=weekly&week=1&div=${ids.d[3]}&sec=confirm`); await look('confirm', ['GUEST', 'Home Division: Division 1']);
     await as('demo1'); await go('league?league=' + ids.l); await look('guest-player-open', ['Guest day', 'Home Division: Division 1', 'Yes, I play']);
