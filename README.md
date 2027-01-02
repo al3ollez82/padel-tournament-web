@@ -1691,7 +1691,7 @@ Deploy: run 51, then `supabase functions deploy api`, then upload the site.
   removed. A division without a scoring system of its own follows the league's Total games, exactly as before.
 - **Scoring:** the two scores of a match add up to the target (16 points: 9 - 7), the rule leagues already had. A league day keeps the format it was
   played with, so a later change never touches a finished match. Statistics never mix points into the games numbers.
-- **Guest players:** a player of another division or league, or any registered player, fills a free place for one league day. The guest
+- **Guest players:** a permanent player of another division or league fills a free place for one league day. The guest
   keeps the home division, is listed under the permanent players, earns no ranking points and is never promoted or relegated.
 - **Relegation:** permanent relegations = the division's relegation places minus its guests of that day, never below 0. The next league day opens only after the
   organizer has seen and confirmed the review (promoted, relegated, guests leaving, free places, waiting list). If anything
@@ -1707,3 +1707,9 @@ Deploy: run 51, then `supabase functions deploy api`, then upload the site.
 Database: `supabase/63_league_divisions_guests.sql` (only adds). Apps Script `SCHEMA_VERSION` is now '32'.
 **Deploy in this order:** SQL 63, then the `api` function (Azure: `python3 azure/setup.py sql supabase/63_league_divisions_guests.sql`, then
 `python3 azure/setup.py deploy`; Supabase: `supabase functions deploy api`), then the website. The new server does not work without the new tables.
+
+## Update 26dj: guests count in the division total
+- A guest now counts in the division's total: 7 permanent players + 1 guest shows 8/8 on the division buttons, in the Divisions tab and in the Overview
+  (free places and "players missing" follow). A line shows how many are permanent and for which week the guest plays. When that league day is over, the place is free again.
+- The league card shows guests next to the permanent players, for example "23 of 24 (+1 guest)".
+- Display only: rules, rankings, relegations and the database are unchanged. Deploy: the website only (the server may follow with the next deploy).

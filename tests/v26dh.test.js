@@ -24,12 +24,12 @@ const wk = (w, d, n) => E.weeksOf(w.s, d.id).find((x) => x.weekNo === n);
 function fill(w, l, d, from, n) { for (let i = 0; i < n; i++) w.good('addLeagueMember', { leagueId: l.id, divisionId: d.id, playerId: 'p' + (from + i) }); }
 /** Opens a day, confirming the reviewed plan like the screen does. */
 function open(w, l, n) { const pv = E.leagueCyclePreview(w.s, l.id, n); return w.good('openLeagueWeek', { leagueId: l.id, weekNo: n, planKey: pv ? pv.key : '' }); }
-/** Plays the day of a division. The lower the number in the id, the better the result; `best` players win everything. */
-function play(w, d, n, best) {
+/** Plays the day of a division. The lower the number in the id, the better the result; `best` players win everything, `worst` ones win only next to them. */
+function play(w, d, n, best, worst) {
   const day = wk(w, d, n);
   E.entriesOfWeek(w.s, day.id).forEach((e) => { if (!e.confirmed) w.good('setLeagueAttendance', { entryId: e.id, confirmed: 'YES' }); });
   w.good('generateLeagueMatches', { weekId: day.id, allowShort: true });
-  const T = E.weekTotalGames(w.s, day), pow = (id) => (best || []).includes(id) ? 1000 : 100 - Number(id.slice(1));
+  const T = E.weekTotalGames(w.s, day), pow = (id) => (best || []).includes(id) ? 1000 : (worst || []).includes(id) ? 0 : 100 - Number(id.slice(1));
   E.leagueMatchesOfWeek(w.s, day.id).forEach((m) => {
     const h = m.homePlayerIds.reduce((a, x) => a + pow(x), 0), a = m.awayPlayerIds.reduce((x, y) => x + pow(y), 0);
     w.good('saveLeagueMatch', { matchId: m.id, home: h > a ? T : h < a ? 0 : Math.floor(T / 2) });
@@ -131,7 +131,7 @@ test('5. to 8. Reine, Division 1, plays Division 4 as a guest: recorded, no poin
   const nPlayers = w.s.players.length, reine = w.s.players.find((p) => p.id === 'p1'), keep = JSON.stringify(reine);
   assert(E.guestOptions(w.s, d4.id).find((o) => o.id === 'p1' && o.available && o.home === 'Division 1'));
   w.good('addLeagueGuest', { divisionId: d4.id, playerId: 'p1' }); w.good('addLeagueGuest', { divisionId: d4.id, playerId: 'p2' });
-  open(w, l, 1); play(w, d1, 1); play(w, d4, 1, ['p1']);
+  open(w, l, 1); play(w, d1, 1); play(w, d4, 1, ['p1'], ['p2']);
   const day = wk(w, d4, 1);
   // 6. results are recorded under the one and only profile
   assert(E.leagueMatchesOfWeek(w.s, day.id).some((m) => m.homePlayerIds.concat(m.awayPlayerIds).includes('p1')));
@@ -281,6 +281,20 @@ test('dashboard numbers and health follow the lists', () => {
   w.good('addLeagueGuest', { divisionId: b.id, playerId: 'p1' }); w.good('addLeagueGuest', { divisionId: b.id, playerId: 'p2' });
   assert.deepStrictEqual([x().guests, x().total, x().available, x().relegations, keys()], [2, 8, 0, 0, 'FULL']);
   open(w, l, 1); E.entriesOfWeek(w.s, wk(w, b, 1).id).forEach((e) => w.good('setLeagueAttendance', { entryId: e.id, confirmed: 'YES' })); assert.strictEqual(keys(), 'FULL,READY');
+});
+
+test('26dj: a guest counts in the division total: 7 permanent + 1 guest = 8 of 8, until the league day is over', () => {
+  const w = world(), l = league(w, { divisions: 2 }), [a, b] = divs(w, l); fill(w, l, a, 1, 8); fill(w, l, b, 11, 7);
+  const hc = () => { const h = E.divisionHeadcount(w.s, b.id); return [h.permanent, h.guests, h.weekNo, h.total, h.size]; }, ov = () => { const d = E.leagueOverview(w.s, l.id).divisions[1]; return [d.total, d.available, d.flags[0].key]; };
+  assert.deepStrictEqual(hc(), [7, 0, 0, 7, 8]);
+  const g = w.good('addLeagueGuest', { divisionId: b.id, playerId: 'p1' }); assert.deepStrictEqual(hc(), [7, 1, 1, 8, 8]); assert.deepStrictEqual(ov(), [8, 0, 'FULL']);
+  assert.deepStrictEqual(E.divisionHeadcount(w.s, a.id).total, 8, 'the guest still counts at home');
+  w.good('removeLeagueGuest', { guestId: w.s.leagueGuests[0].id }); assert.deepStrictEqual(hc(), [7, 0, 0, 7, 8]); w.good('addLeagueGuest', { divisionId: b.id, playerId: 'p2' });
+  open(w, l, 1); assert.strictEqual(hc()[3], 8); E.entriesOfWeek(w.s, wk(w, b, 1).id).forEach((e) => w.good('setLeagueAttendance', { entryId: e.id, confirmed: 'YES' }));
+  w.good('generateLeagueMatches', { weekId: wk(w, b, 1).id }); assert.deepStrictEqual(hc(), [7, 1, 1, 8, 8], 'while the day is being played');
+  E.leagueMatchesOfWeek(w.s, wk(w, b, 1).id).forEach((m) => w.good('saveLeagueMatch', { matchId: m.id, home: 3 })); play(w, a, 1);
+  assert.deepStrictEqual(hc(), [7, 0, 0, 7, 8], 'the day is over: the place is free again');
+  w.good('addLeagueGuest', { divisionId: b.id, playerId: 'p3' }); assert.deepStrictEqual(hc(), [7, 1, 2, 8, 8]); assert.deepStrictEqual(ov(), [8, 0, 'FULL'], 'the overview counts a guest chosen for the next day'); void g;
 });
 
 test('audit history: who, when and what; never shown to players', () => {
